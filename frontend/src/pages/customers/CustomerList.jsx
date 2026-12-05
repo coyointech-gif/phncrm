@@ -13,6 +13,9 @@ import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
 import { useAuth } from "../../lib/auth";
 import { DelayChip, DelayFilter, delayDays, fmtDelayDate } from "../../components/ServiceDelay";
+import { DueChip } from "../../components/CustomerDue";
+import { PayLinkDialog } from "../../components/PayLinkDialog";
+import { CustomerMap } from "../../components/CustomerMap";
 
 const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -49,7 +52,8 @@ function downloadCustomerCsv(rows) {
   const cols = [["Name", "name"], ["Phone", "phone"], ["Customer code", "customer_code"], ["Type", "customer_type"],
     ["Status", "status"], ["Package", "package_name"],
     ["Waste service delay (days)", (c) => delayDays(c.waste_delay)], ["Last waste service", (c) => fmtDelayDate(c.waste_delay?.last_date)],
-    ["Health service delay (days)", (c) => delayDays(c.health_delay)], ["Last health service", (c) => fmtDelayDate(c.health_delay?.last_date)]];
+    ["Health service delay (days)", (c) => delayDays(c.health_delay)], ["Last health service", (c) => fmtDelayDate(c.health_delay?.last_date)],
+    ["Total due (INR)", (c) => c.customer_due?.amount || 0], ["Due since (days)", (c) => c.customer_due?.days ?? ""]];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [cols.map(([h]) => esc(h)).join(",")].concat(rows.map((c) =>
     cols.map(([, k]) => esc(typeof k === "function" ? k(c) : c[k])).join(",")));
@@ -67,6 +71,8 @@ export default function CustomerList({ filterStatus }) {
   const [dupReview, setDupReview] = useState(null);  // customer object being reviewed
   const [csvOpen, setCsvOpen] = useState(false);
   const [selected, setSelected] = useState(new Set());
+  const [payFor, setPayFor] = useState(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);  // { mode: 'selected' | 'all' }
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
@@ -249,6 +255,10 @@ export default function CustomerList({ filterStatus }) {
             {[["0-7", "0–7 days"], ["8-14", "8–14 days"], ["15-24", "15–24 days"], ["25-30", "25–30 days"], ["over_30", "Over 30"], ["never", "Never serviced"]]
               .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          <button onClick={() => setMapOpen(v => !v)} data-testid="cust-map-toggle"
+                  className={`h-10 px-3 border rounded-md text-sm ${mapOpen ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F0F7EE]"}`}>
+            {mapOpen ? "Hide map" : "Map view"}
+          </button>
           <button onClick={() => downloadCustomerCsv(items)} data-testid="cust-export-csv"
                   className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white hover:bg-[#F0F7EE]">Export CSV</button>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
@@ -461,11 +471,12 @@ export default function CustomerList({ filterStatus }) {
           </div>
         )}
 
+        {mapOpen && <CustomerMap customers={items} selected={selected}/>}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="customers-table">
             <thead>
               <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
-                {isSuper && (
+                {(
                   <th className="pl-6 pr-2 py-3 w-10">
                     <input type="checkbox" data-testid="cust-select-all"
                            checked={items.length > 0 && items.every(c => selected.has(c.id))}
@@ -478,20 +489,21 @@ export default function CustomerList({ filterStatus }) {
                 <th className="px-6 py-3">Type</th>
                 <th className="px-4 py-3">Waste service delay</th>
                 <th className="px-4 py-3">Health service delay</th>
+                <th className="px-4 py-3">Total due</th>
                 <th className="px-6 py-3">Cert / Compliance</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={isSuper ? 10 : 9} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && <tr><td colSpan={11} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
                 const Icon = STATUS_ICON[c.status] || Clock;
                 return (
                   <tr key={c.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
-                    {isSuper && (
+                    {(
                       <td className="pl-6 pr-2 py-3">
                         <input type="checkbox" data-testid={`cust-select-${c.id}`}
                                checked={selected.has(c.id)}
@@ -571,6 +583,15 @@ export default function CustomerList({ filterStatus }) {
                     </td>
                     <td className="px-4 py-3"><DelayChip info={c.waste_delay} testid={`cust-waste-delay-${c.id}`}/></td>
                     <td className="px-4 py-3"><DelayChip info={c.health_delay} testid={`cust-health-delay-${c.id}`}/></td>
+                    <td className="px-4 py-3">
+                      {c.customer_due?.amount > 0 ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <DueChip due={c.customer_due} testid={`cust-due-${c.id}`}/>
+                          <button onClick={() => setPayFor(c)} data-testid={`cust-paylink-${c.id}`}
+                                  className="text-[10px] font-semibold text-[#0B2B66] underline">Pay link / QR</button>
+                        </div>
+                      ) : <span className="text-[11px] text-[#8A8780]" data-testid={`cust-due-${c.id}`}>No due</span>}
+                    </td>
                     <td className="px-6 py-3 text-xs">
                       {(() => {
                         const missing = !(c.haritha_mithram_id || "").trim()
@@ -634,6 +655,7 @@ export default function CustomerList({ filterStatus }) {
       </div>
 
       {openForm && <CustomerForm onClose={() => setOpenForm(false)} onSaved={load} />}
+      {payFor && <PayLinkDialog client={api} path={`/customers/${payFor.id}/due-pay-link`} onClose={() => setPayFor(null)}/>}
       {dupReview && (
         <DuplicateReviewModal
           customer={dupReview}

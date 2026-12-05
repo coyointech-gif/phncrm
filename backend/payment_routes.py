@@ -751,6 +751,14 @@ async def razorpay_webhook(request: Request):
                                                         "rzp_payment_link_status": event.split(".")[-1]}})
         return {"received": True}
     if event == "payment_link.paid":
+        ple = (payload.get("payload", {}).get("payment_link", {}) or {}).get("entity", {}) or {}
+        if (ple.get("notes") or {}).get("kind") == "customer_dues":
+            from customer_due_link_routes import settle_due_link
+            pe = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
+            ok = await settle_due_link(ple.get("id"), pe.get("id"), pe.get("order_id") or ple.get("order_id"),
+                                       round(int(ple.get("amount_paid") or pe.get("amount") or 0) / 100, 2),
+                                       "payment_link.paid", method=pe.get("method"), vpa=pe.get("vpa"))
+            return {"received": True, "dues_settled": ok}
         from invoice_paylink_routes import handle_payment_link_paid
         return {"received": True, "invoice_paid": await handle_payment_link_paid(payload)}
     pe = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
@@ -815,6 +823,16 @@ async def razorpay_webhook(request: Request):
 
     pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0})
     notes = pe.get("notes") or {}
+    if not pay and event in ("payment.captured", "order.paid") and notes.get("kind") == "customer_dues" \
+            and pe.get("status", "captured") == "captured":
+        dl = await db.due_pay_links.find_one({"tenant_id": notes.get("tenant_id"), "customer_id": notes.get("customer_id"),
+                                              "status": "created", "amount": round(int(pe.get("amount") or 0) / 100, 2)},
+                                             {"_id": 0, "link_id": 1}, sort=[("created_at", -1)])
+        if dl:
+            from customer_due_link_routes import settle_due_link
+            ok = await settle_due_link(dl["link_id"], payment_id, order_id, round(int(pe.get("amount") or 0) / 100, 2),
+                                       f"webhook.{event}", method=pe.get("method"), vpa=pe.get("vpa"))
+            return {"received": True, "dues_settled": ok}
     if not pay and not sr_hits and not wallet_hit and event in ("payment.captured", "order.paid") \
             and notes.get("invoice_id") and pe.get("status", "captured") == "captured":
         # Hosted payment-link / QR payments carry the invoice in notes but have no db.payments row.

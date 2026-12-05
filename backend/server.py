@@ -420,6 +420,8 @@ api_router.include_router(emdispatch_admin_router)
 api_router.include_router(security_router)
 api_router.include_router(security_public_router)
 
+from customer_due_link_routes import router as customer_due_link_router  # noqa: E402
+api_router.include_router(customer_due_link_router)
 app.include_router(api_router)
 
 # Serve uploaded / AI-generated media files as static (no auth)

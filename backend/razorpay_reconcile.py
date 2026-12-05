@@ -114,6 +114,11 @@ async def reconcile_invoice_links(tenant_id: str | None = None, days: int = 45, 
 
     await asyncio.gather(*(one(i) for i in invs))
     stats["invoices"] = len(invs)
+    try:
+        from customer_due_link_routes import reconcile_due_links
+        stats["paid"] += await reconcile_due_links(tenant_id)
+    except Exception as e:  # noqa: BLE001
+        log.warning("due link reconcile failed: %s", e)
     if stats["paid"]:
         log.info("razorpay link reconcile: %s", stats)
     return stats

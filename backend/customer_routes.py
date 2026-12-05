@@ -540,7 +540,10 @@ async def list_customers(status: Optional[str] = None,
         raise HTTPException(400, f"delay filter must be one of {BANDS}")
     _wl = await waste_last_dates(tid, cust_ids)
     _hl = await health_last_dates(tid, cust_ids)
+    from service_delay import dues_by_customer, due_info
+    _du = await dues_by_customer(tid)
     for r in rows:
+        r["customer_due"] = due_info(_du.get(r["id"]))
         r["waste_delay"] = delay_info(_wl.get(r["id"]))
         r["health_delay"] = delay_info(_hl.get(r["id"]))
     if waste_delay:
