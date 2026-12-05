@@ -45,7 +45,7 @@ function StatusCard({ s, onRun, onToggle, busy }) {
           </button>
         </div>
       </div>
-      <div className="grid sm:grid-cols-3 gap-3 text-sm">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
         <div className="p-3 rounded-md bg-[#F7F6F2]">
           <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Last sync</div>
           <div className="font-semibold mt-1" data-testid="sheets-last-finished">{when(s.last_finished_at)}</div>
@@ -57,6 +57,11 @@ function StatusCard({ s, onRun, onToggle, busy }) {
             <span className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${BADGE[s.last_result]}`}
                   data-testid="sheets-last-result">{s.last_result.toUpperCase()}</span>
           ) : <div className="mt-1">—</div>}
+        </div>
+        <div className="p-3 rounded-md bg-[#F7F6F2]">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Missed payments recovered</div>
+          <div className="font-semibold mt-1" data-testid="sheets-payments-recovered">{s.last_payments_recovered ?? 0}</div>
+          <div className="text-[11px] text-[#5C5A55]">Razorpay checked before each sync</div>
         </div>
         <div className="p-3 rounded-md bg-[#F7F6F2]">
           <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Spreadsheet</div>

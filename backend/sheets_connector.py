@@ -47,14 +47,21 @@ def _expiry(expires_at):
 
 async def sheets_call(method: str, path: str, **kwargs) -> dict:
     """Call Sheets API; refresh token once on 401; raise on error."""
+    import asyncio
     cid = connection_id()
-    for fresh in (False, True):
-        token = await provider_token(cid, fresh=fresh)
-        async with httpx.AsyncClient(timeout=120) as client:
-            r = await client.request(method, SHEETS + path,
-                                     headers={"Authorization": f"Bearer {token}"}, **kwargs)
-        if r.status_code != 401:
+    for attempt in range(6):
+        for fresh in (False, True):
+            token = await provider_token(cid, fresh=fresh)
+            async with httpx.AsyncClient(timeout=120) as client:
+                r = await client.request(method, SHEETS + path,
+                                         headers={"Authorization": f"Bearer {token}"}, **kwargs)
+            if r.status_code != 401:
+                break
+        if r.status_code not in (429, 500, 503) or attempt == 5:
             break
+        await asyncio.sleep(min(65, 10 * (attempt + 1)))  # per-minute write quota resets every 60 s
+    if r.status_code == 429:
+        raise ConnectorError("provider_error", "Google Sheets is busy (too many writes per minute) — try again in a few minutes")
     if r.status_code >= 400:
         raise ConnectorError("provider_error", f"Sheets {r.status_code}: {r.text[:300]}")
     return r.json() if r.content else {}

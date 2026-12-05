@@ -13957,3 +13957,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - POST /api/payments/reconcile-links (admin, "Sync from Razorpay" button on /finance/payments); cron rzp-link-reconcile every 30 min → /api/payments/razorpay/cron/razorpay-reconcile.
 - Invoice service-date filter: invoices without service_date now fall back to invoice date (prod: 34 → 79 for 2026-12-01).
 - Dues: GET /api/customers/{cid}/dues, /api/me/dues; customer_due on SR list + inbox rows; DueChip, list total-due bar, inbox CSV columns, DueBanner on office New SR form and customer new request.
+
+## 2026-12-05 · Google Sheet sync: readable tabs + Razorpay check
+- backend/sheets_layout.py: per-tab key columns (COLUMNS) with names instead of ids, DD-MM-YYYY / IST times, money, Yes/No, list summaries; then "More details ▸" divider + every raw field (ids shown as "label (id)").
+- sheets_sync_routes: run_sync first calls razorpay_reconcile.reconcile_invoice_links(tid) (missed payments → last_payments_recovered), rebuilds every tab (values cleared via updateCells), frozen row+col, shaded divider, widths, wrap for long text, #,##0.00 money, Paid/Partial/Unpaid conditional colours (old rules deleted each run), "Read me" tab first. Deleted records excluded.
+- sheets_connector.sheets_call retries 429/5xx with backoff (60 writes/min quota) and plain-words error.
+- Admin panel shows "Missed payments recovered".
+- Phase 2: Summary + Dues tabs. Phase 3: admin column chooser, hourly light sync.

@@ -136,50 +136,42 @@ async def _customers(tid: str) -> dict:
     return out
 
 
-def _enrich(coll: str, d: dict, names: dict, custs: dict):
-    for k in list(d.keys()):
-        v = d.get(k)
-        if k.endswith("_id") and isinstance(v, str) and v in names and not d.get(k[:-3] + "_name"):
-            d[k[:-3] + "_name"] = names[v]
-    cid = d.get("customer_id")
-    if coll == "customers":
-        d["outstanding_dues"] = (custs.get(d.get("id")) or {}).get("due", 0)
-    elif cid and cid in custs:
-        c = custs[cid]
-        d["customer_name"] = d.get("customer_name") or c.get("name")
-        d["customer_phone"] = d.get("customer_phone") or c.get("phone")
-        for f in ("state", "district", "lsgd", "ward", "zone"):
-            d.setdefault(f"customer_{f}", names.get(c.get(f"{f}_id"), ""))
-
-
-async def _rows(tid: str, coll: str, kind, sort: str, pref: list, names: dict, custs: dict):
+async def _rows(tid: str, coll: str, kind, sort: str, pref: list, ctx):
+    from sheets_layout import COLUMNS, DIVIDER, humanize, raw_value
+    spec = COLUMNS.get(coll, [])
     docs, keys = [], {}
     q = await _query(tid, kind)
     async for d in db[coll].find(q, {"_id": 0}).sort(sort, 1):
+        if d.get("deleted_at") or d.get("status") == "DELETED":
+            continue
         d = _clean(d)
-        _enrich(coll, d, names, custs)
-        if kind == "duty30":
-            d["staff_name"] = names.get(d.get("staff_id") or d.get("user_id"), "")
-            for f in ("active_ms", "break_ms", "total_ms"):
-                if isinstance(d.get(f), (int, float)):
-                    d[f.replace("_ms", "_hours")] = round(d[f] / 3_600_000, 2)
         for k in d:
             keys.setdefault(k, None)
         docs.append(d)
         if len(docs) % 500 == 0:
             await asyncio.sleep(0)
-    cols = [c for c in pref if c in keys] + sorted(k for k in keys if k not in pref)
-    head = [c.replace("_", " ").strip().capitalize() for c in cols]
+    raw_cols = sorted(k for k in keys if k != "tenant_id")
+    head = [h for h, _, _ in spec] + [DIVIDER] + [humanize(k) for k in raw_cols]
     rows = [head]
     for i, d in enumerate(docs):
-        rows.append([_fmt(d.get(c)) for c in cols])
+        key = []
+        for _, f, _ in spec:
+            try:
+                v = f(d, ctx)
+            except Exception:  # noqa: BLE001
+                v = ""
+            key.append("" if v is None else (v.strip() if isinstance(v, str) else v))
+        rows.append(key + [""] + [raw_value(k, d.get(k), ctx) for k in raw_cols])
         if i % 500 == 0:
             await asyncio.sleep(0)
-    return rows
+    meta = {"divider": len(spec), "money": [n for n, (_, _, t) in enumerate(spec) if t == "money"],
+            "wrap": [n for n, (_, _, t) in enumerate(spec) if t == "wrap"],
+            "status": [n for n, (_, _, t) in enumerate(spec) if t == "status"], "keys": [h for h, _, _ in spec]}
+    return rows, meta
 
 
 async def _ensure_sheet(cfg: dict) -> dict:
-    titles = [t[0] for t in TABS] + [SUMMARY_TAB]
+    titles = [README_TAB] + [t[0] for t in TABS] + [SUMMARY_TAB]
     sid = cfg.get("spreadsheet_id")
     if sid:
         meta = await sheets_call("GET", f"/{sid}", params={"fields": "sheets.properties"})
@@ -205,21 +197,100 @@ async def _ensure_sheet(cfg: dict) -> dict:
     return {s["properties"]["title"]: s["properties"]["sheetId"] for s in res.get("sheets", [])}
 
 
-async def _write_tab(sid: str, sheet_id: int, tab: str, rows: list):
+def _rgb(h: str) -> dict:
+    return {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255, "blue": int(h[4:6], 16) / 255}
+
+
+async def _write_tab(sid: str, sheet_id: int, tab: str, rows: list, meta: dict | None = None, n_rules: int = 0):
     ncols = max(len(r) for r in rows) or 1
-    await sheets_call("POST", f"/{sid}:batchUpdate", json={"requests": [
+    nrows = len(rows)
+    rng = lambda c0, c1, r0=0, r1=None: {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1 or max(nrows, 1),  # noqa: E731
+                                          "startColumnIndex": c0, "endColumnIndex": c1}
+    reqs = [{"deleteConditionalFormatRule": {"sheetId": sheet_id, "index": 0}} for _ in range(n_rules)]
+    reqs += [
         {"updateSheetProperties": {"properties": {"sheetId": sheet_id, "gridProperties": {
-            "rowCount": max(len(rows) + 10, 50), "columnCount": max(ncols, 5), "frozenRowCount": 1}},
-            "fields": "gridProperties(rowCount,columnCount,frozenRowCount)"}},
+            "rowCount": max(nrows + 10, 50), "columnCount": max(ncols, 5), "frozenRowCount": 1,
+            "frozenColumnCount": 1 if meta else 0}},
+            "fields": "gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)"}},
+        {"repeatCell": {"range": {"sheetId": sheet_id}, "cell": {"userEnteredFormat": {
+            "wrapStrategy": "CLIP", "verticalAlignment": "TOP", "backgroundColor": _rgb("ffffff"),
+            "textFormat": {"bold": False}, "numberFormat": {"type": "TEXT"}}},
+            "fields": "userEnteredFormat(wrapStrategy,verticalAlignment,backgroundColor,textFormat.bold,numberFormat)"}},
         {"repeatCell": {"range": {"sheetId": sheet_id, "startRowIndex": 0, "endRowIndex": 1},
-                        "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
-                        "fields": "userEnteredFormat.textFormat.bold"}},
-    ]})
-    await sheets_call("POST", f"/{sid}/values/{a1(tab)}:clear", json={})
+                        "cell": {"userEnteredFormat": {"textFormat": {"bold": True}, "backgroundColor": _rgb("e8f0e6"),
+                                                       "wrapStrategy": "WRAP"}},
+                        "fields": "userEnteredFormat(textFormat.bold,backgroundColor,wrapStrategy)"}},
+    ]
+    if meta:
+        dv = meta["divider"]
+        reqs.append({"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                                                             "startIndex": 0, "endIndex": dv},
+                                                   "properties": {"pixelSize": 140}, "fields": "pixelSize"}})
+        reqs.append({"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                                                             "startIndex": dv, "endIndex": dv + 1},
+                                                   "properties": {"pixelSize": 110}, "fields": "pixelSize"}})
+        reqs.append({"repeatCell": {"range": rng(dv, dv + 1), "cell": {"userEnteredFormat": {
+            "backgroundColor": _rgb("d9d6cc"), "textFormat": {"bold": True}}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat.bold)"}})
+        for c in meta["wrap"]:
+            reqs.append({"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS",
+                                                                 "startIndex": c, "endIndex": c + 1},
+                                                       "properties": {"pixelSize": 280}, "fields": "pixelSize"}})
+            reqs.append({"repeatCell": {"range": rng(c, c + 1, 1), "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+                                        "fields": "userEnteredFormat.wrapStrategy"}})
+        for c in meta["money"]:
+            reqs.append({"repeatCell": {"range": rng(c, c + 1, 1), "cell": {"userEnteredFormat": {
+                "numberFormat": {"type": "NUMBER", "pattern": "#,##0.00"}}}, "fields": "userEnteredFormat.numberFormat"}})
+        for c in meta["status"]:
+            for word, color in (("Paid", "c9e7c4"), ("Partial", "fbe3a8"), ("Unpaid", "f6c2bd")):
+                reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [rng(c, c + 1, 1)],
+                    "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": word}]},
+                                    "format": {"backgroundColor": _rgb(color)}}}}})
+    reqs.insert(n_rules, {"updateCells": {"range": {"sheetId": sheet_id}, "fields": "userEnteredValue"}})
+    await sheets_call("POST", f"/{sid}:batchUpdate", json={"requests": reqs})
     for start in range(0, len(rows), ROWS_PER_WRITE):
         chunk = rows[start:start + ROWS_PER_WRITE]
         await sheets_call("PUT", f"/{sid}/values/{a1(tab, f'A{start + 1}')}",
                           params={"valueInputOption": "RAW"}, json={"values": chunk})
+
+
+README_TAB = "Read me"
+TAB_NOTES = {
+    "Service Requests": "Every service request. Key columns first; delay = days since last waste bill.",
+    "Tasks": "CRM / office follow-up tasks.", "Field Tasks": "Daily field visits given to field staff.",
+    "Tickets": "Customer support tickets.", "Chats (90 days)": "Chat messages from the last 90 days.",
+    "Invoices": "All bills. Payment status is what the app (and Razorpay) has recorded.",
+    "Payments": "Online Razorpay payments recorded by the app.", "Transactions": "Ledger of recorded payments.",
+    "Customers": "All customers with delays and amount due.", "Field Staff": "Field staff list.",
+    "Office Staff": "Office staff list.", "Staff Duty (30 days)": "Field staff duty sessions, last 30 days.",
+    "Office Duty (30 days)": "Office staff duty sessions, last 30 days.", "QR Bags": "Every QR bag.",
+    "QR Packets": "QR bag packets given to staff / partners.", "Delivery Challans": "QR bag delivery challans.",
+    "Daily Summary": "One line per day: requests, bills, money collected.",
+}
+
+
+async def _write_readme(sid: str, sheet_id: int, tabs: list, recovered: int):
+    from sheets_layout import COLUMNS, DIVIDER
+    when = datetime.now(IST).strftime("%d-%m-%Y %H:%M")
+    rows = [["Tab", "What it holds", "Key columns (first, before '" + DIVIDER + "')", "Rows", "Last updated"]]
+    by_tab = {t["tab"]: t for t in tabs}
+    for tab, coll, *_ in TABS:
+        keys = ", ".join(h for h, _, _ in COLUMNS.get(coll, []))
+        rows.append([tab, TAB_NOTES.get(tab, ""), keys, (by_tab.get(tab) or {}).get("rows", ""), when])
+    rows.append([SUMMARY_TAB, TAB_NOTES[SUMMARY_TAB], ", ".join(SUMMARY_HEAD), "", when])
+    rows += [[], ["Notes", "Dates are DD-MM-YYYY, times are India time. Amounts are in rupees. Internal IDs are kept in "
+                  "the 'More details' section at the far right of each tab. The sheet is rebuilt on every sync, so "
+                  "edits made here are not kept.", "", "", ""],
+             ["Razorpay check", f"Before this sync the app asked Razorpay about recent unpaid bills: "
+                                f"{recovered} missed payment(s) recorded.", "", "", when]]
+    await _write_tab(sid, sheet_id, README_TAB, rows)
+    await sheets_call("POST", f"/{sid}:batchUpdate", json={"requests": [
+        {"updateDimensionProperties": {"range": {"sheetId": sheet_id, "dimension": "COLUMNS", "startIndex": c, "endIndex": c + 1},
+                                       "properties": {"pixelSize": w}, "fields": "pixelSize"}}
+        for c, w in ((0, 170), (1, 380), (2, 520), (3, 70), (4, 130))] + [
+        {"updateSheetProperties": {"properties": {"sheetId": sheet_id, "index": 0}, "fields": "index"}},
+        {"repeatCell": {"range": {"sheetId": sheet_id, "startColumnIndex": 1, "endColumnIndex": 3},
+                        "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}}, "fields": "userEnteredFormat.wrapStrategy"}}]})
 
 
 async def _summary_row(tid: str, day: datetime | None = None) -> list:
@@ -242,8 +313,8 @@ async def _summary_row(tid: str, day: datetime | None = None) -> list:
     new_c = await db.customers.count_documents({"tenant_id": tid, "created_at": rng})
     b = billed[0] if billed else {}
     collected = max(float((paid[0] if paid else {}).get("t") or 0), float((manual[0] if manual else {}).get("t") or 0))
-    return [now.strftime("%d/%m/%Y"), sr_new, sr_done, b.get("n", 0), round(float(b.get("t") or 0), 2),
-            round(collected, 2), open_t, new_c, now.strftime("%d/%m/%Y %H:%M")]
+    return [now.strftime("%d-%m-%Y"), sr_new, sr_done, b.get("n", 0), round(float(b.get("t") or 0), 2),
+            round(collected, 2), open_t, new_c, now.strftime("%d-%m-%Y %H:%M")]
 
 
 async def _write_summary(sid: str, tid: str):
@@ -275,12 +346,24 @@ async def run_sync(tid: str, trigger: str):
         cfg = await db.sheets_sync.find_one({"tenant_id": tid}, {"_id": 0})
         sheet_ids = await _ensure_sheet(cfg)
         sid = cfg["spreadsheet_id"]
-        names = await _names(tid)
-        custs = await _customers(tid)
+        recovered = 0
+        try:
+            from razorpay_reconcile import reconcile_invoice_links
+            rec = await reconcile_invoice_links(tid)
+            recovered = rec.get("paid", 0)
+        except Exception as e:  # noqa: BLE001
+            log.warning("sheets sync razorpay check failed: %s", e)
+            errors.append("Razorpay check")
+        from service_delay import invalidate
+        from sheets_layout import Ctx
+        invalidate(tid)
+        ctx = await Ctx().load(tid)
+        meta_all = await sheets_call("GET", f"/{sid}", params={"fields": "sheets(properties(title),conditionalFormats)"})
+        n_rules = {sh["properties"]["title"]: len(sh.get("conditionalFormats") or []) for sh in meta_all.get("sheets", [])}
         for tab, coll, kind, sort, pref in TABS:
             try:
-                rows = await _rows(tid, coll, kind, sort, pref, names, custs)
-                await _write_tab(sid, sheet_ids[tab], tab, rows)
+                rows, meta = await _rows(tid, coll, kind, sort, pref, ctx)
+                await _write_tab(sid, sheet_ids[tab], tab, rows, meta, n_rules.get(tab, 0))
                 tabs.append({"tab": tab, "rows": len(rows) - 1, "ok": True})
             except Exception as e:  # noqa: BLE001
                 log.warning("sheets sync tab %s failed: %s", tab, e)
@@ -292,6 +375,11 @@ async def run_sync(tid: str, trigger: str):
         except Exception as e:  # noqa: BLE001
             tabs.append({"tab": SUMMARY_TAB, "rows": 0, "ok": False, "error": str(e)[:300]})
             errors.append(SUMMARY_TAB)
+        try:
+            await _write_readme(sid, sheet_ids[README_TAB], tabs, recovered)
+        except Exception as e:  # noqa: BLE001
+            errors.append(README_TAB)
+            log.warning("sheets readme failed: %s", e)
         result = "failed" if len(errors) == len(tabs) else ("partial" if errors else "ok")
         fatal = None
     except ConnectorError as e:
@@ -304,7 +392,7 @@ async def run_sync(tid: str, trigger: str):
         _RUNNING.discard(tid)
     await db.sheets_sync.update_one({"tenant_id": tid}, {"$set": {
         "running": False, "last_finished_at": now_iso(), "last_result": result,
-        "last_error": fatal, "last_tabs": tabs}})
+        "last_error": fatal, "last_tabs": tabs, "last_payments_recovered": locals().get("recovered", 0)}})
     await audit(tid, "sheets_sync", "sheets.sync", trigger, meta={"result": result, "errors": errors})
 
 
@@ -328,6 +416,7 @@ async def sheets_status(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
             "last_started_at": cfg.get("last_started_at"), "last_finished_at": cfg.get("last_finished_at"),
             "last_result": cfg.get("last_result"), "last_error": cfg.get("last_error"),
             "last_trigger": cfg.get("last_trigger"), "last_tabs": cfg.get("last_tabs") or [],
+            "last_payments_recovered": cfg.get("last_payments_recovered", 0),
             "schedule": "Daily 11:30 PM IST"}
 
 
