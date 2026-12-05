@@ -123,11 +123,13 @@ async def _dues_map(tid: str) -> dict:
             {"$group": {"_id": "$customer_id",
                         "amount": {"$sum": {"$ifNull": ["$balance_due", "$total"]}},
                         "count": {"$sum": 1},
-                        "oldest": {"$min": {"$substrCP": [{"$ifNull": ["$date", ""]}, 0, 10]}}}}]
+                        "oldest": {"$min": {"$substrCP": [{"$ifNull": ["$date", ""]}, 0, 10]}},
+                        "latest": {"$max": {"$substrCP": [{"$ifNull": ["$date", ""]}, 0, 10]}}}}]
     out: dict = {}
     async for g in db.invoices.aggregate(pipe):
         if g["_id"] and round(g.get("amount") or 0, 2) > 0:
-            out[g["_id"]] = {"amount": round(g["amount"], 2), "count": g["count"], "oldest": g.get("oldest") or None}
+            out[g["_id"]] = {"amount": round(g["amount"], 2), "count": g["count"], "oldest": g.get("oldest") or None,
+                             "latest": g.get("latest") or None}
     return out
 
 
@@ -137,9 +139,10 @@ async def dues_by_customer(tid: str) -> dict:
 
 def due_info(entry: Optional[dict]) -> dict:
     if not entry:
-        return {"amount": 0, "count": 0, "oldest_date": None, "days": None}
+        return {"amount": 0, "count": 0, "oldest_date": None, "days": None, "latest_date": None}
     d = delay_info(entry.get("oldest"))
-    return {"amount": entry["amount"], "count": entry["count"], "oldest_date": d["last_date"], "days": d["days"]}
+    return {"amount": entry["amount"], "count": entry["count"], "oldest_date": d["last_date"], "days": d["days"],
+            "latest_date": (entry.get("latest") or "")[:10] or None}
 
 
 async def customer_due(tid: str, customer_id: str) -> dict:

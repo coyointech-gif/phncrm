@@ -418,11 +418,12 @@ async def list_customers(status: Optional[str] = None,
         "partner_id": 1, "vehicle_type": 1, "vehicle_access": 1,
         # Iter 160 — surface priority_tier so the list can render VIP
         # pills and the sort pins tiered customers to the top.
-        "priority_tier": 1,
+        "priority_tier": 1, "wallet_balance": 1, "responsible_field_staff_id": 1,
         "rejected_reason_code": 1, "rejected_reason": 1,
     }
 
-    _delay_sorts = {"waste_delay_desc", "waste_delay_asc", "health_delay_desc", "health_delay_asc"}
+    _delay_sorts = {"waste_delay_desc", "waste_delay_asc", "health_delay_desc", "health_delay_asc",
+                    "due_desc", "due_newest", "customers_new", "customers_old", "vip_first", "wallet_desc"}
     sort_field = sort_by if sort_by in {"updated_at", "created_at", "name",
                                           "last_serviced"} | _delay_sorts else "updated_at"
     if sort_field == "updated_at":
@@ -551,6 +552,19 @@ async def list_customers(status: Optional[str] = None,
     if health_delay:
         rows = [r for r in rows if r["health_delay"]["band"] == health_delay]
     if sort_field in _delay_sorts:
+        _tiers = {"vvip": 3, "vip": 2, "priority": 1}
+        _keys = {
+            "due_desc": (lambda r: r["customer_due"]["amount"], True),
+            "due_newest": (lambda r: (r["customer_due"]["amount"] > 0, r["customer_due"].get("latest_date") or ""), True),
+            "customers_new": (lambda r: str(r.get("created_at") or ""), True),
+            "customers_old": (lambda r: str(r.get("created_at") or "9999"), False),
+            "vip_first": (lambda r: (_tiers.get(str(r.get("priority_tier") or "").lower(), 0), str(r.get("updated_at") or "")), True),
+            "wallet_desc": (lambda r: float(r.get("wallet_balance") or 0), True),
+        }
+        if sort_field in _keys:
+            fn, rev = _keys[sort_field]
+            rows.sort(key=fn, reverse=rev)
+            return rows
         _k = "waste_delay" if sort_field.startswith("waste") else "health_delay"
         rows.sort(key=lambda r: sort_value(r[_k]), reverse=sort_field.endswith("desc"))
         return rows

@@ -16,6 +16,8 @@ import { DelayChip, DelayFilter, delayDays, fmtDelayDate } from "../../component
 import { DueChip } from "../../components/CustomerDue";
 import { PayLinkDialog } from "../../components/PayLinkDialog";
 import { CustomerMap } from "../../components/CustomerMap";
+import { ScheduleServiceDialog } from "../../components/ScheduleServiceDialog";
+import { CalendarPlus } from "@phosphor-icons/react";
 
 const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -53,7 +55,8 @@ function downloadCustomerCsv(rows) {
     ["Status", "status"], ["Package", "package_name"],
     ["Waste service delay (days)", (c) => delayDays(c.waste_delay)], ["Last waste service", (c) => fmtDelayDate(c.waste_delay?.last_date)],
     ["Health service delay (days)", (c) => delayDays(c.health_delay)], ["Last health service", (c) => fmtDelayDate(c.health_delay?.last_date)],
-    ["Total due (INR)", (c) => c.customer_due?.amount || 0], ["Due since (days)", (c) => c.customer_due?.days ?? ""]];
+    ["Total due (INR)", (c) => c.customer_due?.amount || 0], ["Due since (days)", (c) => c.customer_due?.days ?? ""],
+    ["Wallet balance (INR)", (c) => c.wallet_balance || 0]];
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = [cols.map(([h]) => esc(h)).join(",")].concat(rows.map((c) =>
     cols.map(([, k]) => esc(typeof k === "function" ? k(c) : c[k])).join(",")));
@@ -73,6 +76,7 @@ export default function CustomerList({ filterStatus }) {
   const [selected, setSelected] = useState(new Set());
   const [payFor, setPayFor] = useState(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [scheduleFor, setScheduleFor] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);  // { mode: 'selected' | 'all' }
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
@@ -241,6 +245,12 @@ export default function CustomerList({ filterStatus }) {
             <option value="created_at">Sort · Latest added</option>
             <option value="name">Sort · Name (A–Z)</option>
             <option value="last_serviced">Sort · Latest serviced</option>
+            <option value="due_desc">Sort · Highest due</option>
+            <option value="due_newest">Sort · Newest due</option>
+            <option value="customers_new">Sort · New customers</option>
+            <option value="customers_old">Sort · Old customers</option>
+            <option value="vip_first">Sort · Priority / VIP first</option>
+            <option value="wallet_desc">Sort · Highest wallet balance</option>
             <option value="waste_delay_desc">Sort · Waste delay, longest first</option>
             <option value="waste_delay_asc">Sort · Waste delay, shortest first</option>
             <option value="health_delay_desc">Sort · Health delay, longest first</option>
@@ -490,13 +500,14 @@ export default function CustomerList({ filterStatus }) {
                 <th className="px-4 py-3">Waste service delay</th>
                 <th className="px-4 py-3">Health service delay</th>
                 <th className="px-4 py-3">Total due</th>
+                <th className="px-4 py-3">Wallet</th>
                 <th className="px-6 py-3">Cert / Compliance</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={11} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && <tr><td colSpan={12} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
@@ -592,6 +603,9 @@ export default function CustomerList({ filterStatus }) {
                         </div>
                       ) : <span className="text-[11px] text-[#8A8780]" data-testid={`cust-due-${c.id}`}>No due</span>}
                     </td>
+                    <td className="px-4 py-3 text-xs font-mono" data-testid={`cust-wallet-${c.id}`}>
+                      {Number(c.wallet_balance || 0) ? `₹${Number(c.wallet_balance).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : <span className="text-[#8A8780]">₹0</span>}
+                    </td>
                     <td className="px-6 py-3 text-xs">
                       {(() => {
                         const missing = !(c.haritha_mithram_id || "").trim()
@@ -644,6 +658,10 @@ export default function CustomerList({ filterStatus }) {
                           DUP · review
                         </button>
                       )}
+                      <button onClick={() => setScheduleFor(c)} data-testid={`cust-schedule-${c.id}`} title="Schedule service & assign field staff"
+                              className="inline-flex items-center justify-center w-7 h-7 mr-2 rounded-md border border-[#B5D5AC] text-[#2D5A27] hover:bg-[#F0F7EE] align-middle">
+                        <CalendarPlus size={15}/>
+                      </button>
                       <Link to={`/customers/${c.id}`} className="text-[#5C5A55] text-xs underline">View</Link>
                     </td>
                   </tr>
@@ -655,6 +673,7 @@ export default function CustomerList({ filterStatus }) {
       </div>
 
       {openForm && <CustomerForm onClose={() => setOpenForm(false)} onSaved={load} />}
+      {scheduleFor && <ScheduleServiceDialog customer={scheduleFor} packages={packages} onClose={() => setScheduleFor(null)}/>}
       {payFor && <PayLinkDialog client={api} path={`/customers/${payFor.id}/due-pay-link`} onClose={() => setPayFor(null)}/>}
       {dupReview && (
         <DuplicateReviewModal
