@@ -13949,3 +13949,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - /api/operations/sr-inbox?source=customer|staff|all (cap 2000).
 - Map & route (SrPlannerTools.jsx): source toggle, filters (field staff assigned/responsible, prepaid, district multi, LSGD, health zone), radius selection with circle, bulk bar → POST /api/operations/sr-route/bulk-action (schedule/reschedule/assign/reassign, skip reasons, ≤200; assign uses optimized order/ETAs and creates tasks; reassign creates task if missing).
 - Phase 2: saved filter presets, radius by dropped pin, auto best stop order per staff. Phase 3: WhatsApp notices on schedule/move, load-balancing, drag-drop weekly schedule.
+
+## 2026-12-05 · Razorpay payment-link reconciliation + dues + invoice service-date filter (iter 319)
+- RCA (prod): hosted payment-link payments (e.g. sameera joseph RSG-INV-2026-005809 ₹121.24) never reconciled — payment_link.paid not delivered, payment.captured became orphan, no db.payments row. "Different customer" disproven (same amount coincidence).
+- backend/razorpay_reconcile.py: record_invoice_payment (per-payment lock, amount check, upsert db.payments kind=payment_link, atomic _mark_invoice_paid, double-payment alert in db.payment_alerts, dues cache invalidation); reconcile_invoice_links (fetch current + old link ids via SDK, 45 days, semaphore 6).
+- Webhook: payment.captured/order.paid with notes.invoice_id and no payments row → reconciled. handle_payment_link_paid → record_invoice_payment (old/stale links accepted when amount covers). Old link ids kept in rzp_payment_link_ids_old.
+- POST /api/payments/reconcile-links (admin, "Sync from Razorpay" button on /finance/payments); cron rzp-link-reconcile every 30 min → /api/payments/razorpay/cron/razorpay-reconcile.
+- Invoice service-date filter: invoices without service_date now fall back to invoice date (prod: 34 → 79 for 2026-12-01).
+- Dues: GET /api/customers/{cid}/dues, /api/me/dues; customer_due on SR list + inbox rows; DueChip, list total-due bar, inbox CSV columns, DueBanner on office New SR form and customer new request.

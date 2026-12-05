@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Razorpay payment-link reconciliation fix, customer dues and the invoice service-date filter, on both backend and UI. Backend: tests/test_iter319_rzp_reconcile_dues.py, 18/18 pass. It covers: record_invoice_payment (an underpaid amount is not marked paid and a mismatch is pushed; the full amount with 4 concurrent calls gives 1 payments row, kind=payment_link, status=captured, 4 events, and 1 transaction); _mark_invoice_paid stays at 1 transaction when called 3 times at once plus a 4th time; handle_payment_link_paid (a paid stale OLD link is accepted, replay is idempotent, tenant mismatch and underpaid are rejected); a signed webhook payment.captured with notes.invoice_id marks the invoice paid, creates a payments row and no orphan, and replay stays at 1 transaction; a signed payment_link.paid followed by payment.captured for the same order gives no double insert; bad signature returns 400; reconcile_invoice_links with Razorpay fetch mocked (old link paid gives source reconcile_payment_link and a second run adds nothing; a notes invoice_id mismatch is skipped); POST /payments/reconcile-links returns {checked,paid,errors,invoices} for admin and 401/403 without auth; the cron endpoint returns 401 with no or wrong bearer, 200 {accepted:true} with WEBHOOK_CRON_SECRET, and duplicate:true for the same X-Webhook-Id; /customers/{cid}/dues and /me/dues match (cancelled and paid invoices excluded, days correct); customer_due appears on /service-requests and /operations/sr-inbox rows; the service_from/to filter is correct. UI (Playwright, public URL): sr-inbox-compact-due shows 'Due ₹2,200 from last 12 d'; inbox CSV has 'Customer due (INR)' and 'Due since (days)' with values 2200/12; sr-list-due-{id} chip and sr-list-due-summary / sr-list-due-total show ₹2,200 after the customer filter; srf-due-banner appears after picking a customer on the New SR form; the Finance Invoices service-date filter sends service_from/to and shows only the in-range invoice; the rzp-sync-links toast reads 'Checked 0 unpaid invoices · 0 missed payments recorded' (preview has no invoices with links); the customer app mr-due-banner shows on step 3 (Confirm) of the new request wizard. All TEST_ data cleaned up (0 left). No real Razorpay mutation was called.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "service_delay.dues_by_customer (SR list / inbox customer_due)", "issue": "The dues map is cached for 120s, but invalidate() is never called anywhere (not by any payment flow or invoice create/update). After an invoice is paid through a payment link, webhook or reconcile, the SR list and inbox keep showing the old due for up to 2 minutes. The form banners use live customer_due, so they are fine."},
+      {"endpoint": "razorpay_reconcile._record", "issue": "When a stale link is underpaid against the current balance, every reconcile and cron run pushes another payment_link_mismatches entry and another audit row for the same payment_id. Nothing deduplicates them, so they grow without limit. Fix: skip the push if this payment_id is already in payment_link_mismatches."},
+      {"endpoint": "razorpay_reconcile._record", "issue": "If the invoice is already paid (cash, UPI or another link), a second captured Razorpay payment still inserts a db.payments row, but _mark_invoice_paid does nothing. The double payment is never flagged or audited for a refund. Suggest adding a flag such as duplicate_payment=true plus an audit entry."},
+      {"endpoint": "POST /api/payments/razorpay/cron/razorpay-reconcile", "issue": "No in-app scheduler calls this endpoint, so the backstop only runs if an external cron is set up in production with Bearer WEBHOOK_CRON_SECRET. Make sure that cron is configured, otherwise the backstop will never run on its own."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer app · New request wizard, step 3 (mobile 390px)", "issues": ["The sticky footer is now very tall: wallet banner, excess note, the new mr-due-banner, Confirm and Pay & Book. It covers about half the screen. The 'STEP 3 / 3' label sits in its own left column, which squeezes all the footer content into a narrow strip. Suggest putting the due banner inside the scrollable confirm body, or stacking the step label above the footer content."]},
+      {"screen": "Finance Invoices filters", "issues": ["fltr-service-from / fltr-service-to use the browser's native date picker, the same as the existing invoice date inputs (it matches the existing pattern, so this is a minor note)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter319_rzp_reconcile_dues.py", "/app/backend/tests/ui_fixture_iter319_dues.py", "/app/test_reports/pytest/iter319.xml"],
+  "action_items": [
+    "Call service_delay.invalidate(tid), or pop only the ('dues', tid) key, after record_invoice_payment, _mark_invoice_paid and invoice create/cancel, so SR list due chips refresh right away",
+    "Deduplicate payment_link_mismatches by payment_id in razorpay_reconcile._record",
+    "Flag and audit captured payments that arrive for an invoice that is already paid (possible double payment)",
+    "Make sure an external cron hits /api/payments/razorpay/cron/razorpay-reconcile in production",
+    "Optional: rework the mobile step-3 footer layout in MeRequests so it is less tall"
+  ],
+  "critical_code_review_comments": [
+    "payment_routes.py is 1170 lines; split the webhook and reconcile handlers into their own modules",
+    "The record_invoice_payment lock lives in process memory (_pay_locks). That is safe with the current --workers 1, but it would not prevent duplicates across several workers. Add a unique index on payments(tenant_id, razorpay_payment_id) (sparse/partial) as the real guarantee.",
+    "Dues 'days' is counted from the oldest unpaid invoice's date, not from its due_date. That is fine for 'dues from last xx days', but worth documenting."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter319_rzp_reconcile_dues.py", "/app/backend/tests/ui_fixture_iter319_dues.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% (8/8 UI checks)"},
+  "seed_data_creation": "Only TEST_ customers, invoices and SRs plus pay_TEST_ payment ids, deleted by id afterwards (verified 0 left). Audit rows such as finance.invoice.pay_link_mismatch, reconcile_links and the webhook bad_sig entry stay in db.audit as a log.",
+  "test_credentials": "Admin JWT minted via core.create_access_token for the superadmin of tenant_rescigo_default; customer token via core.create_customer_token for a TEST_ customer (no OTP).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend: cd /app/backend && pytest tests/test_iter319_rzp_reconcile_dues.py -p no:xdist. Direct-function tests share one event loop (module LOOP) and monkeypatch razorpay_reconcile._fetch_link, so Razorpay is never called. The webhook is signed with RAZORPAY_WEBHOOK_SECRET from backend/.env. UI fixture: python tests/ui_fixture_iter319_dues.py seed|clean (state in /tmp/iter319_ui.json holds admin_token/admin_user for rescigo_token/rescigo_user and cust_token/cust_user for rescigo_cust_token/rescigo_cust_user). The SR table is paginated; filter with sr-customer-search, then click the suggestion. Customer wizard: mr-new, mr-next, mr-cat-D-BMW, first mr-pkg-*, mr-next, then mr-due-banner in the footer. The preview /finance/payments still shows old TEST_iter25x rows left by earlier agents."
+}

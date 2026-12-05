@@ -30,7 +30,19 @@ async def record_invoice_payment(inv: dict, payment_id: str, order_id: str | Non
 
 async def _record(inv, payment_id, order_id, amount, source, link_id, method, vpa) -> bool:
     from payment_routes import _mark_invoice_paid
+    fresh = await db.invoices.find_one({"id": inv["id"], "tenant_id": inv["tenant_id"]},
+                                       {"_id": 0, "payment_status": 1, "razorpay_payment_id": 1}) or {}
+    if fresh.get("payment_status") == "paid" and fresh.get("razorpay_payment_id") not in (None, payment_id):
+        if not await db.payment_alerts.find_one({"tenant_id": inv["tenant_id"], "payment_id": payment_id}):
+            await db.payment_alerts.insert_one({"id": new_id(), "tenant_id": inv["tenant_id"], "kind": "possible_double_payment",
+                                                "invoice_id": inv["id"], "invoice_no": inv.get("invoice_no"),
+                                                "payment_id": payment_id, "amount": amount, "source": source, "at": now_iso()})
+            await audit(inv["tenant_id"], "razorpay", "finance.invoice.possible_double_payment", inv.get("invoice_no", ""),
+                        meta={"payment_id": payment_id, "amount": amount})
+        return False
     if amount + 0.5 < round(payable(inv), 2) and inv.get("payment_status") != "paid":
+        if await db.invoices.count_documents({"id": inv["id"], "payment_link_mismatches.payment_id": payment_id}):
+            return False
         await db.invoices.update_one({"id": inv["id"], "tenant_id": inv["tenant_id"]}, {"$push": {
             "payment_link_mismatches": {"link_id": link_id, "payment_id": payment_id,
                                         "amount": amount, "at": now_iso()}}})
@@ -53,6 +65,8 @@ async def _record(inv, payment_id, order_id, amount, source, link_id, method, vp
         {"$setOnInsert": {**pay, "id": new_id(), "created_at": now_iso()},
          "$push": {"events": {"event": source, "at": now_iso()}}}, upsert=True)
     await _mark_invoice_paid(inv["tenant_id"], inv["id"], pay)
+    from service_delay import invalidate
+    invalidate(inv["tenant_id"])
     return True
 
 

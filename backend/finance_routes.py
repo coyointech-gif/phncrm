@@ -994,8 +994,13 @@ def _build_invoice_filter_query(
         # Service date = invoice.service_date (YYYY-MM-DD) or, when blank, service_completed_at (ISO).
         day = {**({"$gte": service_from} if service_from else {}), **({"$lte": service_to} if service_to else {})}
         ts = {**({"$gte": service_from} if service_from else {}), **({"$lte": service_to + "T23:59:59.999999~"} if service_to else {})}
-        q.setdefault("$and", []).append({"$or": [{"service_date": day},
-                                                 {"service_date": {"$in": [None, ""]}, "service_completed_at": ts}]})
+        blank = {"$in": [None, ""]}
+        q.setdefault("$and", []).append({"$or": [
+            {"service_date": day},
+            {"service_date": blank, "service_completed_at": ts},
+            {"service_date": blank, "service_completed_at": blank, "date": day},
+            {"service_date": blank, "service_completed_at": {"$exists": False}, "date": day},
+        ]})
     return q
 
 
