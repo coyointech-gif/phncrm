@@ -13974,3 +13974,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-12-05 · Customer list sorts, wallet, schedule dialog (iter 321)
 - /api/customers sort_by: due_desc, due_newest, customers_new, customers_old, vip_first, wallet_desc; rows include wallet_balance, responsible_field_staff_id, customer_due.latest_date.
 - CustomerList: 6 new sort options, Wallet column + CSV, calendar icon → components/ScheduleServiceDialog.jsx (creates SR + schedules with field staff/auto task; cancels SR if scheduling fails).
+
+## 2026-12-05 · Customer list fast loading (iter 322–323)
+- Prod RCA: purely code (no memory/OOM; don't upgrade tier) — full 3.3k-row list (~1–4 MB) on open, search on every keystroke with unanchored regex, whole-set enrichment.
+- /api/customers?page=&page_size= (≤200) → {items,total,page,page_size,pages}; view=map light rows; no-page callers unchanged.
+- CustomerList: 50/page pager (cust-pager), 400 ms debounce (≥2 chars), stale-response guard, 20 s timeout → cust-load-error + Retry, map & CSV fetch all matching customers.
+- Startup indexes cust_tenant_created, inv_tenant_paystatus.
+- Phase 2: remember filters/sort/page, rows-per-page choice. Phase 3: slow-page monitor + admin alert.

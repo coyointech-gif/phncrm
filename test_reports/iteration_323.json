@@ -1,0 +1,22 @@
+{
+  "summary": "Retested the CustomerList paging follow-ups in the UI only, on preview with 3,415 customers, logged in as superadmin with a JWT. ALL PASS. (1) No duplicate request: on page 3, changing the search ('anil'), the sort (name) or the type (commercial) each sent exactly ONE /api/customers?...&page=1 request, and the page reset to 1. Next, Prev and Last work and stay put: Last gives 'Page 69 of 69', 15 rows, one request with page=69, and it does not jump back. (2) Search: typing 'a' sent 0 requests and the list stayed unfiltered. Typing 'anil' key by key (80 ms apart) sent 1 request after the pause, with 18 results. (3) Out-of-order responses: I delayed the q=ani response by 4 s and then typed 'anil'. The table kept the 18 'Anil…' rows after the late reply came in. I also delayed the page=2 response and then changed the sort. The table stayed on page 1 of the new sort after the late page-2 reply. The pager buttons are disabled while a load is running. (4) Errors: a blocked request shows cust-load-error 'Network Error', and the 'No customers yet.' row is hidden. When page 2 failed, Retry loaded page 2. A search with no matches shows the empty row with 0 customers. (5) Regression: the pager text and the results count are correct. Ticks stay set across pages (Delete Selected (2)); I unticked them afterwards. The map shows '2268 on map · 1147 without a valid location'. Export CSV downloads 3,416 lines (a header plus 3,415 rows) with the delay, due and wallet columns. The schedule dialog opens; I did not submit it. I did not click Pay link. Both indexes, cust_tenant_created and inv_tenant_paystatus, exist in MongoDB. Each mount sends 2 requests on first load; this is React StrictMode in dev only.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "GET /api/customers?sort_by=name", "issue": "The name sort does not trim. Data with leading spaces or tabs (for example ' AQUAVISTA FLAT -1D', and rows that start with '\\t') sorts in front of normal names, so page 1 of 'Name (A–Z)' starts with 'TEST187 Customer', 'manju nath s a', 'PRIME MOTORSHOW'. This is a data or sort-key problem that was already there."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerList load error", "issue": "When a request fails after the search or filter changes, the rows from the previous query and the old '3415 results' count stay visible under the error banner. For example, the search 'zzqqxx' failed and the table still showed the full unfiltered list. This could mislead the user. Consider clearing the rows, or dimming them, while the error is shown.", "selector": "[data-testid='cust-load-error']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Schedule service dialog", "issues": ["The Date field uses the browser's own date picker (input type=date) and not the shadcn calendar."]}]
+  },
+  "test_report_links": [],
+  "action_items": ["Optional: clear the rows or show them as stale when cust-load-error appears", "Optional: trim names for the name sort (or clean up names with leading spaces)"],
+  "critical_code_review_comments": ["CustomerList.jsx is 1,024 lines; split it (filters bar, table row, pager)", "Retry and the pager both rely on the closure value of page; this works now but is fragile. Consider useCallback with explicit arguments.", "The limit=5000 cap for the map and CSV is still there (noted in iteration 322)."],
+  "updated_files": ["/app/test_reports/iteration_323.json"],
+  "success_rate": {"backend": "skipped", "frontend": "100%"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Log in with the JWT from /app/memory/mktok.py, put it in localStorage rescigo_token, then open /customers. To count list requests, record URLs that contain '/api/customers?' and 'page='. Use page.route delays to test out-of-order replies. Do not click Pay link (live Razorpay)."
+}
