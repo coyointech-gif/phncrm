@@ -325,9 +325,24 @@ async def list_customers(status: Optional[str] = None,
                           waste_delay: Optional[str] = None,   # band from service_delay.BANDS
                           health_delay: Optional[str] = None,
                           limit: int = 5000,
+                          page: Optional[int] = None,
+                          page_size: int = 50,
+                          view: Optional[str] = None,  # "map" → light rows for the map
                           user: dict = Depends(get_current_user)):
     tid = user["tenant_id"]
     limit = max(1, min(int(limit or 5000), 5000))
+
+    def _out(rows: list):
+        if view == "map":
+            keep = ("id", "name", "phone", "customer_code", "status", "latitude", "longitude",
+                    "vehicle_type", "vehicle_access", "customer_due")
+            return [{k: r.get(k) for k in keep} for r in rows]
+        if page is None:
+            return rows
+        size = max(1, min(int(page_size or 50), 200))
+        pg = max(1, int(page))
+        return {"items": rows[(pg - 1) * size: pg * size], "total": len(rows), "page": pg, "page_size": size,
+                "pages": max(1, -(-len(rows) // size))}
     query: dict = {"tenant_id": tid}
     if status:
         # Allow the caller to use canonical or legacy values interchangeably.
@@ -564,10 +579,10 @@ async def list_customers(status: Optional[str] = None,
         if sort_field in _keys:
             fn, rev = _keys[sort_field]
             rows.sort(key=fn, reverse=rev)
-            return rows
+            return _out(rows)
         _k = "waste_delay" if sort_field.startswith("waste") else "health_delay"
         rows.sort(key=lambda r: sort_value(r[_k]), reverse=sort_field.endswith("desc"))
-        return rows
+        return _out(rows)
 
     # Iter 160 — VIP pinning. VVIP → 3, VIP → 2, Priority → 1, Regular → 0.
     # Prepended to whatever sort key is in play so tiered customers
@@ -600,7 +615,7 @@ async def list_customers(status: Optional[str] = None,
         else:
             rows.sort(key=lambda r: (-_tw(r), (r.get(field) or "")))
 
-    return rows
+    return _out(rows)
 
 
 @router.get("/customers/summary")

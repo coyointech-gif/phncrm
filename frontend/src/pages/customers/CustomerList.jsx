@@ -97,10 +97,17 @@ export default function CustomerList({ filterStatus }) {
   const [quickEdit, setQuickEdit] = useState(null); // {mode: "gps"|"package", customer}
   const [packages, setPackages] = useState([]);
 
+  const [qDebounced, setQDebounced] = useState("");
+  useEffect(() => { const t = setTimeout(() => setQDebounced(q.trim()), 400); return () => clearTimeout(t); }, [q]);
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState({ total: 0, pages: 1 });
+  const [loadError, setLoadError] = useState("");
+  const [mapRows, setMapRows] = useState(null);
+  const [exporting, setExporting] = useState(false);
   const paramsQs = useMemo(() => {
     const p = new URLSearchParams();
     if (filterStatus) p.set("status", filterStatus);
-    if (q) p.set("q", q);
+    if (qDebounced) p.set("q", qDebounced);
     if (sortBy) p.set("sort_by", sortBy);
     if (typeFilter) p.set("customer_type", typeFilter);
     Object.entries(filters).forEach(([k, v]) => {
@@ -108,18 +115,34 @@ export default function CustomerList({ filterStatus }) {
       p.set(k, v === true ? "true" : v);
     });
     return p.toString();
-  }, [filterStatus, q, sortBy, typeFilter, filters]);
+  }, [filterStatus, qDebounced, sortBy, typeFilter, filters]);
 
-  const load = async () => {
+  const load = async (arg) => {
+    const pg = typeof arg === "number" ? arg : page;
     setLoading(true);
+    setLoadError("");
     const t0 = performance.now();
     try {
-      const r = await api.get(`/customers?${paramsQs}`);
-      setItems(r.data);
+      const r = await api.get(`/customers?${paramsQs}&page=${pg}&page_size=50`, { timeout: 20000 });
+      setItems(r.data.items || []);
+      setPageInfo({ total: r.data.total || 0, pages: r.data.pages || 1 });
       setLoadMs(Math.round(performance.now() - t0));
-    } catch (e) { toast.error(formatApiError(e)); }
+    } catch (e) {
+      setLoadError(e?.code === "ECONNABORTED" ? "The server took too long to answer." : formatApiError(e));
+    }
     finally { setLoading(false); }
   };
+  const fetchAll = async (view) => (await api.get(`/customers?${paramsQs}&limit=5000${view ? `&view=${view}` : ""}`, { timeout: 60000 })).data;
+  const exportCsv = async () => {
+    setExporting(true);
+    try { downloadCustomerCsv(await fetchAll()); } catch (e) { toast.error(formatApiError(e)); }
+    setExporting(false);
+  };
+  useEffect(() => {
+    if (!mapOpen) return;
+    setMapRows(null);
+    fetchAll("map").then(setMapRows).catch((e) => { toast.error(formatApiError(e)); setMapRows([]); });
+  }, [mapOpen, paramsQs]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadSummary = async () => {
     try {
       const p = new URLSearchParams();
@@ -131,7 +154,8 @@ export default function CustomerList({ filterStatus }) {
       setSummary(r.data);
     } catch { /* silent */ }
   };
-  useEffect(() => { load(); }, [paramsQs]); // eslint-disable-line
+  useEffect(() => { setPage(1); load(1); }, [paramsQs]); // eslint-disable-line
+  useEffect(() => { if (page !== 1 || pageInfo.total) load(page); }, [page]); // eslint-disable-line
   useEffect(() => { loadSummary(); }, [filterStatus, filters.district_id, filters.lsgd_id, filters.ward_id, filters.zone_id]); // eslint-disable-line
 
   // Cascading location dropdowns + zones + partners + packages catalogues
@@ -269,8 +293,8 @@ export default function CustomerList({ filterStatus }) {
                   className={`h-10 px-3 border rounded-md text-sm ${mapOpen ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F0F7EE]"}`}>
             {mapOpen ? "Hide map" : "Map view"}
           </button>
-          <button onClick={() => downloadCustomerCsv(items)} data-testid="cust-export-csv"
-                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white hover:bg-[#F0F7EE]">Export CSV</button>
+          <button onClick={exportCsv} disabled={exporting} data-testid="cust-export-csv"
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white hover:bg-[#F0F7EE] disabled:opacity-50">{exporting ? "Exporting…" : "Export CSV"}</button>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
                   data-testid="cust-type-filter"
                   className="h-10 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
@@ -307,7 +331,7 @@ export default function CustomerList({ filterStatus }) {
           <div className="flex-1" />
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]"
                data-testid="cust-list-meta">
-            {loading ? "Loading…" : `${items.length} results`}
+            {loading ? "Loading…" : `${pageInfo.total} results`}
             {loadMs != null && !loading && (
               <span className="ml-2 text-[10px] normal-case tracking-normal text-[#8A8780]">
                 ({loadMs}ms)
@@ -481,7 +505,14 @@ export default function CustomerList({ filterStatus }) {
           </div>
         )}
 
-        {mapOpen && <CustomerMap customers={items} selected={selected}/>}
+        {mapOpen && (mapRows ? <CustomerMap customers={mapRows} selected={selected}/>
+          : <div className="px-6 py-10 text-center text-sm text-[#8A8780]" data-testid="cust-map-loading">Loading map…</div>)}
+        {loadError && (
+          <div className="mx-6 my-3 rounded-md border border-[#F5B5B0] bg-[#FDE2E1] px-4 py-3 text-sm text-[#7A1E14] flex items-center gap-3" data-testid="cust-load-error">
+            Couldn't load customers: {loadError}
+            <button onClick={() => load(page)} className="h-8 px-3 rounded-md bg-[#7A1E14] text-white text-xs font-semibold" data-testid="cust-load-retry">Retry</button>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="customers-table">
             <thead>
@@ -670,6 +701,16 @@ export default function CustomerList({ filterStatus }) {
             </tbody>
           </table>
         </div>
+        <div className="flex items-center justify-between px-6 py-3 border-t border-[#E5E2D9] text-xs text-[#5C5A55]" data-testid="cust-pager">
+          <span data-testid="cust-page-info">Page {page} of {pageInfo.pages} · {pageInfo.total} customers</span>
+          <div className="flex items-center gap-1">
+            {[["« First", 1, "first"], ["‹ Prev", page - 1, "prev"], ["Next ›", page + 1, "next"], ["Last »", pageInfo.pages, "last"]].map(([l, p, k]) => (
+              <button key={k} disabled={loading || p < 1 || p > pageInfo.pages || p === page} onClick={() => setPage(p)}
+                      data-testid={`cust-page-${k}`}
+                      className="h-8 px-3 rounded-md border border-[#E5E2D9] bg-white hover:bg-[#F0F7EE] disabled:opacity-40">{l}</button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {openForm && <CustomerForm onClose={() => setOpenForm(false)} onSaved={load} />}
@@ -695,7 +736,7 @@ export default function CustomerList({ filterStatus }) {
       {deleteOpen && (
         <BulkDeleteModal
           mode={deleteOpen.mode}
-          count={deleteOpen.mode === "all" ? items.length : selected.size}
+          count={deleteOpen.mode === "all" ? pageInfo.total : selected.size}
           onClose={() => setDeleteOpen(false)}
           onConfirm={async () => {
             const body = { confirm: "DELETE" };
