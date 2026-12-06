@@ -481,6 +481,12 @@ async def startup_event():
             await db.migrations.insert_one({"key": "qr_test_batch_stock_only", "at": now_iso()})
     except Exception as e:  # noqa: BLE001
         logger.warning("qr test batch migration failed: %s", e)
+    for coll, keys, name in (("customers", [("tenant_id", 1), ("created_at", -1)], "cust_tenant_created"),
+                             ("invoices", [("tenant_id", 1), ("payment_status", 1)], "inv_tenant_paystatus")):
+        try:
+            await db[coll].create_index(keys, name=name)
+        except Exception as e:  # noqa: BLE001 — an equivalent index may already exist under another name
+            logger.info("index %s skipped: %s", name, e)
     try:
         from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
         await _ai_idx()

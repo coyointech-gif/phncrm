@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the customer-list fix (server-side paging, map view, CSV export, error with Retry) in the backend and the UI, on preview with 3,415 customers. Backend: 18/18 pytest pass. Each page has 50 rows and the totals and page counts are correct. All 9 sorts give the same order as the full list cut into pages (checked on pages 1, 2 and 30). Filters (status, q, waste_delay, district) are applied before paging. Asking for a page past the end returns no rows and the right total. view=map returns exactly the 10 light fields for every matching customer. Calls without page still get a plain list. Response sizes: one page is 68 KB (0.29 s); the map list is 1.1 MB; the full list is 4.3 MB. UI: the table shows 50 rows and the pager reads 'Page 1 of 69 · 3415 customers'. First, Prev, Next and Last work, and the last page shows 15 rows. The results count shows the total. Ticks stay set when moving between pages (Delete Selected (1)). Changing search, sort or type sends you back to page 1. The map shows the loading message, then '2268 on map · 1147 without a valid location'. The map follows the type filter (commercial: 25). Export CSV downloads all 3,415 rows with the waste/health delay, due and wallet columns. A blocked request shows cust-load-error 'Network Error', and Retry recovers. A 23 s delay shows 'The server took too long to answer.' with Retry. The schedule icon opens its dialog, View goes to /customers/{id}, and the Pay link / QR button is there (not clicked, because it would create live Razorpay links). I could not reproduce the production case itself: preview answers in under 0.5 s, so the 20 s timeout path was only simulated.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/customers?page=N", "issue": "Paging is done in memory after loading and enriching up to `limit` rows (default 5000, capped at 5000). It still fetches all rows and computes dues and delays for all of them on every page request, so the server cost per page is unchanged; only the response is smaller. When a tenant has more than 5000 customers, `total` and `pages` silently stop at 5000 and later customers can never be reached. Production has about 3,400 now."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerList pager + search", "issue": "Duplicate request: if you are on page > 1 and change the search, filter or sort, the list is fetched twice with the same page=1 query. The paramsQs effect calls setPage(1) and load(1), and then the [page] effect fires load(1) again. Seen: typing 'anil' on page 3 sent 2 identical requests. On page 1 only one is sent.", "selector": "[data-testid='cust-search']", "priority": "LOW"},
+      {"component": "CustomerList load()", "issue": "Nothing stops an older response from arriving late and overwriting a newer one, for example after fast typing followed by a filter change (no request id and no AbortController).", "selector": "[data-testid='customers-table']", "priority": "LOW"},
+      {"component": "CustomerList error state", "issue": "When loading fails, 'No customers yet.' is shown under the error box, which is misleading.", "selector": "[data-testid='cust-load-error']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/customers", "issues": ["The search box is very narrow at 1920 px: the placeholder is cut off at 'Search nam'.", "Moving to another page does not scroll back to the top of the table; you stay at the bottom of the new page.", "The Schedule service dialog does not close with Escape and uses the browser's native date picker (existing behaviour, not new)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_customer_list_paging.py", "/app/test_reports/pytest/pytest_iter322.xml"],
+  "action_items": [
+    "Optional: skip the second load when paramsQs resets the page (for example guard the [page] effect, or only call setPage(1) and let that effect do the loading).",
+    "Optional: drop late responses in load() (keep a request counter or use AbortController).",
+    "Hide the empty-state row while loadError is set.",
+    "Long term: page at the database (skip/limit and count_documents) for the plain sorts, and remove the 5000-row ceiling on total."
+  ],
+  "critical_code_review_comments": [
+    "customer_routes.list_customers: _out() cuts pages from rows that are already fully built and enriched, so dues_by_customer(tid), waste_last_dates and health_last_dates still run over the whole tenant on every page.",
+    "limit=5000 caps the rows before paging, so total and pages cannot go above 5000.",
+    "CustomerList.jsx is 1012 lines; consider splitting it."
+  ],
+  "updated_files": ["/app/backend/tests/test_customer_list_paging.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% of requested flows pass; 3 low-priority issues"},
+  "seed_data_creation": "None. No records were created or changed; no pay links were created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: run python3 /app/memory/mktok.py, then set localStorage rescigo_token. The regression suite is tests/test_customer_list_paging.py (needs REACT_APP_BACKEND_URL in the environment). Preview has 3,415 customers, 69 pages. The Schedule dialog has testid cust-schedule-dialog (no role=dialog)."
+}

@@ -98,7 +98,11 @@ export default function CustomerList({ filterStatus }) {
   const [packages, setPackages] = useState([]);
 
   const [qDebounced, setQDebounced] = useState("");
-  useEffect(() => { const t = setTimeout(() => setQDebounced(q.trim()), 400); return () => clearTimeout(t); }, [q]);
+  useEffect(() => {
+    const t = setTimeout(() => { const v = q.trim(); setQDebounced(v.length === 1 ? "" : v); }, 400);
+    return () => clearTimeout(t);
+  }, [q]);
+  const reqSeq = React.useRef(0);
   const [page, setPage] = useState(1);
   const [pageInfo, setPageInfo] = useState({ total: 0, pages: 1 });
   const [loadError, setLoadError] = useState("");
@@ -119,18 +123,21 @@ export default function CustomerList({ filterStatus }) {
 
   const load = async (arg) => {
     const pg = typeof arg === "number" ? arg : page;
+    const seq = ++reqSeq.current;
     setLoading(true);
     setLoadError("");
     const t0 = performance.now();
     try {
       const r = await api.get(`/customers?${paramsQs}&page=${pg}&page_size=50`, { timeout: 20000 });
+      if (seq !== reqSeq.current) return;
       setItems(r.data.items || []);
       setPageInfo({ total: r.data.total || 0, pages: r.data.pages || 1 });
       setLoadMs(Math.round(performance.now() - t0));
     } catch (e) {
+      if (seq !== reqSeq.current) return;
       setLoadError(e?.code === "ECONNABORTED" ? "The server took too long to answer." : formatApiError(e));
     }
-    finally { setLoading(false); }
+    finally { if (seq === reqSeq.current) setLoading(false); }
   };
   const fetchAll = async (view) => (await api.get(`/customers?${paramsQs}&limit=5000${view ? `&view=${view}` : ""}`, { timeout: 60000 })).data;
   const exportCsv = async () => {
@@ -154,8 +161,14 @@ export default function CustomerList({ filterStatus }) {
       setSummary(r.data);
     } catch { /* silent */ }
   };
-  useEffect(() => { setPage(1); load(1); }, [paramsQs]); // eslint-disable-line
-  useEffect(() => { if (page !== 1 || pageInfo.total) load(page); }, [page]); // eslint-disable-line
+  const prevQs = React.useRef(paramsQs);
+  useEffect(() => {
+    if (prevQs.current !== paramsQs) {
+      prevQs.current = paramsQs;
+      if (page !== 1) { setPage(1); return; }
+    }
+    load(page);
+  }, [paramsQs, page]); // eslint-disable-line
   useEffect(() => { loadSummary(); }, [filterStatus, filters.district_id, filters.lsgd_id, filters.ward_id, filters.zone_id]); // eslint-disable-line
 
   // Cascading location dropdowns + zones + partners + packages catalogues
@@ -538,7 +551,7 @@ export default function CustomerList({ filterStatus }) {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={12} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && !loadError && <tr><td colSpan={12} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
