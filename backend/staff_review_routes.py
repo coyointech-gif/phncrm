@@ -70,7 +70,8 @@ OFFICE_ROLES = ["superadmin", "admin", "manager", "service_coordinator", "office
 async def _alert_low_rating(rv: dict) -> None:
     """1–2 star review → bell notification for every office user + email to admins/managers."""
     tid = rv["tenant_id"]
-    users = await db.users.find({"tenant_id": tid, "status": {"$ne": "inactive"}, "role": {"$in": OFFICE_ROLES}},
+    users = await db.users.find({"tenant_id": tid, "status": {"$ne": "inactive"}, "role": {"$in": OFFICE_ROLES},
+                                 "deleted_at": {"$in": [None, ""]}},
                                 {"_id": 0, "id": 1, "email": 1, "role": 1}).to_list(300)
     subj = f"{rv['stars']}★ rating for {rv.get('staff_name') or 'collection staff'} — please follow up today"
     text = (f"{rv.get('customer_name') or 'A customer'} rated {rv.get('request_no') or 'a collection'} "
@@ -141,6 +142,7 @@ async def rating_leaderboard(month: Optional[str] = None, staff: dict = Depends(
     rows = []
     async for g in db.staff_reviews.aggregate([
             {"$match": {"tenant_id": staff["tenant_id"], "created_at": {"$gte": start, "$lt": end}}},
+            {"$sort": {"created_at": 1}},
             {"$group": {"_id": "$staff_id", "name": {"$last": "$staff_name"}, "avg": {"$avg": "$stars"},
                         "count": {"$sum": 1}}}]):
         rows.append({"staff_id": g["_id"], "name": g.get("name") or "Staff", "avg": round(g["avg"], 2),

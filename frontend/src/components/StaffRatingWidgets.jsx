@@ -12,7 +12,7 @@ export function MyRatingBadge({ client }) {
   return (
     <>
       <button onClick={() => setOpen(true)} data-testid="staff-rating-badge"
-              className="inline-flex items-center gap-1 text-[11px] text-white/80 mt-0.5">
+              className="inline-flex items-center gap-1 text-[11px] text-white/80 mt-0.5 whitespace-nowrap leading-none">
         <Star size={11} weight="fill" className="text-[#F5A623]"/>
         {data?.avg ? `${data.avg.toFixed(1)} · ${data.count} rating${data.count === 1 ? "" : "s"}` : "No ratings yet"}
       </button>

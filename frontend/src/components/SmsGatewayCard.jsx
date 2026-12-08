@@ -52,6 +52,7 @@ export function SmsGatewayCard() {
     try {
       const r = await api.put("/admin/sms-gateway", patch);
       apply(r.data);
+      loadLogs();
       toast.success(ok);
     } catch (e) { toast.error(errMsg(e)); }
     setBusy(false);
@@ -75,6 +76,7 @@ export function SmsGatewayCard() {
       const r = await api.post("/admin/sms-gateway/test", { phone: testPhone.trim() });
       r.data.ok ? toast.success(r.data.message) : toast.error(r.data.message);
       setG((x) => ({ ...x, last_test: r.data }));
+      loadLogs();
     } catch (e) { toast.error(errMsg(e)); }
     setBusy(false);
   };

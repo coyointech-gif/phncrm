@@ -91,7 +91,7 @@ export default function StaffLayout() {
     >
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="staff-shell">
       <header className="sticky top-0 z-20 bg-[#0F1F0C] text-white">
-        <div className="max-w-lg mx-auto flex items-center gap-3 px-4 h-14">
+        <div className="max-w-lg mx-auto flex items-center gap-3 px-4 min-h-14 py-1.5">
           {onTaskRoute ? (
             <button onClick={() => nav("/staff-app/tasks")} className="p-1.5 -ml-1.5 hover:bg-white/10 rounded" data-testid="staff-back">
               <ArrowLeft size={18} />

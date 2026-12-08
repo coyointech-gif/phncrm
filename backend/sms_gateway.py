@@ -90,14 +90,14 @@ async def _send(provider: str, conf: dict, phone: str, code: str) -> None:
 async def _email_code(email: str, code: str, tid: str, purpose: str) -> bool:
     try:
         from email_service import send_email
-        await send_email(
+        rec = await send_email(
             to=email, subject=f"Rescigo · {code} is your login code", template_kind=f"{purpose}_otp", tenant_id=tid,
             html=(f'<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px">'
                   f'<p style="color:#5C5A55">Your Rescigo login code</p>'
                   f'<div style="font-size:30px;letter-spacing:8px;font-weight:700;font-family:monospace;'
                   f'background:#F4F8F2;border-radius:8px;padding:16px;text-align:center">{code}</div>'
                   f'<p style="color:#8A8780;font-size:12px">Expires in 10 minutes. Never share this code.</p></div>'))
-        return True
+        return (rec or {}).get("status") == "sent"
     except Exception:  # noqa: BLE001
         logger.exception("login code email failed")
         return False

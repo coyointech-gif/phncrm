@@ -527,7 +527,7 @@ export default function MeTracking() {
       )}
 
       <div className="text-[11px] text-center text-[#8A8780] italic">
-        This page auto-refreshes every 20 seconds.
+        This page auto-refreshes every 15 seconds.
       </div>
     </div>
   );

@@ -1,0 +1,46 @@
+{
+  "summary": "Tested all 4 features (rating alerts, live staff tracking, staff leaderboard, private login codes / SMS gateway) on the backend and in the UI. Backend: 26/26 pytest pass. Low-rating notifications are created for 1-2 stars and not for 4; low-alerts list + follow-up work and mark notifications read; role guards work; skip on a non-completed SR returns 404; leaderboard has the right shape, does not expose staff_id, returns 400 on bad months; tracking returns OSRM road route, ETA 12 min, 7.12 km, route_path; secret is never returned (••••last4); enabling with missing fields returns 400; test with a fake Fast2SMS key returns ok:false with the provider message; turning SMS on sets show_code false; staff/ambulance/chat OTP leave out dev_otp when hidden; customer OTP goes by email; staff and customer verify work with the code read from db.otps. UI: SMS card full flow, low-rating panel follow-up, staff leaderboard on home and in the rating modal, customer live map (orange OSRM route, 2 markers, ETA by road, 15s polling) all work. One medium backend bug found (email delivery always counted as sent).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "sms_gateway.deliver_otp / _email_code (all OTP endpoints)", "issue": "_email_code returns True whenever send_email does not raise. But email_service.send_email never raises: on failure it returns a record with status='failed'. So when Resend fails (bad address, quota, outage), the response still says sent_via ['email'] and dev_otp is held back. The user gets no code anywhere and cannot log in. Fix: return (await send_email(...)).get('status') == 'sent'.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "staff_review_routes._alert_low_rating", "issue": "The office user query filters only status != 'inactive' and not deleted_at. Soft-deleted users still get bell notifications and emails: reactdms@gmail.com (deleted_at 2026-08-15) received the low-rating emails."},
+      {"endpoint": "/api/staff-app/rating-leaderboard", "issue": "$group uses $last staff_name with no $sort first, so the name shown is arbitrary if a staff member's name changed. Minor."},
+      {"endpoint": "/api/public/customer/pin/forgot, gig partner /login/start, signup otp", "issue": "Not run (PIN reset sends real email; no active gig partner exists). Code reviewed only. Partner start returns dev_otp=None when no partner matches, which is fine."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "SmsGatewayCard logs", "issue": "Recent login codes (sms-logs) loads only on mount and does not refresh after Send test or a save. Minor.", "affected_selectors": ["[data-testid='sms-logs']"]}
+    ],
+    "design_issues": [
+      {"screen": "/me/tracking/{id}", "issues": ["Footer copy says 'This page auto-refreshes every 20 seconds' (MeTracking.jsx:530) but it actually polls every 15s, and mt-live-meta says 15s. Make them match."]},
+      {"screen": "/staff-app header (390px)", "issues": ["Staff name is cut to 'TEST187 ...' and the '1.5 · 2 ratings' badge wraps onto 2 lines. The 'FIELD STAFF' label is clipped at the top."]},
+      {"screen": "/admin/staff-mgmt/performance", "issues": ["The From/To filters use the browser's native date input instead of the shadcn calendar (this was there before)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter326_alerts_tracking_sms.py", "/app/backend/tests/ui_fixture_iter326.py", "/app/test_reports/pytest/iter326.xml"],
+  "action_items": [
+    "In sms_gateway._email_code, check the status returned by send_email (=='sent') instead of always returning True.",
+    "In _alert_low_rating, leave out soft-deleted users (deleted_at in [None,''] / is_active != False).",
+    "Make the MeTracking footer text '20 seconds' match the real 15s poll.",
+    "Optional: refresh SMS logs after Send test and after saves.",
+    "Update /app/memory/test_credentials.md: admin reactdms@gmail.com is soft-deleted (deleted_at set), so its token gets 401 'Account disabled'. Staff phone 9447739059 does not exist in field_staff."
+  ],
+  "critical_code_review_comments": [
+    "_email_code always reports success (see critical issue).",
+    "The Fernet key comes from JWT_SECRET, so rotating JWT_SECRET silently makes saved SMS keys unreadable ('Key is missing — save it again'). Worth a note in the UI or docs.",
+    "OTP send endpoints have no rate limit. Once a real SMS gateway is on, this lets anyone spend SMS credit (SMS pumping). Add per-phone and per-IP throttling before going live.",
+    "Each 1-2 star review emails up to 20 admins/managers with no dedupe or digest."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter326_alerts_tracking_sms.py", "/app/backend/tests/ui_fixture_iter326.py"],
+  "success_rate": {"backend": "100% (26/26), plus 1 code-level bug found", "frontend": "100% of tested flows (admin-role sms-superadmin-note not run: no working admin account)"},
+  "test_credentials": "Superadmin and manager tokens minted with core.create_access_token. The admin account reactdms@gmail.com is soft-deleted, so I used manager@rescigo.health as the non-superadmin. Staff used: TEST187-STAFF (9100000187, no email). Customer: manju 9019069059 (has email, so codes go by email).",
+  "seed_data_creation": "Temporary TEST_SR326_*/TEST326UI-* service requests, tasks, staff_reviews and notifications. All deleted by id in the fixture and module teardown. db.sms_gateway deleted (empty again). Left behind: db.sms_logs rows written during the tests (masked phones), ambulance/chat OTP rows for 9100000326/7 (deleted). TEST187-STAFF staff_tracking.updated_at was refreshed by the staff app UI ping (same coordinates). Real emails sent: 2 low-rating emails to superadmin/admin/manager, and 2 login-code emails to the test customer.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter326_alerts_tracking_sms.py. The test runs the SmsGateway class in order and deletes db.sms_gateway at the end. UI: python tests/ui_fixture_iter326.py setup|teardown writes tokens to /tmp/iter326_fixture.json. Inject rescigo_token/rescigo_user (admin), rescigo_staff_token/rescigo_staff_user, rescigo_cust_token/rescigo_cust_user. The staff app needs geolocation permission granted in Playwright. Customer live tracking URL: /me/tracking/TEST326UI-SR-TRACK.",
+  "rca of the issue": "Email OTP false-positive: email_service.send_email catches every exception and returns record['status']='failed'. sms_gateway._email_code wraps it in try/except and returns True unconditionally, so deliver_otp appends 'email' to sent_via and the dev_otp fallback is skipped. Reproduce: make Resend fail (e.g. invalid RESEND key) and request a customer login OTP for a customer with an email. The response has sent_via ['email'] and no code is delivered. Fix: return rec.get('status') == 'sent'."
+}
