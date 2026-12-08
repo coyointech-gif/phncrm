@@ -66,18 +66,21 @@ export function ReviewPrompt({ client }) {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { client.get("/me/reviews/pending").then((r) => setPending(r.data.pending || [])).catch(() => {}); }, [client]);
+  useEffect(() => { client.get("/me/staff-reviews/pending").then((r) => setPending(r.data.pending || [])).catch(() => {}); }, [client]);
   const cur = pending[0];
   if (!cur) return null;
   const next = () => { setPending((p) => p.slice(1)); setStars(0); setComment(""); };
   const submit = async () => {
     if (!stars) return toast.error("Tap a star to rate");
     setBusy(true);
-    try { await client.post("/me/reviews", { service_request_id: cur.id, stars, comment: comment || null }); toast.success("Thank you for your rating!"); next(); }
-    catch (e) { toast.error(e?.response?.data?.detail || "Could not save your rating"); }
+    try { await client.post("/me/staff-reviews", { service_request_id: cur.id, stars, comment: comment || null }); toast.success("Thank you for your rating!"); next(); }
+    catch (e) {
+      const d = e?.response?.data?.detail;
+      toast.error(typeof d === "string" ? d : Array.isArray(d) ? (d[0]?.msg || "Could not save your rating") : "Could not save your rating");
+    }
     setBusy(false);
   };
-  const skip = async () => { await client.post(`/me/reviews/${cur.id}/skip`).catch(() => {}); next(); };
+  const skip = async () => { await client.post(`/me/staff-reviews/${cur.id}/skip`).catch(() => {}); next(); };
   return createPortal(
     <div className="fixed inset-0 z-[1300] bg-black/40 flex items-end sm:items-center justify-center" data-testid="review-prompt">
       <div className="bg-white w-full sm:w-[400px] rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-2xl">

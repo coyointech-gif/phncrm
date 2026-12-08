@@ -1,6 +1,7 @@
 // Swiggy-style light map look shared by every map in the web app and staff/customer apps.
-export const LIGHT_TILES = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-export const LIGHT_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>';
+// OpenStreetMap tiles, softened to a light grey Swiggy-like look by the .leaflet-tile-pane filter in index.css.
+export const LIGHT_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+export const LIGHT_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 export const ROUTE_COLOR = "#FC8019";
 
 export const GOOGLE_LIGHT_STYLE = [

@@ -31,12 +31,12 @@ async def _pending(cust: dict) -> list:
     return [s for s in srs if s["id"] not in done and s.get("assigned_staff_id")][:5]
 
 
-@router.get("/me/reviews/pending")
+@router.get("/me/staff-reviews/pending")
 async def pending_reviews(cust: dict = Depends(get_current_customer)):
     return {"pending": await _pending(cust)}
 
 
-@router.post("/me/reviews")
+@router.post("/me/staff-reviews")
 async def add_review(body: ReviewIn, cust: dict = Depends(get_current_customer)):
     sr = await db.service_requests.find_one(
         {"tenant_id": cust["tenant_id"], "id": body.service_request_id, "customer_id": cust["id"]}, {"_id": 0})
@@ -54,15 +54,20 @@ async def add_review(body: ReviewIn, cust: dict = Depends(get_current_customer))
            "task_id": sr.get("task_id"), "staff_id": sr["assigned_staff_id"],
            "staff_name": staff.get("name") or sr.get("assigned_staff_name"), "stars": body.stars,
            "comment": (body.comment or "").strip() or None, "created_at": now_iso()}
-    await db.staff_reviews.insert_one(dict(doc))
+    try:
+        await db.staff_reviews.insert_one(dict(doc))
+    except Exception:  # noqa: BLE001 — unique (tenant_id, service_request_id)
+        raise HTTPException(409, "You have already rated this collection")
     doc.pop("_id", None)
     return doc
 
 
-@router.post("/me/reviews/{rid}/skip")
+@router.post("/me/staff-reviews/{rid}/skip")
 async def skip_review(rid: str, cust: dict = Depends(get_current_customer)):
-    await db.service_requests.update_one({"tenant_id": cust["tenant_id"], "id": rid, "customer_id": cust["id"]},
-                                         {"$set": {"review_skipped": True}})
+    r = await db.service_requests.update_one({"tenant_id": cust["tenant_id"], "id": rid, "customer_id": cust["id"]},
+                                             {"$set": {"review_skipped": True}})
+    if not r.matched_count:
+        raise HTTPException(404, "Request not found")
     return {"ok": True}
 
 

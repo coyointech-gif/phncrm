@@ -13981,3 +13981,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - CustomerList: 50/page pager (cust-pager), 400 ms debounce (≥2 chars), stale-response guard, 20 s timeout → cust-load-error + Retry, map & CSV fetch all matching customers.
 - Startup indexes cust_tenant_created, inv_tenant_paystatus.
 - Phase 2: remember filters/sort/page, rows-per-page choice. Phase 3: slow-page monitor + admin alert.
+
+## 2026-12-08 · Road routes, Swiggy-style maps, collection staff star reviews
+- POST /api/maps/road-route (maps_route_routes.py): Google Directions with live traffic (departure_time=now) when GOOGLE_MAPS_API_KEY valid, else OSRM road route; returns path, distance_km, duration_min, traffic_min, has_traffic, order. Any signed-in token. (Preview Google key is INVALID → OSRM.)
+- Field staff Tasks: TaskMap optimise → order saved (rescigo_task_route_<date>) and applied to list view (banner + "Original order"); map draws real road path in orange with traffic minutes.
+- Deliveries (staff + partner, RouteOrder.jsx): optimise fetches road route → orange road polyline, "X km by road · ~N min (with live traffic)".
+- All Leaflet maps use CARTO Voyager light tiles (lib/mapStyle.js LIGHT_TILES); Google maps (TaskMap, RouteMapGoogle, LiveDashboard) use GOOGLE_LIGHT_STYLE; ROUTE_COLOR #FC8019.
+- Reviews (staff_review_routes.py, db.staff_reviews): customer GET /me/reviews/pending (completed SRs last 30 days, not rated/skipped), POST /me/reviews (1–5 stars + optional comment, once per SR), POST /me/reviews/{id}/skip; staff GET /staff-app/my-rating (avg, breakdown, comments, no names); office GET /staff-reviews/summary, GET /staff-reviews?staff_id=.
+- UI: components/StarRating.jsx (Stars, RatingSummary, ReviewPrompt on MeDashboard), components/StaffRatingWidgets.jsx (MyRatingBadge in staff header, StaffRatingCard on Workforce staff profile, RatingsLeaderboard on Performance Tracking).

@@ -62,7 +62,7 @@ export default function StaffTasks() {
   const [view, setView] = useState(() =>
     localStorage.getItem("rescigo.staff_tasks_view") || "list"
   );
-  const routeKey = `rescigo_task_route_${new Date().toISOString().slice(0, 10)}`;
+  const routeKey = `rescigo_task_route_${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}`;
   const [routeOrder, setRouteOrder] = useState(() => {
     try { return JSON.parse(localStorage.getItem(routeKey) || "null"); } catch { return null; }
   });

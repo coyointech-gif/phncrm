@@ -102,7 +102,7 @@ async def _osrm(pts: List[Pt], optimize: bool) -> Optional[dict]:
 
 @router.post("/maps/road-route")
 async def road_route(body: RoadRouteIn, who: dict = Depends(get_current_user_or_staff)):
-    if not who.get("sub"):
+    if not who.get("sub") or who.get("type") not in (None, "access", "staff", "customer", "partner", "partner_app"):
         raise HTTPException(401, "Not authenticated")
     for fn in (_google, _osrm):
         try:

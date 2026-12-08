@@ -1,0 +1,49 @@
+{
+  "summary": "Tested road-route API, customer→staff star reviews (backend + customer app + staff app + office), staff Tasks map/list optimise sync, Deliveries road route, and Leaflet map tiles. Road-route works for admin/staff/customer (provider osrm, 7780-pt path, 401 without token, 422 for 1 point, optimize returns order). Staff Tasks: Optimise in Map view → List view shows staff-route-order-banner and the queue is reordered (1,3,2,4); Original order puts it back; staff-map-route-min '~242 min by road'. Deliveries: '16.56 km by road · ~30 min' and orange (#FC8019) road polyline. Staff rating badge/modal (no customer names), Performance leaderboard and Workforce profile card (with names) work. TWO CRITICAL BUGS: (1) POST /api/me/reviews is taken by an older wave3 route, so customers can never submit a rating (422) and the customer app then crashes; (2) every Leaflet map now shows 'API KEY REQUIRED' CARTO tiles.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/me/reviews", "issue": "Route collision. wave3_routes.py me_router (@me_router.post('/reviews'), included at server.py:392) is registered before staff_review_routes (server.py:426). It handles the request and needs a `rating` field, so every staff-review submit returns 422 'body.rating Field required'. As a result: no review is ever saved, there is no 409 on a second submit, and the 400 (not completed) and 404 (another customer's request) checks never run. Fix: give the staff-review endpoint its own path (e.g. POST /api/me/staff-reviews) and update StarRating.jsx, or include staff_review_router before wave3_me_router. Also note the wave3 POST /me/reviews has no auth at all (it already existed before this change).", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/me/reviews/{id}/skip", "issue": "Always returns {ok:true}, even for a request that does not exist, belongs to another customer, or is not completed. It should return 404 or 400."},
+      {"endpoint": "staff_reviews collection", "issue": "There is no unique index on (tenant_id, service_request_id). Two submits sent at the same time can both pass the find_one check and save duplicate reviews."},
+      {"endpoint": "POST /api/maps/road-route", "issue": "Accepts any decodable JWT, including refresh tokens. It does not check the token type or whether the account is disabled."},
+      {"endpoint": "_summary aggregation", "issue": "$last staff_name without a $sort, so the name shown is not predictable when a staff member was renamed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ReviewPrompt (StarRating.jsx)", "issue": "When submit gets a 422, it passes the pydantic detail array to toast.error. React throws 'Objects are not valid as a React child', and the /me app shows the full-screen runtime error. Turn the detail into a string first (e.g. Array.isArray(d) ? d[0].msg : d).", "selector": "[data-testid='review-submit']", "priority": "HIGH"},
+      {"component": "All Leaflet maps (lib/mapStyle.js LIGHT_TILES + EagleEye.jsx light_all/dark_all)", "issue": "Since late 2026, CARTO basemaps need an API key. Every tile comes back as a 2KB watermark reading 'API KEY REQUIRED · carto.com/basemaps/apikey'. Confirmed on /customers Map view and Staff Deliveries map, and by curl on rastertiles/voyager and light_all. Fix: get a free CARTO key, put it in a REACT_APP_CARTO_KEY env var and append ?key=; or fall back to OSM tiles (tile.openstreetmap.org) when no key is set.", "selector": ".leaflet-tile", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "Customer rating submit", "issue": "Blocked by the backend route collision above. The prompt appears, and the stars and comment work, but Submit fails.", "affected_selectors": ["review-prompt", "review-submit"]}
+    ],
+    "design_issues": [
+      {"screen": "Leaflet maps", "issues": ["The bottom corner shows only 'Leaflet | © OpenStreetMap'. The CARTO credit (LIGHT_ATTR) is missing on at least the /customers map; CARTO's terms require it."]},
+      {"screen": "Staff Tasks list after optimise", "issues": ["The 'current' task (first pending) stays pinned at the top even when the optimised route puts it last (TASK-0 was last in the stored route). The list and map orders then disagree."]},
+      {"screen": "Workforce staff profile", "issues": ["data-testid 'office-staff-rating' is used twice (the wrapper and the RatingSummary root), which breaks strict selectors."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter324_road_route_reviews.py", "/app/backend/tests/ui_fixture_iter324_routes_reviews.py", "/app/test_reports/pytest/iter324.xml"],
+  "action_items": [
+    "CRITICAL: fix the POST /api/me/reviews route collision with wave3_routes me_router (rename the path or change the router order), then rerun tests/test_iter324_road_route_reviews.py (expect 15/15).",
+    "CRITICAL: CARTO tiles now need an API key. Add a key via an env var, or fall back to OSM tiles, in lib/mapStyle.js and EagleEye.jsx.",
+    "HIGH: in ReviewPrompt and other toast.error(detail) calls, turn the error detail into a string before showing it, so an array detail cannot crash React.",
+    "Minor: make skip return 404 or 400 for invalid requests; add a unique index on staff_reviews (tenant_id, service_request_id); check the token type in road-route; add the CARTO credit; fix the duplicate testid.",
+    "Minor: StaffTasks routeKey/todayIso use the UTC date (toISOString), so between 00:00 and 05:30 IST the saved route key belongs to the previous day."
+  ],
+  "critical_code_review_comments": [
+    "staff_review_routes POST /me/reviews is shadowed by wave3 me_router. Check for duplicate paths whenever a new router is added under /me.",
+    "TaskMap's optimise uses nearest-neighbour on the client and calls road-route with optimize=false, so the backend's waypoint optimisation (Google/OSRM trip) is never used.",
+    "RouteOrder sends only the first 24 stops to road-route; any stops after that are silently left out of the road path and km figure.",
+    "RatingsLeaderboard shows the 'No customer ratings yet' empty state even when the API call fails, so users cannot tell an error from no data."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter324_road_route_reviews.py", "/app/backend/tests/ui_fixture_iter324_routes_reviews.py"],
+  "success_rate": {"backend": "80% (12/15; the 3 failures all come from the route collision)", "frontend": "~80% (staff tasks/deliveries/rating and office views pass; customer submit fails and map tiles are watermarked)"},
+  "seed_data_creation": "Temporary TEST records only, all deleted by id afterwards (verified 0 left): TEST_SR324_* and TEST324-* service requests, TEST324-CUST-0..4 customers, TEST324-TASK-0..4 tasks, TEST324-CH-0..4 challans and TEST staff_reviews. Assigned to the existing TEST187-STAFF and customer manju (9019069059).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Mint tokens with core.create_staff_token / create_customer_token / create_access_token (ui_fixture_iter324_routes_reviews.py setup writes /tmp/iter324_fixture.json; teardown cleans up). The staff app needs localStorage rescigo_staff_token + rescigo_staff_user AND granted geolocation, otherwise a location gate blocks it. The customer app needs rescigo_cust_token + rescigo_cust_user. The Performance page route is /admin/staff-mgmt/performance. Sam's staff phone 9447739059 is not in field_staff; use TEST187-STAFF. The OSRM fallback works; the Google key in preview is invalid (expected).",
+  "rca of the issue": "Reviews: FastAPI matches routes in registration order. wave3_me_router (prefix /me, POST /reviews, ReviewIn with a required `rating`) is included at server.py:392, before staff_review_router at server.py:426, so pydantic rejects the body before the staff-review handler is reached. Repro: POST /api/me/reviews {service_request_id, stars:4} with a customer token → 422 loc body.rating. Tiles: CARTO started requiring an API key on all basemaps (docs.carto.com/faqs/carto-basemaps). Requests without a key get a watermark tile (etag 'wm-…'). Repro: curl https://a.basemaps.cartocdn.com/light_all/12/2915/1933.png → 2049-byte watermark."
+}

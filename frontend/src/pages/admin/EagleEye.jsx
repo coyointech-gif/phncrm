@@ -470,7 +470,7 @@ export default function EagleEye() {
             <TileLayer
               url={theme === "dark"
                 ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-                : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"}
+                : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"}
               subdomains="abcd"
             />
             {heatOn && (

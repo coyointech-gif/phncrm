@@ -368,3 +368,7 @@ body.me-cart-open [data-testid="me-chat-fab"] { display: none; }
 [data-testid="me-main"] .leaflet-container { position: relative; z-index: 0; }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Swiggy-style light map look for every Leaflet map */
+.leaflet-tile-pane { filter: grayscale(0.9) brightness(1.06) contrast(0.88); }
+.leaflet-container { background: #f2f2f4; }
