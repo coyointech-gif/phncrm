@@ -596,8 +596,10 @@ async def partner_login_start(body: OtpStartIn):
         )
         # In production this would go through the SMS / email provider.
         # For Phase 1 we expose it in dev mode to make QA frictionless.
-        dev_otp = code if os.environ.get("APP_ENV", "dev") != "production" else None
-        logger.info("gig partner OTP %s → phone %s", code, phone)
+        from sms_gateway import deliver_otp
+        res = await deliver_otp(gp["tenant_id"], phone, code, "partner_login")
+        dev_otp = res.get("dev_otp")
+        return {"ok": True, "dev_otp": dev_otp, "sent_via": res["sent_via"], "masked_phone": res["masked_phone"]}
     return {"ok": True, "dev_otp": dev_otp}
 
 

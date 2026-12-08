@@ -423,6 +423,8 @@ api_router.include_router(security_public_router)
 from customer_due_link_routes import router as customer_due_link_router  # noqa: E402
 from maps_route_routes import router as maps_route_router  # noqa: E402
 from staff_review_routes import router as staff_review_router  # noqa: E402
+from sms_gateway import router as sms_gateway_router  # noqa: E402
+api_router.include_router(sms_gateway_router)
 api_router.include_router(staff_review_router)
 api_router.include_router(maps_route_router)
 api_router.include_router(customer_due_link_router)

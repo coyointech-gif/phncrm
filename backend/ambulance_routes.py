@@ -647,9 +647,8 @@ async def public_reg_otp(body: PublicOtpIn, request: Request):
         {"$set": {"otp": otp, "exp": exp, "attempts": 0,
                     "created_at": now_iso()}},
         upsert=True)
-    # DEV: return in payload; production wires SMS via existing pipeline
-    return {"ok": True, "dev_otp": otp,
-             "message": "OTP sent (dev mode surfaces it in response)"}
+    from sms_gateway import deliver_otp
+    return {"ok": True, **await deliver_otp(tid, body.phone, otp, "ambulance_signup")}
 
 
 @public_router.post("/register")
@@ -698,7 +697,8 @@ async def public_login_otp(body: PublicOtpIn):
         {"phone": body.phone, "tenant_id": tid},
         {"$set": {"otp": otp, "exp": exp, "created_at": now_iso()}},
         upsert=True)
-    return {"ok": True, "dev_otp": otp}
+    from sms_gateway import deliver_otp
+    return {"ok": True, **await deliver_otp(tid, body.phone, otp, "ambulance_login")}
 
 
 @public_router.post("/login/verify")

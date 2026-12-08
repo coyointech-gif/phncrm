@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi } from "../../lib/customerApi";
+import { LiveStaffMap } from "../../components/LiveStaffMap";
 import {
   ArrowLeft, Truck, MapPin, User, Phone, Clock, CheckCircle,
   Calendar, Package, Receipt, CreditCard, CheckSquare, ShieldCheck,
@@ -95,7 +96,7 @@ export default function MeTracking() {
   };
   useEffect(() => {
     load();
-    const timer = setInterval(load, 20000);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 15000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -413,9 +414,16 @@ export default function MeTracking() {
             </div>
           )}
           {data.staff_location && !data.assignment_terminal && (
-            <div className="mt-3 flex items-center gap-2 text-[11px] text-[#8A8780]">
-              <MapPin size={12} /> Last update {new Date(data.staff_location.updated_at).toLocaleTimeString()}
-              <Clock size={12} className="ml-1" /> auto-refresh 20s
+            <div className="mt-3 space-y-2">
+              <LiveStaffMap staff={data.staff_location} home={data.customer_location} path={data.route_path}/>
+              <div className="flex items-center gap-2 text-[11px] text-[#8A8780] flex-wrap" data-testid="mt-live-meta">
+                <MapPin size={12} /> Last update {new Date(data.staff_location.updated_at).toLocaleTimeString()}
+                <Clock size={12} className="ml-1" /> live · refreshes every 15s
+                {data.eta_source && data.eta_source !== "straight_line" && (
+                  <span className="ml-auto text-[#FC8019] font-medium" data-testid="mt-eta-source">
+                    {data.has_traffic ? "ETA with live traffic" : "ETA by road"}</span>
+                )}
+              </div>
             </div>
           )}
         </div>

@@ -107,7 +107,8 @@ async def staff_otp(body: OTPReqIn, request: Request):
                   "purpose": "staff_login", "created_at": now_iso()}},
         upsert=True,
     )
-    return {"sent": True, "dev_otp": otp}
+    from sms_gateway import deliver_otp
+    return {"sent": True, **await deliver_otp(tenant_id, body.phone, otp, "staff_login", staff.get("email"))}
 
 
 @router.post("/public/staff/login/verify")

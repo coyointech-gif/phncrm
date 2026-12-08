@@ -110,7 +110,7 @@ export const LivePickupCard = ({ srs, locked }) => {
     if (!active || locked) return;
     const load = () => custApi.get(`/me/tasks/${active.id}/tracking`).then(r => setTrk(r.data)).catch(() => {});
     load();
-    const iv = setInterval(() => { if (!document.hidden) load(); }, 60000);
+    const iv = setInterval(() => { if (!document.hidden) load(); }, 20000);
     return () => clearInterval(iv);
   }, [active?.id, locked]); // eslint-disable-line react-hooks/exhaustive-deps
   if (locked) return null;

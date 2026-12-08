@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Star, X } from "@phosphor-icons/react";
 import { Stars, RatingSummary } from "./StarRating";
+import { StaffLeaderboard } from "./StaffLeaderboard";
 
 /** Field staff app header badge → opens the staff's own rating (average + comments, no customer names). */
 export function MyRatingBadge({ client }) {
@@ -23,7 +24,10 @@ export function MyRatingBadge({ client }) {
               <div className="font-heading text-lg">My customer ratings</div>
               <button onClick={() => setOpen(false)} className="ml-auto" data-testid="staff-rating-close"><X size={18}/></button>
             </div>
-            <RatingSummary data={data} testid="staff-rating"/>
+            <div className="max-h-[70vh] overflow-y-auto space-y-4">
+              <RatingSummary data={data} testid="staff-rating"/>
+              <StaffLeaderboard client={client}/>
+            </div>
           </div>
         </div>, document.body)}
     </>

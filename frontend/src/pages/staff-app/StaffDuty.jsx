@@ -6,6 +6,7 @@ import {
   ArrowRight, Warning, Clock, Coffee, ArrowClockwise, Storefront, Trophy,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
+import { StaffLeaderboard } from "../../components/StaffLeaderboard";
 
 function fmtMs(ms) {
   if (!ms || ms < 0) return "0h 0m";
@@ -318,6 +319,8 @@ export default function StaffDuty() {
       )}
 
       {/* End duty modal */}
+      <StaffLeaderboard client={staffApi}/>
+
       {endOpen && (
         <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setEndOpen(false)}>
           <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5" onClick={(e) => e.stopPropagation()}>

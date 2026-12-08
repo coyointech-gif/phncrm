@@ -37,7 +37,8 @@ export default function MeLogin() {
       const r = await custApi.post("/public/customer/login/otp", { phone: phone.trim() });
       setDevOtp(r.data.dev_otp || "");
       setStep(2);
-      toast.success(r.data.dev_otp ? `Demo OTP: ${r.data.dev_otp}` : "OTP sent");
+      toast.success(r.data.dev_otp ? `Demo OTP: ${r.data.dev_otp}` : r.data.sent_via?.includes("sms")
+        ? `Code sent by SMS to ${r.data.masked_phone}` : r.data.sent_via?.includes("email") ? "Code sent to your email" : "OTP sent");
     } catch (e) { toast.error(formatErr(e)); }
     setLoading(false);
   };

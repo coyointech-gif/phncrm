@@ -1869,7 +1869,12 @@ async def otp_request(body: OTPRequestIn, request: Request):
     resp: dict = {"sent": True,
                    "channels": {"mobile": send_mobile, "email": send_email}}
     if send_mobile:
-        resp["dev_otp"] = otp     # dev convenience; remove once SMS is live
+        from sms_gateway import deliver_otp
+        sms = await deliver_otp(tenant_id, body.phone, otp, "signup")
+        resp.update(sms)
+        resp["channels"]["mobile"] = "sms" in sms["sent_via"]
+        if send_email and body.email:
+            resp.pop("dev_otp", None)
     return resp
 
 

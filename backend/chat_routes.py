@@ -1550,10 +1550,10 @@ async def public_chat_otp_send(body: PubOtpSend, request: Request):
                   "purpose": "chat", "created_at": now_iso()}},
         upsert=True,
     )
-    # TODO: dispatch via SMS provider. For now, dev_otp is returned.
+    from sms_gateway import deliver_otp
     return {
         "sent": True,
-        "dev_otp": otp,
+        **await deliver_otp(tid, canonical, otp, "chat", (customer or {}).get("email")),
         "is_existing": bool(customer),
         "customer_name": customer.get("name") if customer else None,
     }

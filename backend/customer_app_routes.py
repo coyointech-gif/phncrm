@@ -113,7 +113,8 @@ async def login_otp(body: OTPRequestIn, request: Request):
                   "purpose": "login", "created_at": now_iso()}},
         upsert=True,
     )
-    return {"sent": True, "dev_otp": otp}
+    from sms_gateway import deliver_otp
+    return {"sent": True, **await deliver_otp(tenant_id, canonical_phone, otp, "customer_login", customer.get("email"))}
 
 
 @router.post("/public/customer/login/verify")
@@ -263,15 +264,14 @@ async def pin_forgot(body: PinForgotIn, request: Request):
             email_hint = f"{masked}@{domain}" if domain else email_addr
         except Exception:  # noqa: BLE001
             pass
-    # Always mark mobile as delivered (mocked SMS gateway) — customer
-    # still gets the code even if their email is missing / bounces.
-    channels["mobile"] = True
+    from sms_gateway import deliver_otp
+    sms = await deliver_otp(tenant_id, canonical_phone, otp, "pin_reset")
+    channels["mobile"] = "sms" in sms["sent_via"]
     await audit(tenant_id, customer["id"], "customer.pin_reset_requested",
                 meta={"phone": body.phone, "email_sent": channels["email"]})
-    resp = {"sent": True, "channels": channels, "email_masked": email_hint}
-    # Dev convenience only — remove once real SMS gateway is live.
-    if not channels["email"]:
-        resp["dev_otp"] = otp
+    resp = {"sent": True, "channels": channels, "email_masked": email_hint, **sms}
+    if channels["email"]:
+        resp.pop("dev_otp", None)
     return resp
 
 
@@ -806,14 +806,59 @@ async def track_task(tid_: str, cust: dict = Depends(get_current_customer)):
                     "latitude": loc.get("latitude"), "longitude": loc.get("longitude"),
                     "activity": loc.get("activity"), "updated_at": loc.get("updated_at"),
                 }
-                if cust.get("latitude") and cust.get("longitude") and \
-                   loc.get("latitude") and loc.get("longitude"):
-                    km = _haversine_km(cust["latitude"], cust["longitude"],
-                                       loc["latitude"], loc["longitude"])
-                    # rough ETA at 20 km/h urban average
-                    tracking["eta_minutes"] = round(km / 20 * 60)
-                    tracking["distance_km"] = round(km, 2)
+                dest = _dest_point(t, sr_ref, cust)
+                if dest and loc.get("latitude") and loc.get("longitude"):
+                    tracking["customer_location"] = {"latitude": dest[0], "longitude": dest[1]}
+                    road = await _road_eta(loc["latitude"], loc["longitude"], dest[0], dest[1])
+                    if road:
+                        tracking.update(road)
+                    else:
+                        km = _haversine_km(dest[0], dest[1], loc["latitude"], loc["longitude"])
+                        # rough ETA at 20 km/h urban average
+                        tracking["eta_minutes"] = round(km / 20 * 60)
+                        tracking["distance_km"] = round(km, 2)
+                        tracking["eta_source"] = "straight_line"
     return tracking
+
+
+def _dest_point(t: dict, sr: Optional[dict], cust: dict):
+    for src in (t, sr or {}, cust):
+        lat, lng = src.get("latitude"), src.get("longitude")
+        if isinstance(lat, (int, float)) and isinstance(lng, (int, float)) and (abs(lat) > 0.001 or abs(lng) > 0.001):
+            return float(lat), float(lng)
+    return None
+
+
+_ROAD_CACHE: dict = {}
+
+
+async def _road_eta(slat, slng, dlat, dlng):
+    """Road distance/ETA (live traffic when Google is set up) — cached 60s per ~50 m of staff movement."""
+    import time
+    key = (round(slat, 3), round(slng, 3), round(dlat, 4), round(dlng, 4))
+    hit = _ROAD_CACHE.get(key)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    from maps_route_routes import _google, _osrm, Pt
+    pts = [Pt(lat=slat, lng=slng), Pt(lat=dlat, lng=dlng)]
+    res = None
+    for fn in (_google, _osrm):
+        try:
+            res = await fn(pts, False)
+        except Exception:  # noqa: BLE001
+            res = None
+        if res:
+            break
+    out = None
+    if res and res.get("path"):
+        mins = res.get("traffic_min") or res.get("duration_min")
+        out = {"eta_minutes": max(1, round(mins)), "distance_km": res["distance_km"],
+               "route_path": res["path"][::max(1, len(res["path"]) // 300)] + [res["path"][-1]],
+               "has_traffic": bool(res.get("has_traffic")), "eta_source": res["provider"]}
+    if len(_ROAD_CACHE) > 2000:
+        _ROAD_CACHE.clear()
+    _ROAD_CACHE[key] = (time.time(), out)
+    return out
 
 
 # ---------------- Invoices / Dues ----------------

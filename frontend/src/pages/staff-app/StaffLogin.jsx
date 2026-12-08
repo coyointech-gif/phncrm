@@ -76,7 +76,8 @@ export default function StaffLogin() {
       const r = await staffApi.post("/public/staff/login/otp", { phone: phone.trim() });
       setDevOtp(r.data.dev_otp || "");
       setStep("otp");
-      toast.success("OTP sent");
+      toast.success(r.data.sent_via?.includes("sms") ? `Code sent by SMS to ${r.data.masked_phone}`
+        : r.data.sent_via?.includes("email") ? "Code sent to your email" : "OTP sent");
     } catch (e) { toast.error(formatStaffErr(e)); }
     setLoading(false);
   };

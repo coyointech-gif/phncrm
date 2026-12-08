@@ -2,6 +2,8 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { SmsGatewayCard } from "../../components/SmsGatewayCard";
 import { toast } from "sonner";
 import {
   DeviceMobile, EnvelopeSimple, ShieldCheck, FloppyDisk, Info,
@@ -9,6 +11,7 @@ import {
 } from "@phosphor-icons/react";
 
 export default function AdminOTPSettings() {
+  const { user } = useAuth();
   const [s, setS] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,7 +86,7 @@ export default function AdminOTPSettings() {
             Icon={DeviceMobile}
             color="#2D5A27"
             title="Mobile OTP Verification"
-            blurb="Send a 6-digit code to the customer's registered mobile number. Uses the existing OTP gateway (SMS provider integration coming soon)."
+            blurb="Send a 6-digit code to the customer's registered mobile number. Sent by the SMS service connected below."
             badge="Default"
             on={s.mobile_enabled}
             disabled={busy || s.dual_enabled}
@@ -136,15 +139,11 @@ export default function AdminOTPSettings() {
           </div>
         </div>
 
-        {/* Future-API hint */}
-        <div className="mt-6 bg-white border border-dashed border-[#E5E2D9] rounded-md p-4 flex items-start gap-3 text-xs text-[#5C5A55]" data-testid="future-api-note">
-          <Info size={14} color="#8A8780"/>
-          <div>
-            <div className="font-medium text-[#1A1A1A] mb-0.5">Future integration settings</div>
-            SMS gateway picker (MSG91, Twilio, AWS SNS, Gupshup) and per-template
-            sender-ID configuration will appear here in the next iteration.
+        {user?.role === "superadmin" ? <SmsGatewayCard/> : (
+          <div className="mt-6 bg-white border border-dashed border-[#E5E2D9] rounded-md p-4 flex items-start gap-3 text-xs text-[#5C5A55]" data-testid="sms-superadmin-note">
+            <Info size={14} color="#8A8780"/> The SMS service for login codes can only be connected by a superadmin.
           </div>
-        </div>
+        )}
       </div>
     </AppShell>
   );
