@@ -468,10 +468,9 @@ export default function EagleEye() {
             attributionControl={false}
           >
             <TileLayer
-              url={theme === "dark"
-                ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-                : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"}
-              subdomains="abcd"
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              subdomains="abc"
+              className={theme === "dark" ? "rescigo-dark-tiles" : ""}
             />
             {heatOn && (
               <HeatmapLayer

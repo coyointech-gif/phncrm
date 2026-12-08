@@ -42,7 +42,7 @@ export function StaffRatingCard({ client, staffId }) {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md p-4" data-testid="office-staff-rating">
       <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-2">Customer ratings</div>
-      <RatingSummary data={data} showNames testid="office-staff-rating"/>
+      <RatingSummary data={data} showNames testid="office-staff-rating-summary"/>
     </div>
   );
 }
