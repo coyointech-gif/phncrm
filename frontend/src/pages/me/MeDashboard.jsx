@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ReviewPrompt } from "../../components/StarRating";
 import {
   Certificate, Calendar, ArrowRight, Warning, Plus, X, Microphone, Stop, Trash, Stethoscope, TestTube, FirstAidKit, UsersThree, Pill, Ambulance, Clock, CheckCircle,
 } from "@phosphor-icons/react";
@@ -104,6 +105,7 @@ export default function MeDashboard() {
 
   return (
     <div className="font-body bg-[#FCFCFB] pb-6" data-testid="me-dashboard">
+      <ReviewPrompt client={custApi}/>
       <HomeGreeting name={shortName} />
       <BmwBookCard locked={isUnverified} gate={hygieneGate} />
       <NextCollectionCard me={me} upcoming={upcoming} srs={srs} />

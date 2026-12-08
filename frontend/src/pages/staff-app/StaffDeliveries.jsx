@@ -60,7 +60,7 @@ export default function StaffDeliveries() {
     lng: d.customer_longitude != null ? Number(d.customer_longitude) : null,
     title: d.customer_name || d.challan_no, subtitle: d.challan_no,
   })), [rows]);
-  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_delivery_order_${todayIsoLocal()}`);
+  const { ordered, optimized, save, road, saveRoad } = useRouteOrder(stops, `rescigo_delivery_order_${todayIsoLocal()}`);
 
   const today = todayIsoLocal();
   const todayRows = rows.filter((d) => (d.delivery_date || "") === today);
@@ -87,11 +87,11 @@ export default function StaffDeliveries() {
       </div>
 
       {rows.length > 0 && (
-        <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save}
+        <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save} road={road} saveRoad={saveRoad} client={staffApi}
                       view={view} setView={setView} testPrefix="staff-deliveries"/>
       )}
       {rows.length > 0 && view === "map" && (
-        <RouteMap ordered={ordered} testPrefix="staff-deliveries"
+        <RouteMap ordered={ordered} road={road} testPrefix="staff-deliveries"
                   onOpen={(id) => { const d = rows.find((x) => x.id === id); if (d) setPinModal(d); }}/>
       )}
       {rows.length > 0 && view === "list" && optimized && (

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { GOOGLE_LIGHT_STYLE, LIGHT_TILES } from "../../lib/mapStyle";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -462,7 +463,7 @@ function LeafletMap({ center, showStaff, showCustomers, locations, customers }) 
 
   return (
     <MapContainer center={center} zoom={11} style={{ height: "100%", width: "100%" }}>
-      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
+      <TileLayer url={LIGHT_TILES} attribution='&copy; OSM'/>
       <FitAll points={points}/>
       {showStaff && locations.map(loc => (
         <CircleMarker key={`s${loc.staff_id}-${loc.moving ? "m" : loc.stale ? "x" : "s"}`}
@@ -541,7 +542,7 @@ function GoogleMap({ center, showStaff, showCustomers, locations, customers }) {
   useEffect(() => {
     if (!ready || !divRef.current || mapRef.current) return;
     mapRef.current = new window.google.maps.Map(divRef.current, {
-      center: { lat: center[0], lng: center[1] }, zoom: 11,
+      center: { lat: center[0], lng: center[1] }, zoom: 11, styles: GOOGLE_LIGHT_STYLE,
       mapTypeControl: false, streetViewControl: false, gestureHandling: "greedy",
     });
   }, [ready, center]);
@@ -674,7 +675,7 @@ function HistoryMap({ trail, loading }) {
   return (
     <div className="h-full relative">
       <MapContainer center={first} zoom={14} style={{ height: "100%", width: "100%" }}>
-        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
+        <TileLayer url={LIGHT_TILES} attribution='&copy; OSM'/>
         <FitAll points={path.map(([lat, lng]) => ({ lat, lng }))}/>
         {/* Render past segments at full opacity, future at low opacity */}
         {trail.segments.map((s, i) => {

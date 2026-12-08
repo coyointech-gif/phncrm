@@ -5,6 +5,7 @@
  * SOS, personal mission history.
  */
 import React, { useEffect, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, CircleMarker, Marker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { Siren, Ambulance, User, Phone, ArrowRight, CheckCircle } from "@phosphor-icons/react";
@@ -282,7 +283,7 @@ function PortalHome({ me, onLogout }) {
           <div style={{ height: 380 }}>
             {pos && (
               <MapContainer center={[pos.lat, pos.lng]} zoom={13} style={{height:"100%", width:"100%"}}>
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                <TileLayer url={LIGHT_TILES}/>
                 <CircleMarker center={[pos.lat, pos.lng]} radius={8} color="#4338CA" fillColor="#818CF8" fillOpacity={0.9}>
                   <Popup>Your location</Popup>
                 </CircleMarker>

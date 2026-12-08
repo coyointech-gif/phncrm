@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
+import { StaffRatingCard } from "../../components/StaffRatingWidgets";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -46,6 +47,7 @@ export default function WorkforceStaffProfile() {
         </Link>
       }>
       <div className="grid grid-cols-12 gap-5" data-testid="staff-profile">
+        <div className="col-span-12 md:col-span-4 md:order-last"><StaffRatingCard client={api} staffId={id}/></div>
         {/* Identity */}
         <div className="col-span-12 md:col-span-4 bg-white border border-[#E5E2D9] rounded-md p-5">
           <div className="flex items-start gap-3">

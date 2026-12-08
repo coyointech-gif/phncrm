@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -283,7 +284,7 @@ export default function FindGpsDashboard() {
               style={{ minHeight: "70vh" }} data-testid="findgps-map"
             >
               <TileLayer
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                url={LIGHT_TILES}
                 attribution='&copy; OpenStreetMap'
               />
               <FitBounds points={mapPoints} />
@@ -393,7 +394,7 @@ export default function FindGpsDashboard() {
                         data-testid="findgps-history-map"
                       >
                         <TileLayer
-                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                          url={LIGHT_TILES}
                         />
                         {historyData.segments?.length > 0 && (
                           <Polyline

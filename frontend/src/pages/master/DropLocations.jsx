@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { locationsRes, safe } from "../../lib/locations";
@@ -165,7 +166,7 @@ export default function DropLocations() {
               <MapContainer center={[form.latitude, form.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
                 <TileLayer
                   attribution='&copy; OpenStreetMap'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  url={LIGHT_TILES}
                 />
                 <ClickHandler onPick={(lat, lng) => setForm(f => ({ ...f, latitude: lat, longitude: lng }))} />
                 <Recenter lat={form.latitude} lng={form.longitude} />

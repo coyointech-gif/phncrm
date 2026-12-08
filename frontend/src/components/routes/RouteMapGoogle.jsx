@@ -13,6 +13,7 @@
  *   height     — css height string (default "420px")
  */
 import React, { useEffect, useRef, useState } from "react";
+import { GOOGLE_LIGHT_STYLE } from "../../lib/mapStyle";
 
 const GMAPS_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY;
 
@@ -58,6 +59,7 @@ export default function RouteMapGoogle({
   useEffect(() => {
     if (!ready || !divRef.current || mapRef.current) return;
     mapRef.current = new window.google.maps.Map(divRef.current, {
+      styles: GOOGLE_LIGHT_STYLE,
       center: { lat: 9.93, lng: 76.26 },  // Kochi fallback
       zoom: 12,
       mapTypeControl: false,

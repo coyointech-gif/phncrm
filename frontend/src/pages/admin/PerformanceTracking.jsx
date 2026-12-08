@@ -4,6 +4,7 @@
  * PDF/CSV download via the shared /workforce/report/activity endpoint.
  */
 import React, { useEffect, useState } from "react";
+import { RatingsLeaderboard } from "../../components/StaffRatingWidgets";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -113,6 +114,7 @@ export default function PerformanceTracking() {
   return (
     <AppShell title="Performance Tracking"
       subtitle="Module 12 · Workforce · Analytics">
+      <RatingsLeaderboard client={api}/>
       {/* Controls */}
       <div className="bg-white border border-[#E5E2D9] rounded-md p-4 mb-4"
            data-testid="perf-controls">

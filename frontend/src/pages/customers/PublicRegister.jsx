@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -573,7 +574,7 @@ export default function PublicRegister() {
                   </div>
                   <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
                     <MapContainer center={[loc.latitude, loc.longitude]} zoom={16} style={{ height: "100%", width: "100%" }}>
-                      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                      <TileLayer url={LIGHT_TILES}/>
                       <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })} />
                       <Recenter lat={loc.latitude} lng={loc.longitude} />
                       <Marker position={[loc.latitude, loc.longitude]} />

@@ -3,6 +3,7 @@
  * Live map + fleet list + mission queue + one-tap dispatch + SLA clocks.
  */
 import React, { useEffect, useState, useMemo } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -128,7 +129,7 @@ export default function AmbulanceDispatch() {
             <div className="lg:col-span-2 bg-white rounded-lg border border-[#E5E2D9] overflow-hidden h-[520px]">
               <MapContainer center={center} zoom={12} style={{height:"100%", width:"100%"}}
                 data-testid="amb-live-map">
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                <TileLayer url={LIGHT_TILES}/>
                 {fleet.filter(a => a.current_lat && a.current_lng).map(a => (
                   <Marker key={a.id} position={[a.current_lat, a.current_lng]}
                     icon={ambIcon(STATUS_COLOR[a.status] || "#6B7280")}>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
 import { DueChip } from "../../components/CustomerDue";
 import { SrInboxFilters, matchCustomerQ, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
@@ -1184,7 +1185,7 @@ function LiveAgentsRadar() {
                   data-testid="live-agents-map">
               <MapContainer center={mapCenter} zoom={11} style={{ height: "100%", width: "100%" }}
                              scrollWheelZoom={false}>
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                <TileLayer url={LIGHT_TILES}
                             attribution='&copy; OpenStreetMap'/>
                 {agents.filter(a => Number.isFinite(a.lat) && Number.isFinite(a.lng)).map(a => {
                   const fresh = (a.minutes_ago ?? 999) < 15;

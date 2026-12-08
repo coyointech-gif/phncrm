@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { Link } from "react-router-dom";
@@ -751,7 +752,7 @@ function MapView({ customers, staff, officeUsers, filters, setFilters }) {
                 No customers have GPS coordinates in the current filter.
               </div>
             : <MapContainer center={center} zoom={11} style={{ height: "100%", width: "100%" }}>
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                <TileLayer url={LIGHT_TILES}
                             attribution='&copy; OSM'/>
                 {points.map(({ c, coord }) => (
                   <CircleMarker key={c.id} center={coord} radius={7}

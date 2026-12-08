@@ -14,6 +14,7 @@
  * pull in a whole npm dependency for one page.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GOOGLE_LIGHT_STYLE, ROUTE_COLOR } from "../../lib/mapStyle";
 import { toast } from "sonner";
 import {
   MapTrifold, ListBullets, Path, NavigationArrow, MapPin, Truck,
@@ -80,7 +81,7 @@ function optimizeRoute(start, stops) {
   return ordered;
 }
 
-export default function TaskMap({ tasks, onOpenTask }) {
+export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder }) {
   const mapDivRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef([]);
@@ -94,6 +95,8 @@ export default function TaskMap({ tasks, onOpenTask }) {
   const [staffPos, setStaffPos] = useState(null);
   const [locating, setLocating] = useState(false);
   const [optimized, setOptimized] = useState(null);
+  const [roadPath, setRoadPath] = useState(null);
+  const [trafficMin, setTrafficMin] = useState(null);
   const [routeKm, setRouteKm] = useState(null); // Google Directions API result
   const [routeMin, setRouteMin] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -166,7 +169,7 @@ export default function TaskMap({ tasks, onOpenTask }) {
     const center = staffPos
       || (eligible[0] ? { lat: eligible[0].lat, lng: eligible[0].lng } : { lat: 10.0, lng: 76.3 });
     mapRef.current = new window.google.maps.Map(mapDivRef.current, {
-      center, zoom: 13,
+      center, zoom: 13, styles: GOOGLE_LIGHT_STYLE,
       mapTypeControl: false,
       streetViewControl: false,
       fullscreenControl: true,
@@ -382,14 +385,17 @@ export default function TaskMap({ tasks, onOpenTask }) {
 
     if (displayOrder.length > 1 || (staffPos && displayOrder.length > 0)) {
       const pathPts = [];
-      if (staffPos) pathPts.push(staffPos);
-      displayOrder.forEach(s => pathPts.push({ lat: s.lat, lng: s.lng }));
+      if (roadPath?.length) roadPath.forEach(p => pathPts.push(p));
+      else {
+        if (staffPos) pathPts.push(staffPos);
+        displayOrder.forEach(s => pathPts.push({ lat: s.lat, lng: s.lng }));
+      }
       polylineRef.current = new G.Polyline({
         path: pathPts,
         map: mapRef.current,
-        strokeColor: "#C25D38",
-        strokeOpacity: 0.9,
-        strokeWeight: 3,
+        strokeColor: ROUTE_COLOR,
+        strokeOpacity: 0.95,
+        strokeWeight: roadPath?.length ? 5 : 3,
         icons: [{
           icon: { path: G.SymbolPath.FORWARD_CLOSED_ARROW, scale: 3 },
           offset: "50%",
@@ -414,7 +420,7 @@ export default function TaskMap({ tasks, onOpenTask }) {
         mapRef.current.fitBounds(bounds, 60);
       }
     }
-  }, [mapsReady, staffPos, displayOrder, tripStarted, focusNearMe, layers, nearby]);
+  }, [mapsReady, staffPos, displayOrder, tripStarted, focusNearMe, layers, nearby, roadPath]);
 
   // Iter 170 — render nearby overlays (other staff / drops / godowns /
   // customers) as coloured pins with an infoWindow that has a Navigate
@@ -492,13 +498,18 @@ export default function TaskMap({ tasks, onOpenTask }) {
     }
     const ordered = optimizeRoute(staffPos, eligible);
     setOptimized(ordered);
+    onRouteOrder?.(ordered.map(s => s.id));
     setRouteKm(null);   // reset — user can pull the road-distance again
     setRouteMin(null);
+    setRoadPath(null);
     toast.success(`Route optimized · ${ordered.length} stops`);
   };
 
   const clearOptimize = () => {
     setOptimized(null);
+    setRoadPath(null);
+    setTrafficMin(null);
+    onRouteOrder?.(null);
     setRouteKm(null);
     setRouteMin(null);
   };
@@ -506,35 +517,28 @@ export default function TaskMap({ tasks, onOpenTask }) {
   // -------- Fetch driving distance from Google Directions --------
   const fetchRouteDistance = useCallback(async () => {
     if (!staffPos || !displayOrder.length) return;
-    if (!window.google?.maps?.DirectionsService) return;
     setRouteLoading(true);
-    const svc = new window.google.maps.DirectionsService();
-    // Google Directions caps waypoints at 25 (excluding origin/dest).
-    const stops = displayOrder.slice(0, 25);
-    const dest = stops[stops.length - 1];
-    const waypoints = stops.slice(0, -1).map(s => ({
-      location: { lat: s.lat, lng: s.lng }, stopover: true,
-    }));
     try {
-      const res = await svc.route({
-        origin: staffPos,
-        destination: { lat: dest.lat, lng: dest.lng },
-        waypoints,
-        travelMode: window.google.maps.TravelMode.DRIVING,
-        optimizeWaypoints: false,
+      const stops = displayOrder.slice(0, 24);
+      const r = await staffApi.post("/maps/road-route", {
+        points: [staffPos, ...stops.map(s => ({ lat: s.lat, lng: s.lng }))],
       });
-      let m = 0, s = 0;
-      (res.routes?.[0]?.legs || []).forEach(l => {
-        m += l.distance?.value || 0;
-        s += l.duration?.value || 0;
-      });
-      setRouteKm(m / 1000);
-      setRouteMin(s / 60);
+      setRoadPath((r.data.path || []).map(([lat, lng]) => ({ lat, lng })));
+      setRouteKm(r.data.distance_km);
+      setRouteMin(r.data.traffic_min ?? r.data.duration_min);
+      setTrafficMin(r.data.has_traffic ? r.data.traffic_min : null);
     } catch (e) {
-      toast.error(`Directions failed: ${e.message || e}`);
+      toast.error("Road route unavailable — showing straight lines");
     }
     setRouteLoading(false);
   }, [staffPos, displayOrder]);
+  useEffect(() => { if (optimized?.length && staffPos) fetchRouteDistance(); }, [optimized]); // eslint-disable-line
+  useEffect(() => {
+    if (optimized || !routeOrder?.length || !eligible.length) return;
+    const idx = new Map(routeOrder.map((id, i) => [id, i]));
+    const ord = eligible.filter(s => idx.has(s.id)).sort((a, b) => idx.get(a.id) - idx.get(b.id));
+    if (ord.length) setOptimized(ord);
+  }, [routeOrder, eligible]); // eslint-disable-line
 
   const startTrip = () => {
     if (!staffPos) { toast.error("Turn on location first"); return; }
@@ -684,7 +688,7 @@ export default function TaskMap({ tasks, onOpenTask }) {
               <>
                 <b className="text-[#2D5A27]">{routeKm.toFixed(2)} km</b>
                 {routeMin != null && (
-                  <span className="text-[#5C5A55] ml-1">· ~{Math.round(routeMin)} min</span>
+                  <span className="text-[#5C5A55] ml-1" data-testid="staff-map-route-min">· ~{Math.round(routeMin)} min{trafficMin != null ? " with live traffic" : " by road"}</span>
                 )}
               </>
             ) : (

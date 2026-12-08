@@ -14,6 +14,7 @@
  *   title               — modal title (default "Pick location on map")
  */
 import React, { useEffect, useState, useRef } from "react";
+import { LIGHT_TILES } from "../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { toast } from "sonner";
@@ -103,7 +104,7 @@ export default function MapPickerModal({
                         className="w-full h-full" scrollWheelZoom={true}>
             <TileLayer
               attribution='&copy; OpenStreetMap contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{y}/{x}.png"
+              url={LIGHT_TILES}
             />
             <PanTo pos={pos}/>
             <DraggablePin pos={pos} onChange={setPos}/>

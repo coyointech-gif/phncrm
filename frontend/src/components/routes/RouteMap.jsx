@@ -1,4 +1,5 @@
 import React, { useMemo, useEffect } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import { ICONS } from "../../lib/leafletIcons";
 
@@ -38,7 +39,7 @@ export default function RouteMap({
   return (
     <div style={{ height }} data-testid="route-map" className="rounded-md overflow-hidden border border-[#E5E2D9]">
       <MapContainer center={center} zoom={customers.length > 20 ? 11 : 13} style={{ height: "100%", width: "100%" }}>
-        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        <TileLayer url={LIGHT_TILES}
           attribution='&copy; OpenStreetMap'/>
         <FitBounds points={pts}/>
         {/* Unsequenced customer pins (used in Create-Plan mode) */}

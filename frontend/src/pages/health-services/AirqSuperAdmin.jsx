@@ -4,6 +4,7 @@
  * Superadmin/admin only (backend enforces).
  */
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import AppShell from "../../components/layout/AppShell";
@@ -80,7 +81,7 @@ export default function AirqSuperAdmin() {
               <MapContainer center={center} zoom={7} style={{height: "100%", width: "100%"}}
                               scrollWheelZoom={false}>
                 <TileLayer attribution="&copy; OpenStreetMap"
-                             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                             url={LIGHT_TILES}/>
                 {pts.map((p, i) => (
                   <CircleMarker key={i} center={[p.lat, p.lng]}
                                   radius={4 + p.weight * 2}

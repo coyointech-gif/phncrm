@@ -11,6 +11,7 @@
  *   bookingId : string — health_bookings.id (type='ambulance')
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { LIGHT_TILES } from "../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import { NavigationArrow } from "@phosphor-icons/react";
@@ -142,7 +143,7 @@ export default function AmbulanceMiniTracker({ bookingId }) {
           doubleClickZoom={false}
           attributionControl={false}
         >
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+          <TileLayer url={LIGHT_TILES}/>
           {track && track.length >= 2 && (
             <Polyline positions={track} pathOptions={{ color: "#DC2626", weight: 4, opacity: 0.75 }}/>
           )}

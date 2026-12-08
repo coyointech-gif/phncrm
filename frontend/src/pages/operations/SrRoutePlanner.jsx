@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, CircleMarker, Circle, Marker, Polyline, Tooltip, useMapEvents, useMap } from "react-leaflet";
 import { PlannerFilterBar, applyPlannerFilters, EMPTY_PF, RadiusPicker, BulkActionBar } from "./SrPlannerTools";
 import L from "leaflet";
@@ -42,7 +43,7 @@ function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle, ci
   return (
     <MapContainer center={[10.52, 76.21]} zoom={11} className="h-full w-full rounded-md"
                   style={{ cursor: picking ? "crosshair" : undefined }}>
-      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap"/>
+      <TileLayer url={LIGHT_TILES} attribution="&copy; OpenStreetMap"/>
       <FitTo pts={fitPts}/>
       {picking && <MapClicks onPick={onPick}/>}
       {plan && <Polyline positions={plan.geometry} pathOptions={{ color: "#2D5A27", weight: 5, opacity: 0.8 }}/>}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES, ROUTE_COLOR } from "../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -22,7 +23,7 @@ const nearestOrder = (start, stops) => {
 };
 const numIcon = (n) => L.divIcon({
   className: "", iconSize: [26, 26], iconAnchor: [13, 13],
-  html: `<div style="width:26px;height:26px;border-radius:50%;background:#2D5A27;color:#fff;font:600 12px sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)">${n}</div>`,
+  html: `<div style="width:26px;height:26px;border-radius:50%;background:#1A1A1A;color:#fff;font:600 12px sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)">${n}</div>`,
 });
 const meIcon = L.divIcon({
   className: "", iconSize: [18, 18], iconAnchor: [9, 9],
@@ -52,11 +53,18 @@ export function useRouteOrder(stops, storageKey) {
     const idx = new Map(order.map((id, i) => [id, i]));
     return [...stops].sort((a, b) => (idx.get(a.id) ?? 1e6) - (idx.get(b.id) ?? 1e6));
   }, [stops, order]);
-  const save = (ids) => { setOrder(ids); if (ids) localStorage.setItem(storageKey, JSON.stringify(ids)); else localStorage.removeItem(storageKey); };
-  return { ordered, optimized: !!order, save };
+  const [road, setRoad] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(`${storageKey}_road`) || "null"); } catch { return null; }
+  });
+  const saveRoad = (r) => { setRoad(r); if (r) localStorage.setItem(`${storageKey}_road`, JSON.stringify(r)); else localStorage.removeItem(`${storageKey}_road`); };
+  const save = (ids) => {
+    setOrder(ids);
+    if (ids) localStorage.setItem(storageKey, JSON.stringify(ids)); else { localStorage.removeItem(storageKey); saveRoad(null); }
+  };
+  return { ordered, optimized: !!order, save, road, saveRoad };
 }
 
-export function RouteToolbar({ stops, ordered, optimized, save, view, setView, testPrefix }) {
+export function RouteToolbar({ stops, ordered, optimized, save, view, setView, testPrefix, client, road, saveRoad }) {
   const [busy, setBusy] = useState(false);
   const [me, setMe] = useState(null);
   const located = ordered.filter((s) => s.lat != null && s.lng != null);
@@ -72,9 +80,20 @@ export function RouteToolbar({ stops, ordered, optimized, save, view, setView, t
     const withGps = stops.filter((s) => s.lat != null && s.lng != null);
     const noGps = stops.filter((s) => s.lat == null || s.lng == null);
     if (!withGps.length) { toast.error("None of these stops have a saved location"); setBusy(false); return; }
-    const seq = nearestOrder(start || withGps[0], withGps);
+    let seq = nearestOrder(start || withGps[0], withGps);
+    let roadInfo = null;
+    if (client) {
+      try {
+        const origin = start || seq[0];
+        const pts = seq.slice(0, 24);
+        const r = await client.post("/maps/road-route", { points: [origin, ...pts.map((p) => ({ lat: p.lat, lng: p.lng }))] });
+        roadInfo = { path: r.data.path, km: r.data.distance_km, min: r.data.traffic_min ?? r.data.duration_min,
+                     traffic: !!r.data.has_traffic, origin };
+      } catch { toast.info("Road route unavailable — showing straight lines"); }
+    }
     save([...seq, ...noGps].map((s) => s.id));
-    toast.success(`Route optimised · ${seq.length} stops${noGps.length ? ` · ${noGps.length} without location at the end` : ""}`);
+    saveRoad?.(roadInfo);
+    toast.success(`Route optimised · ${seq.length} stops${roadInfo ? ` · ${roadInfo.km} km · ~${Math.round(roadInfo.min)} min${roadInfo.traffic ? " with traffic" : ""}` : ""}${noGps.length ? ` · ${noGps.length} without location at the end` : ""}`);
     setBusy(false);
   };
   const gmaps = () => {
@@ -107,12 +126,13 @@ export function RouteToolbar({ stops, ordered, optimized, save, view, setView, t
         <button onClick={gmaps} data-testid={`${testPrefix}-google-maps`}
                 className={`${btn} bg-white text-[#1E5FA0] border-[#C9D7EA]`}><NavigationArrow size={13}/>Navigate all</button>
       )}
-      {optimized && me && <span className="text-[11px] text-[#5C5A55]" data-testid={`${testPrefix}-route-km`}>≈ {totalKm.toFixed(1)} km straight-line</span>}
+      {optimized && road && <span className="text-[11px] text-[#9A4A0B] font-semibold" data-testid={`${testPrefix}-route-km`}>{road.km} km by road · ~{Math.round(road.min)} min{road.traffic ? " with live traffic" : ""}</span>}
+      {optimized && !road && me && <span className="text-[11px] text-[#5C5A55]" data-testid={`${testPrefix}-route-km`}>≈ {totalKm.toFixed(1)} km straight-line</span>}
     </div>
   );
 }
 
-export function RouteMap({ ordered, onOpen, testPrefix }) {
+export function RouteMap({ ordered, onOpen, testPrefix, road }) {
   const [me, setMe] = useState(null);
   useEffect(() => { getPos().then(setMe).catch(() => {}); }, []);
   const located = useMemo(() => ordered.filter((s) => s.lat != null && s.lng != null), [ordered]);
@@ -123,7 +143,7 @@ export function RouteMap({ ordered, onOpen, testPrefix }) {
   return (
     <div className="relative z-0 isolate h-[60vh] rounded-lg overflow-hidden border border-[#E5E2D9]" data-testid={`${testPrefix}-map`}>
       <MapContainer center={[located[0].lat, located[0].lng]} zoom={12} className="h-full w-full">
-        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap"/>
+        <TileLayer url={LIGHT_TILES} attribution="&copy; OpenStreetMap"/>
         <Fit pts={line}/>
         {me && <Marker position={[me.lat, me.lng]} icon={meIcon}><Tooltip>You</Tooltip></Marker>}
         {located.map((s, i) => (
@@ -131,7 +151,10 @@ export function RouteMap({ ordered, onOpen, testPrefix }) {
             <Tooltip direction="top">{i + 1}. {s.title}{s.subtitle ? ` · ${s.subtitle}` : ""}</Tooltip>
           </Marker>
         ))}
-        <Polyline positions={line} pathOptions={{ color: "#2D5A27", weight: 3, dashArray: "6 6" }}/>
+        {road?.path?.length
+          ? <><Polyline positions={road.path} pathOptions={{ color: "#ffffff", weight: 8, opacity: 0.9 }}/>
+              <Polyline positions={road.path} pathOptions={{ color: ROUTE_COLOR, weight: 5 }}/></>
+          : <Polyline positions={line} pathOptions={{ color: ROUTE_COLOR, weight: 3, dashArray: "6 6" }}/>}
       </MapContainer>
     </div>
   );

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { LIGHT_TILES } from "../../lib/mapStyle";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
@@ -359,7 +360,7 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
             </div>
             <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
               <MapContainer center={[form.latitude, form.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM' />
+                <TileLayer url={LIGHT_TILES} attribution='&copy; OSM' />
                 <Click onPick={(lat, lng) => setForm(f => ({ ...f, latitude: lat, longitude: lng }))} />
                 <Recenter lat={form.latitude} lng={form.longitude} />
                 <Marker position={[form.latitude, form.longitude]} />

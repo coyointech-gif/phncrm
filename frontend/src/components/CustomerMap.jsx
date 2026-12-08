@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { LIGHT_TILES } from "../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -70,7 +71,7 @@ export function CustomerMap({ customers, selected }) {
       </div>
       <div className="h-[460px]">
         <MapContainer center={[10.0, 76.3]} zoom={9} className="h-full w-full" scrollWheelZoom>
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap"/>
+          <TileLayer url={LIGHT_TILES} attribution="&copy; OpenStreetMap"/>
           <Fit pts={pts}/>
           {located.map((c) => (
             <Marker key={c.id} position={[Number(c.latitude), Number(c.longitude)]} icon={iconFor(active(c), vehicleClass(c))}>

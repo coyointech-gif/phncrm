@@ -62,6 +62,14 @@ export default function StaffTasks() {
   const [view, setView] = useState(() =>
     localStorage.getItem("rescigo.staff_tasks_view") || "list"
   );
+  const routeKey = `rescigo_task_route_${new Date().toISOString().slice(0, 10)}`;
+  const [routeOrder, setRouteOrder] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(routeKey) || "null"); } catch { return null; }
+  });
+  const saveRouteOrder = (ids) => {
+    setRouteOrder(ids);
+    if (ids) localStorage.setItem(routeKey, JSON.stringify(ids)); else localStorage.removeItem(routeKey);
+  };
   const setViewPersist = (v) => {
     setView(v);
     localStorage.setItem("rescigo.staff_tasks_view", v);
@@ -93,7 +101,9 @@ export default function StaffTasks() {
   const todayTasks = tasks.filter((t) => !t.is_backlog && (t.date === iso) && isOpen(t));
   const upcoming = tasks.filter((t) => !t.is_backlog && t.date && t.date > iso && isOpen(t));
   const current = todayTasks.find((t) => t.is_current);
-  const todayQueue = todayTasks.filter((t) => !current || t.id !== current.id);
+  const orderIdx = new Map((routeOrder || []).map((id, i) => [id, i]));
+  const todayQueue = todayTasks.filter((t) => !current || t.id !== current.id)
+    .sort((a, b) => (orderIdx.get(a.id) ?? 1e6) - (orderIdx.get(b.id) ?? 1e6));
   // Iter 185 — skipped bucket (later_service / wrong_address) — tap to reopen.
   const skipped = tasks.filter(isSkipped);
   const done = tasks.filter(
@@ -193,7 +203,8 @@ export default function StaffTasks() {
       )}
 
       {view === "map" && !loading && (
-        <TaskMap tasks={tasks} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}/>
+        <TaskMap tasks={tasks} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}
+                 routeOrder={routeOrder} onRouteOrder={saveRouteOrder}/>
       )}
 
       {view === "list" && loading && <div className="text-xs text-[#8A8780]">Loading…</div>}
@@ -230,6 +241,12 @@ export default function StaffTasks() {
             Today
             <Pill count={todayTasks.length} tone="ok" />
           </div>
+          {routeOrder?.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 rounded-md bg-[#FFF1E6] border border-[#FCD3B0] px-3 py-1.5 text-[11px] text-[#9A4A0B]" data-testid="staff-route-order-banner">
+              Sorted by optimised route
+              <button onClick={() => saveRouteOrder(null)} className="ml-auto font-semibold underline" data-testid="staff-route-order-reset">Original order</button>
+            </div>
+          )}
           {current && (
             <div className="mb-2" data-testid="staff-current-task">
               <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1 inline-flex items-center gap-1">

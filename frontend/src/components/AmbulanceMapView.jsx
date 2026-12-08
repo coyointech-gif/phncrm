@@ -8,6 +8,7 @@
  *   onSelect(partner): callback when a partner card / marker is clicked
  */
 import React, { useEffect, useMemo, useState } from "react";
+import { LIGHT_TILES } from "../lib/mapStyle";
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import { Link } from "react-router-dom";
@@ -175,7 +176,7 @@ export default function AmbulanceMapView({ partners = [], onSelect }) {
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            url={LIGHT_TILES}
           />
           {userPos && (
             <Marker position={[userPos.lat, userPos.lng]} icon={userIcon}>

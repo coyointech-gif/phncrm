@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { MyRatingBadge } from "../../components/StaffRatingWidgets";
 import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, ShoppingBag, Gear, Package, X, Printer, Scales, UsersThree } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
@@ -102,6 +103,7 @@ export default function StaffLayout() {
           <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.2em] text-white/50 leading-none">Field staff</div>
             <div className="font-heading text-[15px] leading-tight truncate" data-testid="staff-name">{staff.name}</div>
+            <MyRatingBadge client={staffApi}/>
           </div>
           <button
             data-testid="staff-bell"

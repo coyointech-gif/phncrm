@@ -34,7 +34,7 @@ export default function PartnerDeliveries() {
     lng: t.delivery_lng != null ? Number(t.delivery_lng) : null,
     title: t.customer_name || t.order_no, subtitle: t.order_no,
   })), [tasks]);
-  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_partner_delivery_order_${new Date().toDateString()}`);
+  const { ordered, optimized, save, road, saveRoad } = useRouteOrder(stops, `rescigo_partner_delivery_order_${new Date().toDateString()}`);
   const shownTasks = useMemo(() => {
     if (!optimized) return tasks;
     const idx = new Map(ordered.map((o, i) => [o.id, i]));
@@ -134,11 +134,11 @@ export default function PartnerDeliveries() {
           {/* Task list */}
           <div className="space-y-2">
             {stops.length > 0 && (
-              <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save}
+              <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save} road={road} saveRoad={saveRoad} client={partnerApi}
                             view={view} setView={setView} testPrefix="partner-deliveries"/>
             )}
             {view === "map" && stops.length > 0 && (
-              <RouteMap ordered={ordered} testPrefix="partner-deliveries"
+              <RouteMap ordered={ordered} road={road} testPrefix="partner-deliveries"
                         onOpen={(id) => { const t = tasks.find(x => x.id === id); if (t) setSelected(t); }}/>
             )}
             {tasks.length === 0 ? (
