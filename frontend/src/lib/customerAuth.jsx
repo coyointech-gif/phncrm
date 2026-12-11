@@ -38,6 +38,7 @@ export function CustomerAuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem(CUST_TOKEN_KEY);
     localStorage.removeItem(CUST_USER_KEY);
+    localStorage.removeItem("rescigo_cart");
     setCustomer(null);
   };
 

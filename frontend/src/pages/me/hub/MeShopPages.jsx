@@ -15,14 +15,14 @@ const RENTAL = "/me/services/equipment_rental";
 const STORE = "/me/services/biohazard_store";
 const PHARMA = "/me/services/pharmacy";
 
-function useShop(subcategory) {
+function useShop(subcategory, type) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState("");
   useEffect(() => {
     setRows(null);
-    custApi.get("/me/shop/products", { params: { subcategory, q: q || undefined, limit: q ? 24 : 8 } })
+    custApi.get("/me/shop/products", { params: { subcategory, type, q: q || undefined, limit: q ? 24 : 8 } })
       .then((r) => setRows(r.data.products || [])).catch(() => setRows([]));
-  }, [subcategory, q]);
+  }, [subcategory, type, q]);
   return { rows, q, setQ };
 }
 
@@ -42,7 +42,7 @@ export function MeRentals() {
     ["rent_cylinder", "Oxygen Cylinders", "red"], ["rent_monitor", "Patient Monitors", "blue"], ["rent_infusion", "Infusion Pumps", "purple"],
     ["rent_suction", "Suction Machines", "orange"], ["rent_nebulizer", "Nebulizers", "purple"],
   ];
-  const shop = useShop("equipment_rental");
+  const shop = useShop("equipment_rental", "rental");
   return (
     <div className="font-body pb-6" data-testid="me-rentals">
       <BackLink to="/me" label="Rentals" testid="rentals-back"/>
@@ -69,7 +69,7 @@ export function MeRentals() {
 }
 
 export function MeCareStore() {
-  const shop = useShop("biohazard_store,equipment_sale");
+  const shop = useShop("biohazard_store,equipment_sale", "sale");
   const cats = [
     [Biohazard, "Biohazard\nBags", "#E11D2E", "#FFF1F2"], [HandGrabbing, "Gloves\n(PPE)", "#7C3AED", "#F5F3FF"],
     [Virus, "Masks &\nRespirators", "#2563EB", "#EFF6FF"], [TShirt, "Apparel\n(Gowns, Kits)", "#16A34A", "#ECFDF5"],
@@ -80,7 +80,7 @@ export function MeCareStore() {
       <Hero testid="store-hero" t1="Medical & Hygiene" t2="Supplies Store" img={ART("hero_store")} sub="Biohazard bags, PPE, disposables, medical devices and more."/>
       <SearchBar testid="store-search" placeholder="Search for biohazard bags, gloves, masks…" onSearch={shop.setQ}/>
       <div className="px-4 mt-4 grid grid-cols-3 min-[400px]:grid-cols-6 gap-2" data-testid="store-categories">
-        {cats.map(([Icon, label, c, bg]) => <IconTile key={label} to={STORE} icon={Icon} label={label} color={c} bg={bg} testid={`store-cat-${label.split("\n")[0].toLowerCase().replace(/\W+/g, "-")}`}/>)}
+        {cats.map(([Icon, label, c, bg]) => <IconTile key={label} to={STORE} icon={Icon} label={label} color={c} bg={bg} testid={`store-cat-${label.split("\n")[0].toLowerCase().replace(/\W+/g, "-").replace(/-+$/, "")}`}/>)}
       </div>
       {!shop.q && <PromoBanner testid="store-essentials" title="Essential Hygiene &" t2="Safety Supplies" text="Reliable, compliant and ready for your facility." cta="Shop Now" to={STORE} img={ART("banner_essentials")}/>}
       <SectionHead title={shop.q ? `Results for “${shop.q}”` : "Popular Products"} to={STORE} testid="store-view-all"/>
@@ -97,11 +97,11 @@ export function MeCareStore() {
 }
 
 export function MePharmacy() {
-  const shop = useShop("pharmacy");
+  const shop = useShop("pharmacy", "sale");
   const cats = [
-    [Pill, "Prescription\nMedicines", "#E11D2E"], [FirstAid, "OTC\nMedicines", "#0D9488"], [Bone, "Pain Relief\n& Joint Care", "#2563EB"],
-    [Heartbeat, "Diabetes\nCare", "#E11D2E"], [Drop, "BP & Heart\nCare", "#2563EB"], [Wind, "Respiratory\nCare", "#DB2777"],
-    [Flask, "Digestive\nCare", "#EA580C"], [Bandaids, "Vitamins &\nSupplements", "#F59E0B"], [HandGrabbing, "Personal Care\n& Hygiene", "#C026D3"],
+    [Pill, "Prescription\nMedicines", "#E11D2E"], [FirstAid, "OTC\nMedicines", "#0D9488"], [Bone, "Pain &\nJoint Care", "#2563EB"],
+    [Heartbeat, "Diabetes\nCare", "#E11D2E"], [Drop, "BP &\nHeart", "#2563EB"], [Wind, "Respiratory\nCare", "#DB2777"],
+    [Flask, "Digestive\nCare", "#EA580C"], [Bandaids, "Vitamins", "#F59E0B"], [HandGrabbing, "Personal\nCare", "#C026D3"],
     [DotsThree, "More\nCategories", "#E11D2E"]];
   return (
     <div className="font-body pb-6" data-testid="me-pharmacy">
@@ -118,7 +118,7 @@ export function MePharmacy() {
       </>) : (<>
         <SectionHead title="Shop by Category" to={PHARMA} testid="pharmacy-view-all"/>
         <div className="px-4 grid grid-cols-5 gap-2" data-testid="pharmacy-categories">
-          {cats.map(([Icon, label, c]) => <IconTile key={label} to={PHARMA} icon={Icon} label={label} color={c} testid={`pharmacy-cat-${label.split("\n")[0].toLowerCase().replace(/\W+/g, "-")}`}/>)}
+          {cats.map(([Icon, label, c]) => <IconTile key={label} to={PHARMA} icon={Icon} label={label} color={c} testid={`pharmacy-cat-${label.split("\n")[0].toLowerCase().replace(/\W+/g, "-").replace(/-+$/, "")}`}/>)}
         </div>
         {shop.rows?.length > 0 && (<><SectionHead title="Popular Medicines" to={PHARMA}/><ProductRail rows={shop.rows} q="" testid="pharmacy-products"/></>)}
       </>)}

@@ -305,6 +305,7 @@ async def partner_update_order_status(oid: str, body: StatusIn,
 # ============================================================
 @customer_router.get("/shop/products")
 async def cust_shop_products(subcategory: str = "", q: Optional[str] = None, limit: int = 12,
+                             type: Optional[Literal["sale", "rental"]] = None,
                              cust: dict = Depends(get_current_customer)):
     """Products across all active partners of the given subcategories (comma list) for the shop pages."""
     subs = [x.strip() for x in subcategory.split(",") if x.strip()][:6]
@@ -316,6 +317,8 @@ async def cust_shop_products(subcategory: str = "", q: Optional[str] = None, lim
     if not pmap:
         return {"products": []}
     fq: dict = {"partner_id": {"$in": list(pmap)}, "is_active": True}
+    if type:
+        fq["type"] = type
     if q and q.strip():
         rx = {"$regex": re.escape(q.strip()[:60]), "$options": "i"}
         fq["$or"] = [{"name": rx}, {"description": rx}, {"sku": rx}]
