@@ -1,0 +1,34 @@
+{
+  "summary": "Frontend-only test of the redesigned customer Home (/me) at 420x900, using active customer 9019069059 and a temporary TEST_ health_only customer with 2 saved places. Everything requested works: the greeting, service tabs (none highlighted on Home), Home pill active in the bottom nav, the money card (matches /me/summary: wallet 1551 -> ₹1,551, dues 11153.08 -> ₹11,153), the carousel (auto-advances at about 5s, dots switch slides, slides link to /me/health, /me/pharmacy, /me/rentals, /me/care-store), all 6 featured tiles, View All, the 4 quick actions, and 'Your Account' plus the dashboard cards. For health_only, the waste tiles and 'Your Account' are hidden. Location picker: 'Add a location' opens add-place-sheet when there are no places. With places, the menu opens, switching sends POST /default (200), shows the toast, updates the label and survives a reload; add opens the sheet; manage goes to /me/profile; clicking outside closes the menu. All /app-art images load with no 4xx on /me, /me/health, /me/hygiene, /me/rentals, /me/care-store and /me/pharmacy, and the cutouts are clean. No JS page errors. I found one real layout bug (location button overflowing the screen) and fixed it.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeHomeHub LocationPicker", "issue": "FIXED by testing agent. When the saved place has a long name or address, home-location-btn grew to its full text width (307px, right edge at 525px on a 420px screen), so the label did not truncate and the button was cut off. Opening the menu also scrolled the whole page sideways. Cause: a <button> sizes itself to its content, so the max-w-[48%] on the wrapper had no effect. Fix: added w-full to the button. After the fix the button spans 218 to 400px and the label truncates ('Home · TEST h…').", "selector": "[data-testid=home-location-btn]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/me/rentals hero (420px)", "issues": ["The title line 'Rentals Made Easy' ends at about 247px but the hero picture starts at 236px, so the bed overlaps the end of 'Easy' by about 11px. Fix: reduce the title width or font size, or narrow the picture (for example w-[38%])."]},
+      {"screen": "/me/care-store hero (420px)", "issues": ["'Medical & Hygiene' ends at about 243px against the picture's left edge at 236px. It nearly touches the red bag; the overlap is minor."]},
+      {"screen": "/me Home health_only", "issues": ["With 4 featured tiles in a 3-column grid, 'More Services' sits alone on the second row. Consider a 2x2 grid when healthOnly."]},
+      {"screen": "Art assets", "issues": ["hero_rentals, hero_store and home_banner are cropped right at the canvas edges (the oxygen cylinder, sanitizer and BP cuff touch the edge). They are not jagged, but adding a few pixels of padding would look cleaner."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/iter331_setup.py"],
+  "action_items": [
+    "Review the w-full fix on home-location-btn in MeHomeHub.jsx (already applied)",
+    "Stop the /me/rentals hero picture from overlapping the end of the title at 420px (and check /me/care-store)",
+    "Optional: use a 2-column featured grid for health_only customers"
+  ],
+  "critical_code_review_comments": [
+    "MeHomeHub: /me/summary errors are swallowed (catch -> {}), so the money card shows ₹0 instead of an error or retry state.",
+    "home-add-money links to /me/wallet?recharge=1; I did not check whether the wallet page reads this parameter.",
+    "The carousel interval resets nothing when a dot is clicked, so a manual pick can switch away again almost immediately (clicking dot 2 showed slides 2 and 3 cross-fading after 700ms). Consider restarting the timer when the user changes slides.",
+    "LocationPicker listens for outside clicks on pointerdown, so a tap outside also goes through to whatever is under it (for example a hero slide link). Acceptable, but worth knowing."
+  ],
+  "updated_files": ["/app/frontend/src/pages/me/hub/MeHomeHub.jsx", "/app/tests/iter331_setup.py"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "96%"},
+  "seed_data_creation": "Created a TEST_ravi kumar health_only customer (phone 98765xxxxx) with 2 saved places for the location tests, then deleted it by id. Active customer 9019069059's data was not changed (no saved places were added to it).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Active customer 9019069059 has no saved places, so the menu can only be tested with a health_only test customer: run /app/tests/iter331_setup.py (6-digit pin), which writes /tmp/ho_tok.json, and delete that customer afterwards. /me/health still shows the CMS 'Health services rolling out soon' overlay. The health_only hub shows only the Health and Rentals tabs plus a 'Need waste-management services?' banner."
+}

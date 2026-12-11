@@ -65,9 +65,9 @@ export const ArtImage = ({ src, className = "", glow = true, alt = "" }) => (
 /** Big two-tone title on the left, 3D picture on the right. */
 export const Hero = ({ t1, t2, sub, img, testid }) => (
   <section className="relative px-5 pt-3 pb-1 min-h-[176px] overflow-hidden" data-testid={testid}>
-    <ArtImage src={img} className="absolute right-2 top-1 w-[42%] max-w-[220px] h-[168px]"/>
-    <div className="relative w-[60%]">
-      <h1 className="font-display font-black text-[27px] leading-[1.08] tracking-tight text-[#0B1340]">
+    <ArtImage src={img} className="absolute right-3 top-1 w-[38%] max-w-[210px] h-[168px]"/>
+    <div className="relative w-[58%]">
+      <h1 className="font-display font-black text-[25px] min-[400px]:text-[27px] leading-[1.08] tracking-tight text-[#0B1340]">
         {t1}<br/><span className="text-[#E11D2E]">{t2}</span>
       </h1>
       <p className="mt-2 text-[13px] leading-snug text-[#4B5563]">{sub}</p>

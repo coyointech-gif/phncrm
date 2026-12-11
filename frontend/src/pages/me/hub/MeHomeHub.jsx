@@ -37,7 +37,7 @@ function LocationPicker() {
   return (
     <div className="relative shrink-0 max-w-[48%]" ref={ref}>
       <button type="button" onClick={() => (sp.places.length ? setOpen((o) => !o) : setAdding(true))} data-testid="home-location-btn"
-              className="flex items-center gap-2 rounded-[18px] bg-white px-3 py-2.5 shadow-[0_6px_20px_rgba(17,24,39,0.08)] border border-[#F3F4F6] text-left active:scale-[0.98] transition-transform">
+              className="w-full flex items-center gap-2 rounded-[18px] bg-white px-3 py-2.5 shadow-[0_6px_20px_rgba(17,24,39,0.08)] border border-[#F3F4F6] text-left active:scale-[0.98] transition-transform">
         <MapPin size={22} weight="fill" className="text-[#E11D2E] shrink-0"/>
         <span className="min-w-0">
           <span className="block text-[10px] text-[#6B7280]">Saved Location</span>
@@ -161,7 +161,7 @@ export default function MeHomeHub({ healthOnly }) {
       <HeroCarousel/>
 
       <SectionHead title="Featured Services" to="/me/health" testid="home-view-all" linkText="View All Services"/>
-      <div className="px-4 grid grid-cols-2 min-[400px]:grid-cols-3 gap-2.5" data-testid="home-featured">
+      <div className={`px-4 grid grid-cols-2 ${featured.length % 3 === 0 ? "min-[400px]:grid-cols-3" : ""} gap-2.5`} data-testid="home-featured">
         {featured.map((f) => <ServiceCard key={f.testid} {...f} bare/>)}
       </div>
 
