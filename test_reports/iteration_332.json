@@ -1,0 +1,60 @@
+{
+  "summary": "I tested Daily Care /me/care, the bag purchase page /me/hygiene/bags, the Banner Manager (admin /admin/customer-app-cms) and the Home carousel, through the API (pytest, 17 tests) and in the browser. Banner Manager, the carousel and Daily Care all work end to end. The bag purchase page has one critical bug: 'Pay on Delivery' (the COD option) is offered in the UI, but the backend only accepts payment_mode 'online'. The 422 error then crashes React ('Objects are not valid as a React child'), so the page goes blank and the dev error overlay appears. I did not run the online payment submit, because the backend has a LIVE Razorpay key (rzp_live...) and require_prepaid_bag_request is true, so it would create a real payment link and text the real customer.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/me/bag-requests", "issue": "MeBagRequestIn.payment_mode is Literal['online'] (me_service_requests_routes.py:1228), so payment_mode='cod' gets a 422 literal_error. The new MeBagPurchase page shows a 'Pay on Delivery' option (bag-buy-pay-cod), so every COD order fails. Either add 'cod' to the Literal (and allow COD while require_prepaid_bag_request=true) or remove the COD option from the UI. The old modal had COD removed on purpose.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/me/bag-requests/pricing", "issue": "Switching category sends one stray request with the old colour and the new category (for example GENERAL+white, BMW+black), which returns 400. It happens because MeBagPurchase resets colour_code in a separate effect. Pricing goes to null for a moment and the submit button is briefly disabled."},
+      {"endpoint": "POST /api/crm/cms/home-banners/image", "issue": "The file type is checked only against the content type the browser claims; the file's actual bytes are not checked."},
+      {"endpoint": "PUT /api/crm/cms/home-banners", "issue": "A link of just 'https://' passes validation. Picking 'Other page or web link…' pre-fills the field with exactly that, so it can be saved as an empty link."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeBagPurchase submit()", "issue": "toast.error(e.response.data.detail) is passed the 422 detail, which is an array of objects. React then crashes the whole page with 'Objects are not valid as a React child'. Use formatApiError, or turn the detail into a string. The same pattern is in refresh().", "selector": "[data-testid='bag-buy-submit']", "priority": "CRITICAL"},
+      {"component": "HomeBannerManager custom link", "issue": "When the text typed into banner-link-custom-i becomes equal to a preset path (for example '/me/health' on the way to '/me/health/vitals'), the custom input disappears and focus is lost. It is then hard to type deeper /me links that start with a preset path. The 'custom' state is worked out from the value instead of being kept as its own state.", "selector": "[data-testid='banner-link-custom-0']", "priority": "MEDIUM"},
+      {"component": "HomeBannerManager error toast", "issue": "The 422 toast reads 'Value error, Link must be…' and does not say which slide is wrong. Strip the 'Value error,' prefix and add the slide number.", "selector": "[data-sonner-toast]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Bag purchase COD", "issue": "COD order → 422 → page crash. No result screen, no request number, no PIN.", "affected_selectors": ["bag-buy-pay-cod", "bag-buy-submit", "bag-buy-result"]}
+    ],
+    "design_issues": [
+      {"screen": "Daily Care (420px)", "issues": ["The care-areas-bar subtitle 'Tap a profile to open its dashboard' is cut off as 'Tap a profile to open ...'", "The hero text 'gentle'/'dose.' runs right up to the family picture"]},
+      {"screen": "Admin Customer App CMS", "issues": ["The page-level 'Saved' button sits next to the separate 'Save banners' button. Admins may think the page Save also saves the banners."]}
+    ]
+  },
+  "passed": [
+    "Admin and customer access checks: no token or a customer token → 401/403 on /crm/cms/home-banners* (GET, PUT, image upload); no token or an admin token → 401/403 on /me/cms/home-banners; an unknown cms-file id → 404",
+    "PUT checks: http:// link → 422, javascript: image → 422, 9 banners → 422, empty title → 422; PNG upload → 200 with url /api/public/cms-files/{id}. The DB file record has owner_id, storage_path 'rescigo-health/banners/...', content_type, size and is_deleted=false, and the response does not contain the storage key. Downloaded bytes match the upload with image/png. PDF → 400, over 5 MB → 413",
+    "Admin UI: 4 default rows, Save disabled until something changes, Enter in the title adds a 2nd line, highlight/subtitle edits, custom https link, upload shows the picture, built-in picker, show/hide, move up/down (with disabled ends), Add Slide is capped at 8 and then disabled, delete, save → toast 'Home banners saved'; the changes are still there after a reload; 'Every banner needs a title' check works",
+    "Customer Home carousel: only shown slides appear, in the saved order; the uploaded picture shows (naturalWidth 300); an https slide opens a new tab (example.com); a single slide shows no dots and its /me link navigates; zero slides hides home-hero; 4 default slides when banners were never saved",
+    "Daily Care: none of the 4 service tabs is active; care-back → /me; the hero family picture loads; profiles 0-3 → elder/elder/cycle/kids; add → /me/health/circle; all 6 tiles have the right links; 7 reminders including appointment-reminders → /me/health/bookings; care-plan-cta → /me/health/pills; Daily Care is active in the bottom nav",
+    "Bag page: reached from home-feat-bags and hyg-bag-new; the Hygiene tab is active; hero and features shown; BMW shows yellow/blue/red/Sharps Box and General shows black/grey with pictures; the colour guide opens and closes; the total follows quantity (₹180 → ₹900); the summary text changes with the choices; unticking the ack disables submit; Read more shows me-bag-req-declaration; the submit label switches between 'Pay ₹X & Place Order' and 'Place Order'"
+  ],
+  "not_tested": [
+    "Online bag order: the backend has a LIVE Razorpay key and prepay is required, so placing it would create a real payment link and text the real customer",
+    "The VerifiedCustomerOnly gate: there are no pending customers in the DB",
+    "The COD success screen (bag-buy-result, request number, PIN, Buy more, Done), because COD is blocked by the 422"
+  ],
+  "test_report_links": ["/app/backend/tests/test_iter332_home_banners_bags.py", "/app/test_reports/pytest/pytest_iter332.xml"],
+  "action_items": [
+    "CRITICAL: Decide whether COD is supported. Either change MeBagRequestIn.payment_mode to Literal['online','cod'] (and decide how COD works with require_prepaid_bag_request=true), or remove bag-buy-pay-cod from MeBagPurchase",
+    "CRITICAL: In MeBagPurchase submit() and refresh(), use formatApiError(e) (or make the detail a string) so a 422 cannot crash React",
+    "Make the HomeBannerManager custom-link choice its own state, so the custom input doesn't disappear while typing a /me path that starts with a preset",
+    "Optional: reset colour_code in the same setF call as the category switch to avoid the stray 400 pricing request; reject a bare 'https://' link; check uploaded image bytes"
+  ],
+  "critical_code_review_comments": [
+    "me_service_requests_routes.py:1228 Literal['online'] does not match the new UI's COD option",
+    "MeBagPurchase.jsx:57/67 shows the raw e.response.data.detail in a toast; it can be an array and crash the page",
+    "HomeBannerManager.jsx:20 custom = !LINKS.some(...) is worked out from the value, so the custom input goes away when the value matches a preset",
+    "HomeBannerManager.jsx:12: the import comes after const declarations (import/first lint rule); new rows are keyed by index ('new-i'), so a row's picker/busy state can move to another row after a delete or reorder"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter332_home_banners_bags.py"],
+  "success_rate": {"backend": "94% (16/17; the COD test fails)", "frontend": "~90% (Banner Manager, carousel and Daily Care pass; bag COD submit crashes)"},
+  "seed_data_creation": "No bag requests were created (COD returned 422 and online was not submitted). Home banners were saved several times during testing, then home_banners was $unset in customer_app_cms, which restores the original 'never saved' state; the customer Home was checked and shows the 4 defaults. The 2 uploaded test banner files (original_filename 't.png' and 'TEST_banner_iter332.png') were soft-deleted (is_deleted=true). The cleanup matched by filename, not file id, so any other home_banner file with one of those names was soft-deleted too.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Admin token: mint with core.create_access_token for the superadmin (see the script at /tmp/mint.py) → /tmp/atok.json. Customer token: /tmp/ctok.json. The customer already has pending bag requests BR-000001 (BMW white) and BR-000002 (GENERAL grey), so those colours return 409; use yellow, blue or red to test COD after the fix. The Razorpay key is LIVE, so do not place online orders. Restore banners by unsetting customer_app_cms.home_banners for tenant_rescigo_default.",
+  "rca of the issue": "The COD crash has two causes. (1) The backend schema was narrowed to online-only in an earlier iteration (Iter 58 comment; the old modal also removed COD), but the redesigned MeBagPurchase brought back a 'Pay on Delivery' option, so the API rejects it with 422. (2) For a 422, FastAPI returns detail as a list of error objects; MeBagPurchase passes that list straight to sonner toast.error, which renders it as React children and throws 'Objects are not valid as a React child', blanking the page. Reproduce: /me/hygiene/bags → bag-buy-pay-cod → bag-buy-submit."
+}

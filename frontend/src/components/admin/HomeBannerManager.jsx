@@ -17,7 +17,7 @@ function BannerRow({ b, i, n, onChange, onMove, onDelete }) {
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState(false);
   const set = (k, v) => onChange({ ...b, [k]: v });
-  const custom = !LINKS.some(([v]) => v === b.link);
+  const [custom, setCustom] = useState(() => !LINKS.some(([v]) => v === b.link));
   const upload = async (f) => {
     if (!f) return;
     if (f.size > 5 * 1024 * 1024) return toast.error("Picture must be under 5 MB");
@@ -57,7 +57,7 @@ function BannerRow({ b, i, n, onChange, onMove, onDelete }) {
                    className="mt-0.5 w-full h-8 rounded border border-[#E5E2D9] px-2 text-sm"/></label>
           <label className="text-[11px] text-[#5C5A55]">Opens
             <select value={custom ? "custom" : b.link} data-testid={`banner-link-${i}`}
-                    onChange={(e) => set("link", e.target.value === "custom" ? "https://" : e.target.value)}
+                    onChange={(e) => { const c = e.target.value === "custom"; setCustom(c); set("link", c ? "" : e.target.value); }}
                     className="mt-0.5 w-full h-8 rounded border border-[#E5E2D9] px-2 text-sm bg-white">
               {LINKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               <option value="custom">Other page or web link…</option>
@@ -101,7 +101,13 @@ export default function HomeBannerManager() {
     if (rows.some((b) => !b.title.trim())) return toast.error("Every banner needs a title");
     setSaving(true);
     try { const r = await api.put("/crm/cms/home-banners", { banners: rows }); setRows(r.data.banners); setDirty(false); toast.success("Home banners saved"); }
-    catch (e) { toast.error(formatApiError(e)); }
+    catch (e) {
+      const d = e?.response?.data?.detail;
+      if (Array.isArray(d) && d[0]) {
+        const slide = d[0].loc?.find((x) => typeof x === "number");
+        toast.error(`${slide != null ? `Slide ${slide + 1}: ` : ""}${String(d[0].msg || "").replace(/^Value error,\s*/i, "")}`);
+      } else toast.error(formatApiError(e));
+    }
     setSaving(false);
   };
   return (
@@ -109,7 +115,7 @@ export default function HomeBannerManager() {
       <div className="flex items-center gap-2 mb-3">
         <div className="flex-1">
           <div className="font-heading text-base">Home banner slides</div>
-          <div className="text-[11px] text-[#5C5A55]">The sliding banners at the top of the customer Home screen. Up to 8; hidden ones are skipped.</div>
+          <div className="text-[11px] text-[#5C5A55]">The sliding banners at the top of the customer Home screen. Up to 8; hidden ones are skipped. Saved separately with “Save banners”.</div>
         </div>
         <button type="button" onClick={() => upd((r) => [...r, blank()])} disabled={!rows || rows.length >= 8} data-testid="banner-add"
                 className="h-9 px-3 rounded border border-[#E5E2D9] text-sm inline-flex items-center gap-1 disabled:opacity-40"><Plus size={14}/>Add slide</button>

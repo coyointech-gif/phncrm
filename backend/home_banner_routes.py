@@ -40,7 +40,7 @@ class Banner(BaseModel):
     @classmethod
     def _link(cls, v: str) -> str:
         v = (v or "/me").strip()
-        if not (v.startswith("/me") or v.startswith("https://")):
+        if not (v.startswith("/me") or (v.startswith("https://") and len(v) > len("https://") + 3)):
             raise ValueError("Link must be an app page (starting with /me) or an https:// address")
         return v
 
@@ -95,6 +95,9 @@ async def admin_upload(file: UploadFile = File(...), user: dict = Depends(get_cu
     data = await file.read()
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "Picture is larger than 5 MB")
+    magic = {"jpg": data[:3] == b"\xff\xd8\xff", "png": data[:8] == b"\x89PNG\r\n\x1a\n", "webp": data[:4] == b"RIFF" and data[8:12] == b"WEBP"}
+    if not magic[ext]:
+        raise HTTPException(400, "The file is not a valid picture")
     fid = str(uuid.uuid4())
     path = f"{APP_NAME}/banners/{user['tenant_id']}/{fid}.{ext}"
     try:

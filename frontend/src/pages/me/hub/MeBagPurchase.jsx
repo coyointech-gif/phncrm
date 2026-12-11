@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import {
   ShieldCheck, SealCheck, Stack, Truck, Biohazard, Trash, Info, ShoppingCartSimple, ArrowRight, CheckCircle, Copy,
 } from "@phosphor-icons/react";
-import { custApi } from "../../../lib/customerApi";
+import { custApi, formatErr } from "../../../lib/customerApi";
 import { BMW_PALETTE, GEN_PALETTE, QTY_OPTIONS, BAG_REQUEST_ACK_VERSION, BagAckDeclaration } from "../MeDashboard";
 import { BackLink, FeatureStrip, ArtImage, ART } from "./HubUI";
 
@@ -54,7 +54,7 @@ export default function MeBagPurchase() {
         window.open(r.data.payment_link_url, "_blank", "noopener,noreferrer");
         toast.success("Opened payment page — complete payment to finish.");
       } else toast.success(`Request ${r.data.request_no || "submitted"} — pay on delivery.`);
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not place the order"); }
+    } catch (e) { toast.error(formatErr(e) || "Could not place the order"); }
     setBusy(false);
   };
   const refresh = async () => {
@@ -64,7 +64,7 @@ export default function MeBagPurchase() {
       if (r.data.payment_status === "paid") { toast.success("Payment confirmed"); setResult((s) => ({ ...s, payment_status: "paid" })); }
       else if (["expired", "cancelled"].includes(r.data.rzp_status)) { toast.error("Payment not completed — order not placed"); setResult((s) => ({ ...s, status: "payment_failed" })); }
       else toast.info("Not paid yet — try again in a moment.");
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not refresh"); }
+    } catch (e) { toast.error(formatErr(e) || "Could not refresh"); }
     setChecking(false);
   };
 
@@ -131,7 +131,10 @@ export default function MeBagPurchase() {
         {[{ v: "BMW", l: "Biomedical (BMW)", s: "For healthcare and clinical waste", icon: Biohazard }, { v: "GENERAL", l: "General", s: "For non-hazardous waste", icon: Trash }].map((o) => {
           const on = f.waste_category === o.v;
           return (
-            <button key={o.v} type="button" onClick={() => setF((s) => ({ ...s, waste_category: o.v }))} data-testid={`bag-buy-cat-${o.v.toLowerCase()}`}
+            <button key={o.v} type="button" onClick={() => setF((s) => {
+                      const pal = o.v === "BMW" ? BMW_PALETTE : GEN_PALETTE;
+                      return { ...s, waste_category: o.v, colour_code: pal.some((c) => c.v === s.colour_code) ? s.colour_code : pal[0].v };
+                    })} data-testid={`bag-buy-cat-${o.v.toLowerCase()}`}
                     className={`text-left rounded-2xl border p-3 flex items-start gap-2 transition-colors ${on ? "border-[#E11D2E] bg-[#FFF5F5]" : "border-[#F3F4F6] bg-white shadow-[0_4px_14px_rgba(17,24,39,0.05)]"}`}>
               <o.icon size={28} className="text-[#E11D2E] shrink-0"/>
               <span className="flex-1 min-w-0"><span className="block text-[14px] font-bold text-[#0B1340]">{o.l}</span><span className="block text-[11px] text-[#4B5563] leading-tight">{o.s}</span></span>
@@ -195,7 +198,8 @@ export default function MeBagPurchase() {
 
       <H>Payment</H>
       <div className="px-4 space-y-2" data-testid="bag-buy-payment">
-        {[["online", "Pay Online", "(UPI · Cards · Wallets · Net Banking)"], ["cod", "Pay on Delivery", "(Available in select locations)"]].map(([v, l, s]) => (
+        {/* Bags are prepaid (backend accepts only online payment). */}
+        {[["online", "Pay Online", "(UPI · Cards · Wallets · Net Banking)"]].map(([v, l, s]) => (
           <button key={v} type="button" onClick={() => setF((x) => ({ ...x, payment_mode: v }))} data-testid={`bag-buy-pay-${v}`}
                   className={`w-full text-left rounded-xl border px-3 py-3 flex items-center gap-3 ${f.payment_mode === v ? "border-[#E11D2E] bg-[#FFF5F5]" : "border-[#E5E7EB] bg-white"}`}>
             <Radio on={f.payment_mode === v}/><span className="text-[14px]"><b className="text-[#0B1340]">{l}</b> <span className="text-[12px] text-[#4B5563]">{s}</span></span>

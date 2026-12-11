@@ -45,7 +45,7 @@ export default function MeDailyCareHub() {
           <div className="absolute inset-[6%_0_0_6%] rounded-[46%_40%_0_50%] bg-gradient-to-br from-[#FDE2E7] to-[#FFF1F3]"/>
           <img src={ART("care_family")} alt="A happy family" className="relative w-full h-full object-contain object-bottom animate-[fadeIn_.5s_ease-out]"/>
         </div>
-        <div className="relative w-[54%] pt-3">
+        <div className="relative w-[50%] pt-3">
           <h1 className="font-display font-black text-[26px] leading-[1.08] tracking-tight text-[#0B1340]">Care for everyone, <span className="text-[#E11D2E]">every day</span></h1>
           <p className="mt-2 text-[13px] leading-snug text-[#374151]">Track loved ones and get gentle reminders that never miss a dose.</p>
         </div>
@@ -55,7 +55,7 @@ export default function MeDailyCareHub() {
         <span className="w-11 h-11 rounded-2xl bg-[#FFF1F2] flex items-center justify-center shrink-0"><UsersThree size={24} weight="fill" className="text-[#E11D2E]"/></span>
         <div className="min-w-0 flex-1">
           <div className="font-display font-black text-[16px] text-[#0B1340] leading-tight">Care areas</div>
-          <div className="text-[11px] text-[#4B5563] truncate">Tap a profile to open its dashboard</div>
+          <div className="text-[11px] text-[#4B5563] leading-tight">Tap a profile to open its dashboard</div>
         </div>
         <div className="flex -space-x-1.5 shrink-0">
           {PROFILES.map((p, k) => (
