@@ -65,6 +65,7 @@ def customer_payload(c: dict) -> dict:
         "service_frequency": c.get("service_frequency", "weekly"),
         "status": c.get("status") or "pending_verification", "customer_code": c.get("customer_code"),
         "saved_places": c.get("saved_places") or [],
+        "default_place_id": c.get("default_place_id"),
     }
 
 
@@ -134,6 +135,29 @@ class PlaceIn(BaseModel):
     address: str = Field(default="", max_length=400)
     label: str
     custom_label: Optional[str] = Field(default=None, max_length=40)
+    make_default: bool = False
+
+
+def _places_out(c: dict) -> dict:
+    places = c.get("saved_places") or []
+    did = c.get("default_place_id")
+    if places and not any(p["id"] == did for p in places):
+        did = places[0]["id"]
+    return {"places": places, "default_place_id": did}
+
+
+async def _apply_default(cust: dict, place: dict) -> dict:
+    upd = {"default_place_id": place["id"]}
+    # Verified waste-service customers keep the office-verified pickup address; health-only ones follow the default.
+    if cust.get("status") == HEALTH_ONLY or cust.get("latitude") is None:
+        upd.update(latitude=place["latitude"], longitude=place["longitude"],
+                   address=place.get("address") or cust.get("address", ""))
+    return upd
+
+
+@router.get("/me/saved-places")
+async def list_places(cust: dict = Depends(get_current_customer)):
+    return _places_out(cust)
 
 
 @router.post("/me/saved-places")
@@ -145,14 +169,68 @@ async def save_place(body: PlaceIn, cust: dict = Depends(get_current_customer)):
         raise HTTPException(400, "Type a name for this place")
     place = {"id": new_id(), "label": body.label, "name": name, "latitude": body.latitude,
              "longitude": body.longitude, "address": body.address.strip(), "created_at": now_iso()}
-    places = [p for p in (cust.get("saved_places") or []) if p.get("name", "").lower() != name.lower()] + [place]
+    old = cust.get("saved_places") or []
+    replaced = next((p for p in old if p.get("name", "").lower() == name.lower()), None)
+    places = [p for p in old if p is not replaced] + [place]
     upd = {"saved_places": places[-10:]}
-    if cust.get("status") == HEALTH_ONLY or cust.get("latitude") is None:
-        upd.update(latitude=body.latitude, longitude=body.longitude, address=body.address.strip() or cust.get("address", ""),
-                   primary_place_id=place["id"])
+    if body.make_default or not old or (replaced and replaced["id"] == cust.get("default_place_id")):
+        upd.update(await _apply_default(cust, place))
     await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]}, {"$set": upd})
     fresh = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
-    return {"place": place, "customer": customer_payload(fresh)}
+    return {"place": place, **_places_out(fresh), "customer": customer_payload(fresh)}
+
+
+@router.post("/me/saved-places/{pid}/default")
+async def set_default_place(pid: str, cust: dict = Depends(get_current_customer)):
+    place = next((p for p in cust.get("saved_places") or [] if p["id"] == pid), None)
+    if not place:
+        raise HTTPException(404, "Saved place not found")
+    await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]},
+                                  {"$set": await _apply_default(cust, place)})
+    fresh = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
+    return {**_places_out(fresh), "customer": customer_payload(fresh)}
+
+
+@router.delete("/me/saved-places/{pid}")
+async def delete_place(pid: str, cust: dict = Depends(get_current_customer)):
+    places = cust.get("saved_places") or []
+    if not any(p["id"] == pid for p in places):
+        raise HTTPException(404, "Saved place not found")
+    rest = [p for p in places if p["id"] != pid]
+    upd = {"saved_places": rest}
+    if cust.get("default_place_id") == pid:
+        upd.update(await _apply_default(cust, rest[0]) if rest else {"default_place_id": None})
+    await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]}, {"$set": upd})
+    fresh = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
+    return _places_out(fresh)
+
+
+REMINDER_EVERY_DAYS = 3
+REMINDER_MAX = 5
+
+
+@router.get("/me/profile-reminder")
+async def profile_reminder(cust: dict = Depends(get_current_customer)):
+    """Pop-up reminder for quick sign-ups: every 3 days after sign-up, up to 5 times, until the profile is complete."""
+    if cust.get("status") != HEALTH_ONLY:
+        return {"show": False}
+    shown = cust.get("profile_reminders") or []
+    if len(shown) >= REMINDER_MAX:
+        return {"show": False}
+    since = shown[-1] if shown else cust.get("created_at")
+    try:
+        due = datetime.fromisoformat(since) + timedelta(days=REMINDER_EVERY_DAYS)
+    except (TypeError, ValueError):
+        due = datetime.now(timezone.utc)
+    return {"show": datetime.now(timezone.utc) >= due, "number": len(shown) + 1, "max": REMINDER_MAX}
+
+
+@router.post("/me/profile-reminder/seen")
+async def profile_reminder_seen(cust: dict = Depends(get_current_customer)):
+    if cust.get("status") == HEALTH_ONLY:
+        await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]},
+                                      {"$push": {"profile_reminders": now_iso()}})
+    return {"ok": True}
 
 
 class CompleteProfileIn(CustomerIn):

@@ -21,6 +21,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../lib/customerApi";
 import MapPickerModal from "./MapPickerModal";
+import { SavedPlacesBar } from "./SavedPlaces";
 import {
   Crosshair, MapPin, User, ArrowClockwise, Check, Warning, MapTrifold,
 } from "@phosphor-icons/react";
@@ -128,6 +129,11 @@ export default function AddressPicker({
       <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">
         {label} *
       </label>
+      <SavedPlacesBar value={value} testidPrefix={testidPrefix}
+        onPick={(p, auto) => {
+          onChange({ address: p.address || `${p.name}`, latitude: p.latitude, longitude: p.longitude });
+          if (!auto) toast.success(`Using ${p.name}`);
+        }}/>
       <div className="mt-1 flex flex-wrap gap-2">
         <button type="button" onClick={useGPS} disabled={locBusy}
                 data-testid={`${testidPrefix}-gps`}

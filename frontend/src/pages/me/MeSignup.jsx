@@ -1,31 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
-import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from "react-leaflet";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-import {
-  User, Phone, EnvelopeSimple, LockKey, ArrowRight, Crosshair, House, Buildings, Briefcase, FirstAidKit,
-  Storefront, PencilSimple, CheckCircle,
-} from "@phosphor-icons/react";
+import { User, Phone, EnvelopeSimple, LockKey, ArrowRight, CheckCircle } from "@phosphor-icons/react";
+import { PlaceMapEditor } from "../../components/PlaceMapEditor";
 import { custApi, formatErr, CUST_TOKEN_KEY, CUST_USER_KEY } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
-import { fetchGps, reverseGeocode } from "../../lib/gps";
-import { LIGHT_TILES, LIGHT_ATTR } from "../../lib/mapStyle";
 import { AuthShell, AuthCard, AuthField, PrimaryBtn, CodeBoxes, DevCode, MASCOT_SIGNUP } from "./auth/AuthUI";
 
 const STEPS = ["Personal Details", "Verify & Secure", "Confirmation"];
-const PLACES = [
-  { key: "home", label: "Home", icon: House }, { key: "hostel", label: "Hostel", icon: Buildings },
-  { key: "office", label: "Office", icon: Briefcase }, { key: "clinic", label: "Clinic", icon: FirstAidKit },
-  { key: "commercial", label: "Commercial", icon: Storefront }, { key: "custom", label: "Custom", icon: PencilSimple },
-];
 const weakPin = (p) => /^(\d)\1{5}$/.test(p) || p === "123456" || p === "654321";
-const pinIcon = L.divIcon({
-  className: "", iconSize: [36, 46], iconAnchor: [18, 44],
-  html: `<div style="width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#E11D2E;box-shadow:0 6px 16px rgba(225,29,46,.45);display:flex;align-items:center;justify-content:center"><div style="transform:rotate(45deg);width:12px;height:12px;border-radius:50%;background:#fff"></div></div>`,
-});
-
 function Stepper({ step }) {
   return (
     <div className="flex items-start justify-between px-1 mb-5" data-testid="signup-stepper">
@@ -41,105 +24,6 @@ function Stepper({ step }) {
           {i < STEPS.length - 1 && <div className={`flex-1 h-[2px] mt-[18px] ${i < step ? "bg-[#E11D2E]" : "bg-[#E5E7EB]"}`}/>}
         </React.Fragment>
       ))}
-    </div>
-  );
-}
-
-function Recenter({ pos }) {
-  const map = useMap();
-  useEffect(() => { if (pos) map.setView(pos, 17, { animate: true }); }, [pos?.[0], pos?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
-  return null;
-}
-function TapToMove({ onPick }) { useMapEvents({ click: (e) => onPick([e.latlng.lat, e.latlng.lng]) }); return null; }
-
-function PlaceStep({ onDone }) {
-  const [pos, setPos] = useState(null);
-  const [center, setCenter] = useState(null);
-  const [address, setAddress] = useState("");
-  const [label, setLabel] = useState("home");
-  const [custom, setCustom] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [locating, setLocating] = useState(false);
-
-  const lookup = async (p) => {
-    try {
-      const g = await reverseGeocode(p[0], p[1]);
-      setAddress(g.display_name || [g.house_number, g.road, g.neighbourhood, g.city].filter(Boolean).join(", "));
-    } catch { /* address stays editable */ }
-  };
-  const locate = async () => {
-    setLocating(true);
-    try {
-      const g = await fetchGps();
-      const p = [g.latitude, g.longitude];
-      setPos(p); setCenter(p); lookup(p);
-    } catch (e) {
-      toast.error(e.message || "Couldn't get your location — tap the map to place your pin");
-      if (!pos) setCenter([10.0, 76.3]);
-    }
-    setLocating(false);
-  };
-  useEffect(() => { locate(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const move = (p) => { setPos(p); lookup(p); };
-
-  const save = async () => {
-    if (!pos) return toast.error("Allow location or tap the map to place your pin");
-    if (label === "custom" && !custom.trim()) return toast.error("Type a name for this place");
-    setBusy(true);
-    try {
-      const r = await custApi.post("/me/saved-places", { latitude: pos[0], longitude: pos[1], address, label,
-        custom_label: label === "custom" ? custom.trim() : null });
-      onDone(r.data.customer);
-    } catch (e) { toast.error(formatErr(e)); setBusy(false); }
-  };
-
-  return (
-    <div className="space-y-4" data-testid="signup-step-location">
-      <div>
-        <h2 className="font-display font-black text-[24px] text-[#0B1340]">Save your location</h2>
-        <p className="text-[14px] text-[#4B5563]">So doctors, labs and ambulances can reach you fast.</p>
-      </div>
-      <div className="relative h-56 rounded-2xl overflow-hidden border border-[#E5E7EB]" data-testid="signup-map">
-        {center ? (
-          <MapContainer center={center} zoom={17} style={{ height: "100%", width: "100%" }} zoomControl={false} attributionControl={false}>
-            <TileLayer url={LIGHT_TILES} attribution={LIGHT_ATTR}/>
-            <Recenter pos={center}/>
-            <TapToMove onPick={move}/>
-            {pos && <Marker position={pos} icon={pinIcon} draggable
-                            eventHandlers={{ dragend: (e) => { const l = e.target.getLatLng(); move([l.lat, l.lng]); } }}/>}
-          </MapContainer>
-        ) : (
-          <div className="h-full flex items-center justify-center text-[13px] text-[#6B7280] bg-[#F9FAFB]">Finding you…</div>
-        )}
-        <button type="button" onClick={locate} disabled={locating} data-testid="signup-locate"
-                className="absolute z-[500] right-3 bottom-3 h-10 px-3 rounded-full bg-white shadow-md text-[13px] font-semibold text-[#E11D2E] inline-flex items-center gap-1.5">
-          <Crosshair size={16} weight="bold" className={locating ? "animate-spin" : ""}/>{locating ? "Locating…" : "My location"}
-        </button>
-      </div>
-      <div className="text-[11px] text-[#6B7280] -mt-2">Drag the pin or tap the map to adjust.</div>
-      <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder="Address (auto-filled)"
-                data-testid="signup-address"
-                className="w-full rounded-2xl border border-[#E5E7EB] px-4 py-3 text-[14px] outline-none focus:border-[#E11D2E] resize-none"/>
-      <div>
-        <div className="text-[14px] font-bold text-[#0B1340] mb-2">Save as</div>
-        <div className="grid grid-cols-3 gap-2">
-          {PLACES.map(({ key, label: l, icon: Icon }) => (
-            <button key={key} type="button" onClick={() => setLabel(key)} data-testid={`signup-place-${key}`}
-                    className={`h-11 rounded-xl border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                      label === key ? "border-[#E11D2E] bg-[#FFF1F2] text-[#E11D2E]" : "border-[#E5E7EB] text-[#374151] bg-white"}`}>
-              <Icon size={16} weight={label === key ? "fill" : "regular"}/>{l}
-            </button>
-          ))}
-        </div>
-        {label === "custom" && (
-          <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={40} placeholder="e.g. Mom's house"
-                 data-testid="signup-place-custom-name" autoFocus
-                 className="mt-2 w-full h-11 rounded-xl border border-[#E5E7EB] px-4 text-[14px] outline-none focus:border-[#E11D2E]"/>
-        )}
-      </div>
-      <PrimaryBtn onClick={save} disabled={busy || !pos} data-testid="signup-save-location">
-        {busy ? "Saving…" : <>Save &amp; Start <ArrowRight size={20} weight="bold"/></>}
-      </PrimaryBtn>
     </div>
   );
 }
@@ -261,7 +145,18 @@ export default function MeSignup() {
             </button>
           </form>
         )}
-        {step === 2 && <PlaceStep onDone={finish}/>}
+        {step === 2 && (
+          <div className="space-y-3" data-testid="signup-step-location">
+            <div>
+              <h2 className="font-display font-black text-[24px] text-[#0B1340]">Confirm your location</h2>
+              <p className="text-[14px] text-[#4B5563]">So doctors, labs and ambulances can reach you fast.</p>
+            </div>
+            <PlaceMapEditor testid="signup" saveText="Confirm & Start" onSave={async (body) => {
+              try { const r = await custApi.post("/me/saved-places", { ...body, make_default: true }); finish(r.data.customer); }
+              catch (e) { toast.error(formatErr(e)); }
+            }}/>
+          </div>
+        )}
       </AuthCard>
 
       {step === 0 && (

@@ -11,6 +11,7 @@ import { useCustomerCms } from "../../lib/useCustomerCms";
 import { CompleteProfileBanner } from "./MeVerificationGate";
 import MeReminderAlarm from "./MeReminderAlarm";
 import PaymentDuePopup from "./PaymentDuePopup";
+import ProfileReminderPopup from "./ProfileReminderPopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
 import LocationGate from "../../lib/LocationGate";
 
@@ -224,6 +225,7 @@ export default function MeLayout() {
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
         <PaymentDuePopup/>
+        {healthOnly && <ProfileReminderPopup/>}
 
         {/* Iter 177 — location update prompt (shows once per session
             if the customer's saved coords are missing / (0,0) / off-country) */}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { SavedPlacesManager } from "../../components/SavedPlaces";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
 import { toast } from "sonner";
@@ -107,6 +108,8 @@ export default function MeProfile() {
           </div>
         </div>
       </div>
+
+      <SavedPlacesManager/>
 
       {/* Action bar */}
       <div className="flex items-center gap-2">
