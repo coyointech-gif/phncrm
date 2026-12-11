@@ -1,0 +1,37 @@
+{
+  "summary": "Tested Saved Places API, the Profile Reminder API and their UI. Backend: 17 of 18 pytest checks passed. The one failure is an edge case: a naive created_at timestamp makes /me/profile-reminder return 500. Frontend: the /me/signup step-3 map, the profile reminder popup, the /me/profile saved-places manager and the SavedPlacesBar chips in the doctor home-visit, lab home-collection and ambulance pickup forms all work. One functional issue: the ambulance DROP address (amb-drop-addr) also uses AddressPicker, so it auto-fills with the default saved place. Drop then equals pickup on load, and the 'Attached hospitals · one-tap' chips are hidden.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/me/profile-reminder", "issue": "Returns 500 (TypeError: comparing offset-naive and offset-aware datetimes) when created_at or the last profile_reminders entry has no timezone, e.g. '2026-11-01T00:00:00'. datetime.fromisoformat sits inside the try block, but the comparison with datetime.now(timezone.utc) does not. No real health_only customer has a naive created_at today (checked: 0), so this is low risk. Fix: if due.tzinfo is None, add tzinfo=utc."},
+      {"endpoint": "POST /api/me/saved-places", "issue": "places[-10:] silently drops the oldest place once there are more than 10. If the dropped place is the default, default_place_id goes stale: _places_out falls back to places[0] in the response, but the stored value and the customer's lat/lng are not updated."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AmbulanceBook > AmbulanceDropPicker (AddressPicker testidPrefix=amb-drop-addr)", "issue": "SavedPlacesBar auto-fills the DROP address with the default saved place on load, the same as pickup, so drop equals pickup. Because value.latitude is then set, the 'Attached hospitals · one-tap' chips (amb-drop-attached-chips, shown only when !value?.latitude) no longer appear. Drop should not auto-fill: add a prop like autoFillDefault={false} on SavedPlacesBar/AddressPicker for the drop picker.", "selector": "[data-testid='amb-drop-addr-places']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "PlaceMapEditor (signup/add-place)", "issues": ["If GPS is slow or blocked, the map shows the 'Finding your location…' spinner for up to 12s. It then falls back to [10.0, 76.3] with no pin, and Save stays disabled until the user taps the map. Only the toast explains why; consider an inline hint.", "At 400x860 the signup map (52vh) starts at y≈427, so the address, Save-as types and the Confirm button are below the fold and the user must scroll. Acceptable, but consider a smaller header on step 3."],
+      "minor_notes": ["SavedPlacesManager delete shows no success toast and does not sync the local customer cache (the DELETE response has no customer field)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter328_saved_places_reminder.py", "/app/test_reports/pytest/pytest_iter328.xml"],
+  "action_items": [
+    "Stop SavedPlacesBar auto-filling the ambulance drop address (amb-drop-addr); this also brings back the attached-hospital chips",
+    "Make the datetime in /me/profile-reminder timezone-aware to avoid a 500 on naive timestamps",
+    "Optional: keep default_place_id valid when the saved_places 10-item cap drops the default place"
+  ],
+  "critical_code_review_comments": [
+    "quick_signup_routes._apply_default: for active customers with latitude None it moves lat/lng. This is intended, but note it.",
+    "AddressPicker onChange in DoctorDetail/LabDetail uses setForm({...form, ...patch}), a stale closure. It works now, but an async setForm that runs at the same moment as the SavedPlacesBar auto-pick could be lost. Prefer setForm(f => ({...f, ...patch})).",
+    "ProfileReminderPopup marks the reminder as seen on close, later or complete, but not when shown. If the user just navigates away, it shows again on the next app open. This is acceptable."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter328_saved_places_reminder.py"],
+  "success_rate": {"backend": "94% (17/18; the 1 failure is an edge case)", "frontend": "95%"},
+  "seed_data_creation": "Temporary TEST_ customers (phones 9876599101-104 and the UI signup 9876599201, source quick_signup) were created and then deleted by id or phone. The credentials account 9876500022 was restored: places Home and Office, default Office, lat 10.05, address B, profile_reminders set back to its original single entry. TEST_ saved places created during UI tests were deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer token: core.create_customer_token(id, phone, tid). Inject it as localStorage rescigo_cust_token, plus rescigo_cust_user JSON with status health_only. For geolocation in Playwright, call grant_permissions(['geolocation'], origin=BASE) before navigation; without origin it can time out. For the signup OTP, a background watcher overwrote db.otps.otp for the test phone with a known code. Partner IDs: doctor with home visit b7f321c1-3c1d-4c91-a21f-7b8e85292b6a, lab a634d092-2b96-415b-adc7-f1dfd2618cf8, ambulance 1ab9db49-96a4-45be-a504-13630121b1cb. On DoctorDetail, wait about 2s before clicking mode-home, because the first mode gets auto-picked after the doctor loads."
+}

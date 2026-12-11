@@ -172,7 +172,11 @@ async def save_place(body: PlaceIn, cust: dict = Depends(get_current_customer)):
     old = cust.get("saved_places") or []
     replaced = next((p for p in old if p.get("name", "").lower() == name.lower()), None)
     places = [p for p in old if p is not replaced] + [place]
-    upd = {"saved_places": places[-10:]}
+    if len(places) > 10:  # keep the default when trimming the oldest
+        keep = cust.get("default_place_id")
+        drop = next((p for p in places if p["id"] != keep), None)
+        places = [p for p in places if p is not drop]
+    upd = {"saved_places": places}
     if body.make_default or not old or (replaced and replaced["id"] == cust.get("default_place_id")):
         upd.update(await _apply_default(cust, place))
     await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]}, {"$set": upd})
@@ -202,7 +206,7 @@ async def delete_place(pid: str, cust: dict = Depends(get_current_customer)):
         upd.update(await _apply_default(cust, rest[0]) if rest else {"default_place_id": None})
     await db.customers.update_one({"id": cust["id"], "tenant_id": cust["tenant_id"]}, {"$set": upd})
     fresh = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
-    return _places_out(fresh)
+    return {**_places_out(fresh), "customer": customer_payload(fresh)}
 
 
 REMINDER_EVERY_DAYS = 3
@@ -222,6 +226,8 @@ async def profile_reminder(cust: dict = Depends(get_current_customer)):
         due = datetime.fromisoformat(since) + timedelta(days=REMINDER_EVERY_DAYS)
     except (TypeError, ValueError):
         due = datetime.now(timezone.utc)
+    if due.tzinfo is None:
+        due = due.replace(tzinfo=timezone.utc)
     return {"show": datetime.now(timezone.utc) >= due, "number": len(shown) + 1, "max": REMINDER_MAX}
 
 

@@ -1179,6 +1179,7 @@ function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng, ambulanceP
         nearby={combined}
         label="Drop address"
         testidPrefix="amb-drop-addr"
+        autoFillDefault={false}
       />
       {attached.length > 0 && !value?.latitude && (
         <div className="mt-2" data-testid="amb-drop-attached-chips">

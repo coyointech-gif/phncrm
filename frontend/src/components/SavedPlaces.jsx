@@ -41,7 +41,7 @@ export function AddPlaceSheet({ open, onClose, onSaved }) {
 }
 
 /** Chips to switch between saved places in a booking form; fills the address with the default on load. */
-export function SavedPlacesBar({ value, onPick, testidPrefix = "addr" }) {
+export function SavedPlacesBar({ value, onPick, testidPrefix = "addr", autoFill = true }) {
   const sp = useSavedPlaces();
   const [adding, setAdding] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
@@ -49,7 +49,7 @@ export function SavedPlacesBar({ value, onPick, testidPrefix = "addr" }) {
     if (!sp.ready || autoDone) return;
     setAutoDone(true);
     const def = sp.places.find((p) => p.id === sp.default_place_id);
-    if (def && !value?.address && value?.latitude == null) onPick(def, true);
+    if (autoFill && def && !value?.address && value?.latitude == null) onPick(def, true);
   }, [sp.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!sp.ready) return null;
   const active = sp.places.find((p) => value?.latitude === p.latitude && value?.longitude === p.longitude);
@@ -93,7 +93,9 @@ export function SavedPlacesManager() {
     if (!window.confirm(`Remove “${p.name}”?`)) return;
     try {
       const r = await custApi.delete(`/me/saved-places/${p.id}`);
+      syncLocal(r.data.customer);
       sp.setData({ ...r.data, ready: true });
+      toast.success(`Removed “${p.name}”`);
     } catch (e) { toast.error(formatErr(e)); }
   };
   return (

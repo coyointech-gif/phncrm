@@ -29,7 +29,7 @@ import {
 export default function AddressPicker({
   value, onChange, partnerId, orderAmount = 0,
   onQuote, testidPrefix = "addr", label = "Delivery address",
-  nearby = [],
+  nearby = [], autoFillDefault = true,
 }) {
   const [locBusy, setLocBusy] = useState(false);
   const [savedAddress, setSavedAddress] = useState(null);
@@ -129,7 +129,7 @@ export default function AddressPicker({
       <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">
         {label} *
       </label>
-      <SavedPlacesBar value={value} testidPrefix={testidPrefix}
+      <SavedPlacesBar value={value} testidPrefix={testidPrefix} autoFill={autoFillDefault}
         onPick={(p, auto) => {
           onChange({ address: p.address || `${p.name}`, latitude: p.latitude, longitude: p.longitude });
           if (!auto) toast.success(`Using ${p.name}`);

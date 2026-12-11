@@ -104,6 +104,7 @@ export function PlaceMapEditor({ onSave, saveText = "Save & Start", showDefault 
             <Crosshair size={28} className="animate-spin text-[#E11D2E]"/> Finding your location…
           </div>
         )}
+        {fly && !pos && <div className="absolute z-[500] left-3 top-3 right-16 bg-white/95 rounded-xl px-3 py-2 text-[12px] font-semibold shadow text-[#E11D2E]" data-testid={`${testid}-tap-hint`}>Tap the map to drop your pin</div>}
         {pos && <div className="absolute z-[500] left-3 top-3 bg-white/95 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow">Drag the pin or tap to pinpoint</div>}
       </div>
       <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder="Address (auto-filled)"
