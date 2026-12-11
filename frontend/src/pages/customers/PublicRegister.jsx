@@ -6,8 +6,8 @@ import { custApi, CUST_TOKEN_KEY, CUST_USER_KEY } from "../../lib/customerApi";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
-import { Leaf, CheckCircle, ArrowRight, MapPin, Target, ArrowLeft } from "@phosphor-icons/react";
-import { RIGO_AVATAR_URL } from "../../components/rigo";
+import { Leaf, CheckCircle, ArrowRight, Target, ArrowLeft, Phone, EnvelopeSimple, LockKey, Plus, Minus } from "@phosphor-icons/react";
+import { AuthShell, AuthCard, AuthField, PrimaryBtn, CodeBoxes, DevCode, Stepper, ChoiceRow, SectionTitle, MASCOT_SIGNUP } from "../me/auth/AuthUI";
 import { fetchGps, reverseGeocode } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -17,9 +17,23 @@ L.Icon.Default.mergeOptions({
   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 });
 function Click({ onPick }) { useMapEvents({ click(e) { onPick(e.latlng.lat, e.latlng.lng); } }); return null; }
+function ZoomBtns() {
+  const m = useMap();
+  const b = "w-10 h-10 bg-white flex items-center justify-center text-[#0B1340]";
+  return (
+    <div className="absolute z-[500] right-3 top-3 rounded-xl overflow-hidden shadow-md divide-y divide-[#E5E7EB]">
+      <button type="button" className={b} onClick={() => m.zoomIn()} data-testid="reg-zoom-in"><Plus size={18} weight="bold"/></button>
+      <button type="button" className={b} onClick={() => m.zoomOut()} data-testid="reg-zoom-out"><Minus size={18} weight="bold"/></button>
+    </div>
+  );
+}
+const REG_PIN = L.divIcon({
+  className: "", iconSize: [36, 46], iconAnchor: [18, 44],
+  html: `<div style="width:36px;height:36px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#E11D2E;box-shadow:0 6px 16px rgba(225,29,46,.45);display:flex;align-items:center;justify-content:center"><div style="transform:rotate(45deg);width:12px;height:12px;border-radius:50%;background:#fff"></div></div>`,
+});
 function Recenter({ lat, lng }) { const m = useMap(); useEffect(() => { if (lat && lng) m.setView([lat, lng], Math.max(m.getZoom(), 13)); }, [lat, lng, m]); return null; }
 
-const STEPS = ["Phone OTP", "Location", "Details", "Review"];
+const STEPS = ["Verify & Secure", "Location & Address", "About You"];
 
 export default function PublicRegister() {
   const [step, setStep] = useState(0);
@@ -234,7 +248,7 @@ export default function PublicRegister() {
   // names. Fields the user has already typed are NOT overwritten.
   const [detailsAutoRan, setDetailsAutoRan] = useState(false);
   useEffect(() => {
-    if (step !== 2 || detailsAutoRan) return;
+    if (step !== 1 || !gpsFixed || detailsAutoRan) return;
     setDetailsAutoRan(true);
     if (!loc.latitude || !loc.longitude) return;
     (async () => {
@@ -287,7 +301,7 @@ export default function PublicRegister() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, locations]);
+  }, [step, locations, gpsFixed]);
   const submit = async () => {
     if (!details.lsgd_id) return toast.error("LSGD is required");
     if (!details.ward_id) return toast.error("Ward is required");
@@ -349,560 +363,269 @@ export default function PublicRegister() {
 
   if (done) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2] p-6">
-        <div className="max-w-lg w-full bg-white border border-[#E5E2D9] rounded-md p-10 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#D4E0D1] mx-auto flex items-center justify-center">
-            <CheckCircle size={32} color="#2D5A27" weight="fill" />
+      <AuthShell testid="reg-done" mascot={MASCOT_SIGNUP} title1={completeMode ? "Profile" : "Registration"} title2="Received!"
+                 subtitle="Our office will verify your details, usually within a day.">
+        <Stepper steps={STEPS} step={STEPS.length}/>
+        <AuthCard className="text-center">
+          <div className="w-16 h-16 rounded-full bg-[#ECFDF5] mx-auto flex items-center justify-center">
+            <CheckCircle size={34} color="#16A34A" weight="fill"/>
           </div>
-          <h1 className="font-heading text-3xl mt-5">Registration received</h1>
-          <p className="text-[#5C5A55] mt-3">
-            Your request is now pending admin approval. You will be notified on
-            <span className="font-mono ml-1 text-[#1A1A1A]">{phone}</span> once verified.
+          <div className="font-display font-black text-[22px] text-[#0B1340] mt-4">Pending approval</div>
+          <p className="text-[14px] text-[#4B5563] mt-2">
+            We&apos;ll notify you on <b className="font-mono text-[#0B1340]">+91 {phone}</b> once your account is verified.
+            {completeMode ? " Health services stay open meanwhile." : ""}
           </p>
           <Link to={completeMode ? "/me/health" : "/me/login"} onClick={completeMode ? (e) => { e.preventDefault(); window.location.assign("/me/health"); } : undefined}
-                data-testid="reg-done-link" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
-            {completeMode ? "Back to the app" : "Go to login"}
+                data-testid="reg-done-link"
+                className="mt-6 w-full h-[54px] rounded-full bg-[#E11D2E] text-white font-bold text-[17px] inline-flex items-center justify-center gap-2 shadow-[0_10px_24px_rgba(225,29,46,0.28)]">
+            {completeMode ? "Back to the app" : "Go to login"} <ArrowRight size={20} weight="bold"/>
           </Link>
-        </div>
-      </div>
+        </AuthCard>
+      </AuthShell>
     );
   }
 
+  const goLocation = () => {
+    if (!details.lsgd_id) return toast.error("Select your LSGD");
+    if (!details.ward_id) return toast.error("Select your ward");
+    setStep(2);
+  };
+
   return (
-    <div className="min-h-[100dvh] bg-white font-body flex flex-col">
-      <div className="mx-auto w-full max-w-[460px] min-h-[100dvh] bg-white shadow-[0_0_60px_rgba(220,38,38,0.06)] relative flex flex-col overflow-x-hidden">
-
-        {/* Red hero with Rigo mascot */}
-        <div className="relative bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white pt-8 pb-16 px-5 overflow-hidden">
-          <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-white/15 blur-2xl"/>
-          <div className="absolute -bottom-20 -left-16 w-56 h-56 rounded-full bg-black/25 blur-2xl"/>
-
-          <div className="relative flex items-center justify-between mb-6">
-            <Link to="/" className="flex items-center gap-2">
-              <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
-                    className="w-10 h-10 rounded-xl bg-white p-1 shadow-md"/>
-              <div className="font-display font-black text-[16px] leading-none">
-                rescigo <span className="text-[#FECACA]">health</span>
-              </div>
-            </Link>
-            {/* Iter 220g — Back button moved inside the form footer for
-                each step so it doesn't crowd the header. */}
-          </div>
-
-          <div className="relative flex items-start gap-2">
-            <div className="flex-1 min-w-0 pt-2">
-              <div className="text-[10px] uppercase tracking-[0.22em] text-white/80 font-bold mb-2">
-                Step {step + 1} of {STEPS.length}
-              </div>
-              <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-tight">
-                {step === 0 ? "Let's get started" :
-                 step === 1 ? "Where are you?" :
-                 step === 2 ? "About you" :
-                 "Almost done!"}
-              </h1>
-              <p className="text-[11px] text-white/85 mt-1.5 max-w-[160px] leading-snug">
-                {step === 0 ? "Verify your mobile to begin." :
-                 step === 1 ? "Confirm your pickup area." :
-                 step === 2 ? "Tell us about your household." :
-                 "Review & submit."}
-              </p>
+    <AuthShell testid="public-register" mascot={MASCOT_SIGNUP} backTo={step === 0 ? "/me/signup" : undefined}
+               title1={completeMode ? "Complete" : "Register for"} title2={completeMode ? "Your Profile" : "Pickups"}
+               subtitle={completeMode ? "Unlock waste-management services in two quick steps." : "Biomedical waste & hygiene services at your doorstep."}>
+      <Stepper steps={STEPS} step={step}/>
+      {refLabel && (
+        <div className="mb-3 p-3 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] flex items-start gap-2" data-testid="ref-banner">
+          <Leaf size={14} weight="fill" className="text-[#E11D2E] shrink-0 mt-0.5"/>
+          <div className="text-[12px] flex-1">
+            <div className="font-semibold text-[#0B1340]">
+              {refLabel.kind === "partner"
+                ? <>Via <span className="text-[#E11D2E]">{refLabel.name}</span>{refLabel.type ? ` (${refLabel.type})` : ""}</>
+                : <>Invited by <span className="text-[#E11D2E]">{refLabel.name}</span></>}
             </div>
-            <img src={RIGO_AVATAR_URL} alt="Rigo"
-                  className="w-[290px] h-[320px] object-contain rigo-wave shrink-0 -mr-6 -mt-10 -mb-14 relative z-10"
-                  style={{ filter: "drop-shadow(0 22px 32px rgba(0,0,0,0.35))" }}/>
-          </div>
-
-          {refLabel && (
-            <div className="relative mt-4 p-3 rounded-2xl bg-white/10 backdrop-blur border border-white/20 flex items-start gap-2" data-testid="ref-banner">
-              <Leaf size={14} weight="fill" className="text-[#FECACA] shrink-0 mt-0.5"/>
-              <div className="text-[12px] flex-1">
-                <div className="font-semibold text-white">
-                  {refLabel.kind === "partner"
-                    ? <>Via <span className="text-[#FECACA]">{refLabel.name}</span>{refLabel.type ? ` (${refLabel.type})` : ""}</>
-                    : <>Invited by <span className="text-[#FECACA]">{refLabel.name}</span></>}
-                </div>
-                <div className="text-[11px] text-white/75 mt-0.5">Referral will be tagged automatically.</div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Progress bar */}
-        <div className="px-5 -mt-8 relative z-10">
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_20px_50px_rgba(220,38,38,0.10)] px-4 py-3">
-            <div className="flex items-center gap-1.5">
-              {STEPS.map((s, i) => (
-                <div key={s} className="flex-1">
-                  <div className={`h-1.5 rounded-full transition-colors ${
-                    i <= step ? "bg-[#DC2626]" : "bg-gray-200"
-                  }`}/>
-                  <div className={`text-[9px] uppercase tracking-widest font-bold mt-1.5 text-center ${
-                    i === step ? "text-[#DC2626]" : i < step ? "text-gray-500" : "text-gray-300"
-                  }`}>{s}</div>
-                </div>
-              ))}
-            </div>
+            <div className="text-[11px] text-[#6B7280] mt-0.5">Referral will be tagged automatically.</div>
           </div>
         </div>
-
-        {/* Form card */}
-        <div className="px-5 mt-4 flex-1">
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-5">
-          {step === 0 && (
-            <div className="space-y-4" data-testid="reg-step-otp">
-              <div>
-                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Phone</label>
-                <input data-testid="reg-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
-                       placeholder="e.g. 9876543210"
-                       disabled={otpVerified}
-                       className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono disabled:bg-[#F7F6F2]" />
-              </div>
-              {(otpChannels.email_enabled || otpChannels.dual_enabled) && (
-                <div>
-                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
-                    Email {otpChannels.dual_enabled ? "(OTP also sent here)" : ""}
-                  </label>
-                  <input data-testid="reg-email" type="email" value={emailForOtp}
-                          onChange={(e) => setEmailForOtp(e.target.value)}
-                          placeholder="you@example.com"
-                          disabled={otpVerified}
-                          className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md disabled:bg-[#F7F6F2]" />
+      )}
+      <AuthCard>
+        {step === 0 && (
+          <div className="space-y-4" data-testid="reg-step-otp">
+            <SectionTitle title="Verify & Secure" sub="Verify your mobile, then create your login passcode."/>
+            <AuthField icon={Phone} prefix="+91" testid="reg-phone" placeholder="Mobile Number" inputMode="numeric"
+                       value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} disabled={otpVerified || otpSent}/>
+            {(otpChannels.email_enabled || otpChannels.dual_enabled) && (
+              <AuthField icon={EnvelopeSimple} testid="reg-email" type="email" disabled={otpVerified}
+                         placeholder={`Email${otpChannels.dual_enabled ? " (code also sent here)" : ""}`}
+                         value={emailForOtp} onChange={(e) => setEmailForOtp(e.target.value)}/>
+            )}
+            {!otpSent ? (
+              <PrimaryBtn type="button" onClick={sendOtp} data-testid="reg-send-otp">Send OTP <ArrowRight size={20} weight="bold"/></PrimaryBtn>
+            ) : !otpVerified ? (
+              <>
+                <div className="text-[13px] text-[#4B5563]">Enter the 6-digit code we sent.
+                  <button type="button" onClick={() => { setOtpSent(false); setOtp(""); }} className="ml-1 text-[#E11D2E] font-semibold" data-testid="reg-change-phone">Change number</button></div>
+                {devOtp && <div data-testid="reg-dev-otp-wrap"><DevCode code={devOtp} label="your OTP"/><span className="hidden" data-testid="reg-dev-otp">{devOtp}</span></div>}
+                <CodeBoxes value={otp} onChange={setOtp} testid="reg-otp"/>
+                <PrimaryBtn type="button" onClick={verifyOtp} disabled={otp.length !== 6} data-testid="reg-verify-otp">Verify OTP</PrimaryBtn>
+              </>
+            ) : (
+              <div className="space-y-3" data-testid="reg-pin-block">
+                <div className="flex items-start gap-2 rounded-2xl bg-[#ECFDF5] p-3 text-[13px] text-[#065F46]">
+                  <CheckCircle size={18} weight="fill" className="shrink-0"/> Phone verified. Create a 6-digit passcode for future logins.
                 </div>
-              )}
-              {!otpSent ? (
-                <button data-testid="reg-send-otp" onClick={sendOtp}
-                        className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-                  Send OTP
-                </button>
-              ) : !otpVerified ? (
-                <>
-                  <div>
-                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
-                      Enter the 6-digit OTP
-                    </label>
-                    {/* Iter 138 — Bigger OTP input for easier reading on mobile. */}
-                    <input data-testid="reg-otp" value={otp}
-                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                           inputMode="numeric" maxLength={6} autoFocus
-                           placeholder="••••••"
-                           className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl sm:text-4xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40" />
-                    {devOtp ? (
-                      <div className="mt-2 p-3 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
-                        <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">Demo mode · your OTP is</div>
-                        <div className="mt-1 font-mono text-3xl sm:text-4xl tracking-[0.4em] text-[#7A5A11] font-bold"
-                             data-testid="reg-dev-otp">{devOtp}</div>
-                        <div className="text-[10px] text-[#7A5A11] mt-1 opacity-75">In production this arrives via SMS.</div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-[#8A8780] mt-1 text-center">
-                        Check the OTP sent to your phone{otpChannels.email_enabled ? " and email" : ""}.
-                      </div>
-                    )}
-                  </div>
-                  <button data-testid="reg-verify-otp" onClick={verifyOtp}
-                          disabled={otp.length !== 6}
-                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
-                    Verify OTP
-                  </button>
-                </>
-              ) : (
-                // Iter 138 — Passcode capture block, shown ONLY after
-                // OTP is verified. User must set a 6-digit PIN before
-                // we move on to the map.
-                <div className="space-y-4 pt-2 border-t border-[#E5E2D9]" data-testid="reg-pin-block">
-                  <div className="flex items-start gap-2 bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-3">
-                    <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
-                    <div>
-                      <div className="text-[13px] font-medium text-[#1A3317]">Phone verified</div>
-                      <div className="text-[11px] text-[#5C5A55] mt-0.5">
-                        Now create a 6-digit passcode — you&apos;ll use it every time you sign in.
-                        OTP is only for creating your account.
-                      </div>
+                <AuthField icon={LockKey} secret testid="reg-pin" placeholder="Create Passcode (6 digits)" inputMode="numeric"
+                           value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}/>
+                <AuthField icon={LockKey} secret testid="reg-pin-confirm" placeholder="Confirm Passcode (6 digits)" inputMode="numeric"
+                           value={pinConfirm} onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6))}/>
+                {pin && pinConfirm && pin !== pinConfirm && <div className="text-[12px] text-[#E11D2E]">Passcodes don&apos;t match yet</div>}
+                <PrimaryBtn type="button" onClick={savePin} disabled={pin.length !== 6 || pin !== pinConfirm} data-testid="reg-save-pin">
+                  Save & Continue <ArrowRight size={20} weight="bold"/></PrimaryBtn>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="space-y-4" data-testid="reg-step-loc">
+            <SectionTitle title="Location & Address" sub="Where should we collect from?"/>
+            {!gpsFixed && !gpsBusy && (
+              <div className="rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 space-y-3" data-testid="reg-gps-required">
+                <div className="flex items-start gap-2 text-[13px] text-[#92400E]">
+                  <Target size={18} weight="fill" className="shrink-0 mt-0.5"/>
+                  <div><b>Turn on location.</b> {gpsError ? <>Couldn&apos;t get it: {gpsError}</> : "We use it to fill your address and plan the pickup route."}</div>
+                </div>
+                <PrimaryBtn type="button" onClick={grabGps} data-testid="reg-gps-retry"><Target size={18}/>{gpsError ? "Try again" : "Allow & fetch my location"}</PrimaryBtn>
+              </div>
+            )}
+            {gpsBusy && (
+              <div className="rounded-2xl bg-[#F9FAFB] p-6 text-center text-[13px] text-[#6B7280]" data-testid="reg-gps-busy">
+                <Target size={22} className="animate-spin text-[#E11D2E] mx-auto mb-2"/>Locating you…
+              </div>
+            )}
+            {gpsFixed && (
+              <>
+                <div className="relative h-72 rounded-2xl overflow-hidden border border-[#E5E7EB]" data-testid="reg-gps-ok">
+                  <MapContainer center={[loc.latitude, loc.longitude]} zoom={17} style={{ height: "100%", width: "100%" }} zoomControl={false} attributionControl={false}>
+                    <TileLayer url={LIGHT_TILES} maxZoom={19}/>
+                    <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })}/>
+                    <Recenter lat={loc.latitude} lng={loc.longitude}/>
+                    <ZoomBtns/>
+                    <Marker position={[loc.latitude, loc.longitude]} icon={REG_PIN} draggable
+                            eventHandlers={{ dragend: (e) => { const l = e.target.getLatLng(); setLoc({ latitude: l.lat, longitude: l.lng }); } }}/>
+                  </MapContainer>
+                  <button type="button" onClick={grabGps} disabled={gpsBusy} data-testid="pr-gps-btn"
+                          className="absolute z-[500] right-3 bottom-3 h-10 px-3 rounded-full bg-white shadow-md text-[12px] font-semibold text-[#E11D2E] inline-flex items-center gap-1.5">
+                    <Target size={14} weight="bold"/> My location</button>
+                  <div className="absolute z-[500] left-3 top-3 bg-white/95 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow">Drag the pin or tap to adjust</div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <TxtField label="House no" value={details.house_no} onChange={(v) => setDetails(d => ({ ...d, house_no: v }))}/>
+                  <TxtField label="House name" value={details.house_name} onChange={(v) => setDetails(d => ({ ...d, house_name: v }))}/>
+                  <div className="col-span-2"><TxtField label="Address" value={details.address} onChange={(v) => setDetails(d => ({ ...d, address: v }))}/></div>
+                  <div className="col-span-2"><TxtField label="Landmark" value={details.landmark} onChange={(v) => setDetails(d => ({ ...d, landmark: v }))}/></div>
+                  <SelField label="State" testid="reg-state" value={details.state_id}
+                            onChange={(v) => setDetails(d => ({ ...d, state_id: v, district_id: "", lsgd_id: "", ward_id: "" }))}
+                            options={[{ value: "", label: "— select —" }, ...states.map(s => ({ value: s.id, label: s.name }))]}/>
+                  <SelField label="District" testid="reg-district" value={details.district_id} disabled={!details.state_id}
+                            onChange={(v) => setDetails(d => ({ ...d, district_id: v, lsgd_id: "", ward_id: "" }))}
+                            options={[{ value: "", label: details.state_id ? "— select —" : "Select state first" }, ...districts.map(s => ({ value: s.id, label: s.name }))]}/>
+                  <SelField label="LSGD *" testid="reg-lsgd" value={details.lsgd_id} disabled={!details.district_id}
+                            onChange={(v) => setDetails(d => ({ ...d, lsgd_id: v, ward_id: "" }))}
+                            options={[{ value: "", label: details.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]}/>
+                  <SelField label="Ward *" testid="reg-ward" value={details.ward_id} disabled={!details.lsgd_id}
+                            onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
+                            options={[{ value: "", label: details.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]}/>
+                  <div className="col-span-2" data-testid="reg-zone-block">
+                    <div className={`min-h-[40px] px-3 py-2 rounded-xl border text-[12px] ${
+                      zoneInfo.status === "ok" ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]" :
+                      zoneInfo.status === "missing" ? "bg-[#FFFBEB] border-[#FCD34D] text-[#92400E]" : "bg-[#F9FAFB] border-[#E5E7EB] text-[#6B7280]"}`}
+                         data-testid="reg-zone-display">
+                      Health Zone: {!details.ward_id ? "select a ward first" : zoneInfo.status === "loading" ? "resolving…"
+                        : zoneInfo.status === "ok" ? <b>{zoneInfo.name} (auto)</b> : "not mapped yet — the office will assign it"}
                     </div>
                   </div>
-                  <div>
-                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
-                      Create passcode (6 digits)
-                    </label>
-                    <input data-testid="reg-pin"
-                           type="tel" inputMode="numeric" maxLength={6} autoFocus
-                           value={pin}
-                           onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                           placeholder="••••••"
-                           className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl sm:text-4xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"/>
-                  </div>
-                  <div>
-                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
-                      Confirm passcode
-                    </label>
-                    <input data-testid="reg-pin-confirm"
-                           type="tel" inputMode="numeric" maxLength={6}
-                           value={pinConfirm}
-                           onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                           placeholder="••••••"
-                           className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
-                    {pin && pinConfirm && pin !== pinConfirm && (
-                      <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-[#5C5A55] leading-relaxed bg-[#F7F6F2] rounded p-2">
-                    <b>Tip:</b> Avoid predictable codes like <code>123456</code> or your birth year.
-                    You can reset it anytime via OTP.
-                  </div>
-                  <button data-testid="reg-save-pin" onClick={savePin}
-                          disabled={pin.length !== 6 || pin !== pinConfirm}
-                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-                    Save passcode & continue <ArrowRight size={14} weight="bold"/>
-                  </button>
                 </div>
-              )}
+              </>
+            )}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => (completeMode ? nav("/me/health") : setStep(0))} data-testid="reg-back-btn-1"
+                      className="h-[54px] px-5 rounded-full border border-[#E5E7EB] text-[14px] font-bold text-[#4B5563] inline-flex items-center gap-1.5">
+                <ArrowLeft size={16} weight="bold"/>Back</button>
+              <PrimaryBtn type="button" onClick={goLocation} disabled={!gpsFixed} data-testid="reg-loc-continue" className="flex-1">
+                Continue <ArrowRight size={20} weight="bold"/></PrimaryBtn>
             </div>
-          )}
+          </div>
+        )}
 
-          {step === 1 && (
-            <div className="space-y-4" data-testid="reg-step-loc">
-              <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-2">
-                <MapPin size={12} /> We need your location to schedule pickups
-              </div>
-              {/* Iter 138 — GPS gate: user MUST allow location. No
-                  Continue button until we have a real fix. */}
-              {!gpsFixed && !gpsBusy && (
-                <div className="rounded-md border-2 border-[#F5C518] bg-[#FFF9E3] p-4 space-y-3"
-                     data-testid="reg-gps-required">
-                  <div className="flex items-start gap-2">
-                    <Target size={18} weight="fill" color="#7A5A11" className="shrink-0 mt-0.5"/>
-                    <div>
-                      <div className="text-sm font-medium text-[#7A5A11]">
-                        Enable location on your device
-                      </div>
-                      <div className="text-[12px] text-[#7A5A11]/85 mt-1 leading-relaxed">
-                        {gpsError
-                          ? <>Couldn&apos;t get your location. <b>{gpsError}</b> Please turn on location for your browser and try again.</>
-                          : "We use your GPS to auto-fill your address and schedule the right route. Nothing else is captured."}
-                      </div>
-                    </div>
-                  </div>
-                  <button type="button" onClick={grabGps}
-                          data-testid="reg-gps-retry"
-                          className="w-full h-11 bg-[#7A5A11] hover:bg-[#5F4610] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-                    <Target size={14}/>{gpsError ? "Try again" : "Allow & fetch my location"}
-                  </button>
-                </div>
-              )}
-              {gpsBusy && (
-                <div className="rounded-md border border-[#E5E2D9] bg-[#F7F6F2] p-6 text-center"
-                     data-testid="reg-gps-busy">
-                  <div className="inline-flex items-center gap-2 text-sm text-[#5C5A55]">
-                    <Target size={16} className="animate-pulse text-[#2D5A27]"/>
-                    Locating you… this can take a few seconds.
-                  </div>
-                </div>
-              )}
-              {gpsFixed && (
-                <>
-                  <div className="rounded-md border border-[#D4E0D1] bg-[#EFF3EE] p-3 flex items-start gap-2"
-                       data-testid="reg-gps-ok">
-                    <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
-                    <div className="text-[12px] text-[#1A3317]">
-                      <b>Location captured.</b> Fine-tune by tapping on the map below if needed.
-                      <div className="text-[10px] font-mono text-[#5C5A55] mt-0.5">
-                        {Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
-                    <MapContainer center={[loc.latitude, loc.longitude]} zoom={16} style={{ height: "100%", width: "100%" }}>
-                      <TileLayer url={LIGHT_TILES}/>
-                      <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })} />
-                      <Recenter lat={loc.latitude} lng={loc.longitude} />
-                      <Marker position={[loc.latitude, loc.longitude]} />
-                    </MapContainer>
-                  </div>
-                  <button type="button" onClick={grabGps} disabled={gpsBusy}
-                          data-testid="pr-gps-btn"
-                          className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
-                    <Target size={12} /> Re-fetch my current location
-                  </button>
-                  <div className="flex justify-between items-center">
-                    <button type="button" onClick={() => (completeMode ? nav("/me/health") : setStep(0))}
-                            data-testid="reg-back-btn-1"
-                            className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
-                      <ArrowLeft size={12} weight="bold"/>Back
-                    </button>
-                    <button onClick={() => setStep(2)}
-                            data-testid="reg-loc-continue"
-                            className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-                      Continue <ArrowRight size={14} weight="bold"/>
-                    </button>
-                  </div>
-                </>
-              )}
+        {step === 2 && (
+          <div className="space-y-5" data-testid="reg-step-details">
+            <SectionTitle title="About you" sub="A few details so we send the right bags and team."/>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2"><TxtField label="Full name *" value={details.name} onChange={(v) => setDetails(d => ({ ...d, name: v }))} testid="reg-name"/></div>
+              <TxtField label="Alt phone" value={details.alternate_phone} onChange={(v) => setDetails(d => ({ ...d, alternate_phone: v }))}/>
+              <TxtField label="Email" type="email" value={details.email} onChange={(v) => setDetails(d => ({ ...d, email: v }))}/>
+              <div className="col-span-2"><TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha" value={details.haritha_mithram_id}
+                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))}/></div>
             </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-5" data-testid="reg-step-details">
-              {/* Iter 73 — dedicated "Your primary waste" section at the
-                  top of the details step. Multi-select chips from the
-                  D-BMW category. Optional (customer can skip) but
-                  encouraged with a helpful subhead. */}
-              <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-4"
-                    data-testid="reg-primary-waste-section">
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
-                  Your primary waste
-                </div>
-                <div className="text-[13px] text-[#5C5A55] mt-0.5">
-                  Which of these do you regularly dispose of? Pick all that apply — this helps us schedule the right bags for you.
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {primaryWasteOptions.length === 0 && (
-                    <div className="text-[11px] text-[#8A8780] italic">Loading options…</div>
-                  )}
-                  {primaryWasteOptions.map(o => {
-                    const on = details.primary_waste_types.includes(o.id);
-                    return (
-                      <button key={o.id} type="button"
-                              onClick={() => togglePrimaryWaste(o.id)}
-                              data-testid={`reg-primary-waste-${o.id}`}
-                              aria-pressed={on}
-                              className={`h-9 px-3 rounded-full border text-xs font-medium transition-colors ${
-                                on
-                                  ? "bg-[#2D5A27] text-white border-[#2D5A27]"
-                                  : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
-                              }`}>
-                        {on ? "✓ " : ""}{o.name}
-                      </button>
-                    );
-                  })}
-                </div>
-                {details.primary_waste_types.length > 0 && (
-                  <div className="mt-2 text-[10px] uppercase tracking-[0.18em] text-[#2D5A27]"
-                        data-testid="reg-primary-waste-count">
-                    {details.primary_waste_types.length} selected
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-              <TxtField label="Full name" value={details.name} onChange={(v) => setDetails(d => ({ ...d, name: v }))} required />
-              <TxtField label="Alt phone" value={details.alternate_phone} onChange={(v) => setDetails(d => ({ ...d, alternate_phone: v }))} />
-              <TxtField label="Email" type="email" value={details.email} onChange={(v) => setDetails(d => ({ ...d, email: v }))} />
-              <TxtField label="House no" value={details.house_no} onChange={(v) => setDetails(d => ({ ...d, house_no: v }))} />
-              <TxtField label="House name" value={details.house_name} onChange={(v) => setDetails(d => ({ ...d, house_name: v }))} />
-              <TxtField label="Landmark" value={details.landmark} onChange={(v) => setDetails(d => ({ ...d, landmark: v }))} />
-              <div className="col-span-2">
-                <TxtField label="Address" value={details.address} onChange={(v) => setDetails(d => ({ ...d, address: v }))} />
-              </div>
-
-              <SelField label="State" testid="reg-state" value={details.state_id}
-                        onChange={(v) => setDetails(d => ({ ...d, state_id: v, district_id: "", lsgd_id: "", ward_id: "" }))}
-                        options={[{ value: "", label: "— select —" }, ...states.map(s => ({ value: s.id, label: s.name }))]} />
-              <SelField label="District" testid="reg-district" value={details.district_id}
-                        disabled={!details.state_id}
-                        onChange={(v) => setDetails(d => ({ ...d, district_id: v, lsgd_id: "", ward_id: "" }))}
-                        options={[{ value: "", label: details.state_id ? "— select —" : "Select state first" }, ...districts.map(s => ({ value: s.id, label: s.name }))]} />
-              <SelField label="LSGD" testid="reg-lsgd" value={details.lsgd_id}
-                        disabled={!details.district_id}
-                        onChange={(v) => setDetails(d => ({ ...d, lsgd_id: v, ward_id: "" }))}
-                        options={[{ value: "", label: details.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
-              <SelField label="Ward" testid="reg-ward" value={details.ward_id}
-                        disabled={!details.lsgd_id}
-                        onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
-                        options={[{ value: "", label: details.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
-
-              {/* Auto-derived Health Zone (read-only) */}
-              <div className="sm:col-span-2 mt-1" data-testid="reg-zone-block">
-                <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Health Zone (auto)</label>
-                <div className={`h-10 px-3 inline-flex items-center gap-2 rounded-md border w-full text-sm ${
-                  zoneInfo.status === "ok" ? "bg-[#EFF3EE] border-[#2D5A27] text-[#2D5A27]" :
-                  zoneInfo.status === "missing" ? "bg-[#FFF8E6] border-[#B58412] text-[#7A5A11]" :
-                  "bg-[#F7F6F2] border-[#E5E2D9] text-[#8A8780]"
-                }`} data-testid="reg-zone-display">
-                  {!details.ward_id && <span>Select a ward first</span>}
-                  {details.ward_id && zoneInfo.status === "loading" && <span>Resolving…</span>}
-                  {zoneInfo.status === "ok" && <span><strong>{zoneInfo.name}</strong> — auto-assigned</span>}
-                  {zoneInfo.status === "missing" && (
-                    <span>Not mapped yet — admin will assign this during verification.</span>
-                  )}
-                </div>
-              </div>
-
-              <TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha"
-                        value={details.haritha_mithram_id}
-                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))} />
-
-              <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Property ownership *</div>
-                <div className="flex gap-2">
-                  {[
-                    { v: "owner",  l: "Owner" },
-                    { v: "rented", l: "Rented" },
-                  ].map((x) => (
-                    <button type="button" key={x.v}
-                            onClick={() => setDetails(d => ({ ...d, property_ownership: x.v }))}
-                            data-testid={`reg-prop-${x.v}`}
-                            className={`flex-1 h-10 rounded-md text-sm border ${details.property_ownership === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
-                      {x.l}
+            <div className="rounded-2xl bg-[#FFF7F7] border border-[#FDE2E2] p-4" data-testid="reg-primary-waste-section">
+              <div className="text-[14px] font-bold text-[#0B1340]">Your primary waste</div>
+              <div className="text-[12px] text-[#6B7280] mt-0.5">Pick all that apply — helps us bring the right bags.</div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {primaryWasteOptions.length === 0 && <div className="text-[11px] text-[#9CA3AF] italic">Loading options…</div>}
+                {primaryWasteOptions.map(o => {
+                  const on = details.primary_waste_types.includes(o.id);
+                  return (
+                    <button key={o.id} type="button" onClick={() => togglePrimaryWaste(o.id)} data-testid={`reg-primary-waste-${o.id}`} aria-pressed={on}
+                            className={`h-9 px-3 rounded-full border text-xs font-semibold transition-colors ${on ? "bg-[#E11D2E] text-white border-[#E11D2E]" : "bg-white text-[#374151] border-[#E5E7EB]"}`}>
+                      {on && <CheckCircle size={12} weight="fill" className="inline mr-1 -mt-0.5"/>}{o.name}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-
-              <div className="col-span-2">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
-                  Do you need a Rescigo registration certificate for your licence? *
-                </div>
-                <div className="flex gap-2">
-                  {[
-                    { v: true,  l: "Yes" },
-                    { v: false, l: "No" },
-                  ].map((x) => (
-                    <button type="button" key={String(x.v)}
-                            onClick={() => setDetails(d => ({ ...d, registration_cert_required: x.v }))}
-                            data-testid={`reg-regcert-${x.v ? "yes" : "no"}`}
-                            className={`flex-1 h-10 rounded-md text-sm border ${details.registration_cert_required === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
-                      {x.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+              {details.primary_waste_types.length > 0 && <div className="mt-2 text-[11px] font-semibold text-[#E11D2E]" data-testid="reg-primary-waste-count">{details.primary_waste_types.length} selected</div>}
+            </div>
+            <Q label="Property ownership *"><ChoiceRow testidPrefix="reg-prop" value={details.property_ownership}
+              onChange={(v) => setDetails(d => ({ ...d, property_ownership: v }))} options={[{ v: "owner", l: "Owner" }, { v: "rented", l: "Rented" }]}/></Q>
+            <Q label="Need a Rescigo registration certificate for your licence? *"><ChoiceRow testidPrefix="reg-regcert" value={details.registration_cert_required}
+              onChange={(v) => setDetails(d => ({ ...d, registration_cert_required: v }))} options={[{ v: true, l: "Yes", id: "yes" }, { v: false, l: "No", id: "no" }]}/></Q>
+            <div className="grid grid-cols-2 gap-3">
               <SelField label="Customer type" testid="reg-ctype" value={details.customer_type} onChange={(v) => setDetails(d => ({ ...d, customer_type: v }))}
-                        options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
+                        options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]}/>
               <SelField label="Pickup frequency" value={details.service_frequency} onChange={(v) => setDetails(d => ({ ...d, service_frequency: v }))}
-                        options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]} />
-
-              <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
-                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Vehicle access to premises</div>
-                <div className="flex gap-2 mb-3">
-                  {[{ v: true, l: "Yes, vehicle can reach" }, { v: false, l: "No vehicle access" }].map((x) => (
-                    <button type="button" key={String(x.v)}
-                            onClick={() => setDetails((d) => ({ ...d, vehicle_access: x.v, vehicle_type: x.v ? d.vehicle_type : "" }))}
-                            data-testid={`reg-vacc-${x.v ? "yes" : "no"}`}
-                            className={`flex-1 h-10 rounded-md text-sm border ${details.vehicle_access === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
-                      {x.l}
-                    </button>
-                  ))}
-                </div>
-                {details.vehicle_access && (
-                  <SelField label="Vehicle type that can reach" testid="reg-vtype" value={details.vehicle_type} onChange={(v) => setDetails(d => ({ ...d, vehicle_type: v }))}
-                            options={[
-                              { value: "", label: "— select —" },
-                              { value: "2_wheeler", label: "2 Wheeler" },
-                              { value: "3_wheeler", label: "3 Wheeler" },
-                              { value: "4_wheeler", label: "4 Wheeler" },
-                              { value: "6_wheeler_truck", label: "6 Wheeler Truck" },
-                            ]} />
-                )}
-              </div>
-
-              <div className="col-span-2 flex justify-between items-center">
-                <button type="button" onClick={() => setStep(1)}
-                        data-testid="reg-back-btn-2"
-                        className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
-                  <ArrowLeft size={12} weight="bold"/>Back
-                </button>
-                <button onClick={() => setStep(3)} disabled={!details.name}
-                        className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50">
-                  Review <ArrowRight size={14} weight="bold"/>
-                </button>
-              </div>
-              </div>{/* /grid-cols-2 (Iter 73 wraps the whole thing in space-y-5) */}
+                        options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]}/>
             </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-4" data-testid="reg-step-review">
-              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Review</div>
-              <div className="font-heading text-lg">Confirm your details</div>
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <Row k="Name" v={details.name} />
-                <Row k="Phone" v={phone} />
-                <Row k="Address" v={details.address} />
-                <Row k="GPS" v={`${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`} />
-                <Row k="Type" v={details.customer_type} />
-                <Row k="Frequency" v={details.service_frequency} />
-              </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setStep(2)}
-                        data-testid="reg-back-btn-3"
-                        className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
-                  <ArrowLeft size={12} weight="bold"/>Back
-                </button>
-                <button data-testid="reg-submit" onClick={submit}
-                        className="flex-1 h-11 bg-[#C25D38] hover:bg-[#A74E2F] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-                  Submit registration <ArrowRight size={14} weight="bold"/>
-                </button>
-              </div>
+            <Q label="Can a vehicle reach your premises?"><ChoiceRow testidPrefix="reg-vacc" value={details.vehicle_access}
+              onChange={(v) => setDetails(d => ({ ...d, vehicle_access: v, vehicle_type: v ? d.vehicle_type : "" }))}
+              options={[{ v: true, l: "Yes, vehicle can reach", id: "yes" }, { v: false, l: "No vehicle access", id: "no" }]}/></Q>
+            {details.vehicle_access && (
+              <SelField label="Vehicle type that can reach" testid="reg-vtype" value={details.vehicle_type} onChange={(v) => setDetails(d => ({ ...d, vehicle_type: v }))}
+                        options={[{ value: "", label: "— select —" }, { value: "2_wheeler", label: "2 Wheeler" }, { value: "3_wheeler", label: "3 Wheeler" },
+                          { value: "4_wheeler", label: "4 Wheeler" }, { value: "6_wheeler_truck", label: "6 Wheeler Truck" }]}/>
+            )}
+            <div className="rounded-2xl border border-[#E5E7EB] p-3 grid grid-cols-2 gap-2 text-[12px]" data-testid="reg-step-review">
+              <Row k="Phone" v={phone}/><Row k="Ward" v={wards.find(w => w.id === details.ward_id)?.name}/>
+              <div className="col-span-2"><Row k="Address" v={[details.house_no, details.house_name, details.address].filter(Boolean).join(", ")}/></div>
             </div>
-          )}
-        </div>
-
-        {/* Existing customer login — hidden while completing a quick sign-up profile */}
-        {!completeMode && <div className="px-5 py-6 mt-2">
-          <div className="text-center text-[12px] text-gray-500">
-            Already have an account?{" "}
-            <Link to="/me/login" data-testid="reg-goto-login"
-                  className="font-bold text-[#DC2626] hover:text-[#B91C1C] underline underline-offset-2">
-              Log in here
-            </Link>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setStep(1)} data-testid="reg-back-btn-2"
+                      className="h-[54px] px-5 rounded-full border border-[#E5E7EB] text-[14px] font-bold text-[#4B5563] inline-flex items-center gap-1.5">
+                <ArrowLeft size={16} weight="bold"/>Back</button>
+              <PrimaryBtn type="button" onClick={() => { if (!details.name.trim()) return toast.error("Enter your full name"); submit(); }}
+                          data-testid="reg-submit" className="flex-1">{completeMode ? "Submit profile" : "Submit"} <ArrowRight size={20} weight="bold"/></PrimaryBtn>
+            </div>
           </div>
-        </div>}
-      </div>
+        )}
+      </AuthCard>
 
-      {/* Duplicate-phone modal */}
+      {!completeMode && (
+        <div className="mt-6 text-center text-[15px] text-[#0B1340]">
+          Already have an account?{" "}
+          <Link to="/me/login" data-testid="reg-goto-login" className="text-[#E11D2E] font-bold">Login Now</Link>
+        </div>
+      )}
+
       {dupModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" data-testid="dup-phone-modal">
-          <div className="bg-white rounded-md max-w-md w-full p-6 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#FDECE6] flex items-center justify-center flex-none">
-                <span className="text-[#C25D38] font-heading text-xl">!</span>
-              </div>
-              <h3 className="font-heading text-xl">Account already exists</h3>
-            </div>
-            <p className="text-sm text-[#5C5A55] mt-3 leading-relaxed">
-              {dupModal.message}
-            </p>
-            <div className="mt-6 grid grid-cols-2 gap-3">
+        <div className="fixed inset-0 bg-black/50 z-[2000] flex items-end sm:items-center justify-center" data-testid="dup-phone-modal">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-[460px] w-full p-6 shadow-2xl">
+            <div className="font-display font-black text-[22px] text-[#0B1340]">Account already exists</div>
+            <p className="text-[14px] text-[#4B5563] mt-2 leading-relaxed">{dupModal.message}</p>
+            <div className="mt-5 space-y-2">
               <Link to={dupModal.login_url || "/me/login"} data-testid="dup-go-login"
-                    className="inline-flex items-center justify-center h-11 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-                Go to login
-              </Link>
-              <button data-testid="dup-different-number"
-                       onClick={() => { setPhone(""); setOtp(""); setOtpSent(false); setDupModal(null); }}
-                       className="inline-flex items-center justify-center h-11 px-4 border border-[#E5E2D9] hover:border-[#2D5A27] rounded-md text-sm font-medium text-[#1A1A1A]">
-                Register with a different number
-              </button>
+                    className="w-full h-12 rounded-full bg-[#E11D2E] text-white font-bold inline-flex items-center justify-center">Go to login</Link>
+              <button data-testid="dup-different-number" onClick={() => { setPhone(""); setOtp(""); setOtpSent(false); setDupModal(null); }}
+                      className="w-full h-12 rounded-full border border-[#F4A9AE] text-[#E11D2E] font-bold">Use a different number</button>
             </div>
           </div>
         </div>
       )}
-    </div>
-  </div>
+    </AuthShell>
   );
 }
 
 const TxtField = ({ label, value, onChange, type = "text", required, testid }) => (
-  <div>
-    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
-    <input type={type} required={required} value={value || ""} onChange={(e) => onChange(e.target.value)}
-           data-testid={testid}
-           className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
-  </div>
+  <label className="block">
+    <span className="text-[12px] font-bold text-[#0B1340] block mb-1">{label}</span>
+    <input type={type} required={required} value={value || ""} onChange={(e) => onChange(e.target.value)} data-testid={testid}
+           className="w-full h-11 px-3 rounded-xl border border-[#E5E7EB] outline-none focus:border-[#E11D2E] focus:ring-4 focus:ring-[#E11D2E]/10 text-[14px]"/>
+  </label>
 );
 const SelField = ({ label, value, onChange, options, disabled, testid }) => (
-  <div>
-    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
-    <select value={value || ""} onChange={(e) => onChange(e.target.value)}
-            disabled={disabled} data-testid={testid}
-            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2] disabled:opacity-60">
+  <label className="block">
+    <span className="text-[12px] font-bold text-[#0B1340] block mb-1">{label}</span>
+    <select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled} data-testid={testid}
+            className="w-full h-11 px-3 rounded-xl border border-[#E5E7EB] bg-white outline-none focus:border-[#E11D2E] text-[14px] disabled:bg-[#F9FAFB] disabled:opacity-60">
       {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
-  </div>
+  </label>
+);
+const Q = ({ label, children }) => (
+  <div><div className="text-[13px] font-bold text-[#0B1340] mb-2">{label}</div>{children}</div>
 );
 const Row = ({ k, v }) => (
-  <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3">
-    <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{k}</div>
-    <div className="mt-0.5 text-[#1A1A1A]">{v || "—"}</div>
+  <div className="bg-[#F9FAFB] rounded-xl p-2.5">
+    <div className="text-[10px] uppercase tracking-[0.15em] text-[#9CA3AF] font-bold">{k}</div>
+    <div className="mt-0.5 text-[#0B1340] truncate">{v || "—"}</div>
   </div>
 );

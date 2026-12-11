@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Eye, EyeSlash } from "@phosphor-icons/react";
+import { ArrowLeft, Eye, EyeSlash, CheckCircle } from "@phosphor-icons/react";
 
 export const MASCOT_LOGIN = "https://static.prod-images.emergentagent.com/jobs/de359dc7-b870-46d7-8cc8-eee50ec58aa9/images/d88bf7a690326a90d2f34a7f834ac5bdf6760df75a91b3eb82632013e508e0f9.jpeg";
 export const MASCOT_SIGNUP = "https://static.prod-images.emergentagent.com/jobs/de359dc7-b870-46d7-8cc8-eee50ec58aa9/images/275dd92dab83f2c9391144bcc2b56ba28f773bea61f252dd9d1c8ffd3001984f.jpeg";
@@ -123,3 +123,44 @@ export const DevCode = ({ code, label = "Your code" }) => code ? (
     <div className="mt-1 font-mono text-2xl tracking-[0.4em] text-[#92400E] font-bold">{code}</div>
   </div>
 ) : null;
+
+export function Stepper({ steps, step }) {
+  return (
+    <div className="flex items-start justify-between px-1 mb-5" data-testid="signup-stepper">
+      {steps.map((s, i) => (
+        <React.Fragment key={s}>
+          <div className="flex flex-col items-center gap-1.5 w-[86px]">
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-[15px] transition-colors ${
+              i < step ? "bg-[#16A34A] text-white" : i === step ? "bg-[#E11D2E] text-white shadow-[0_6px_14px_rgba(225,29,46,.35)]" : "border-2 border-[#D1D5DB] text-[#4B5563] bg-white"}`}>
+              {i < step ? <CheckCircle size={18} weight="bold"/> : i + 1}
+            </div>
+            <div className={`text-[11px] text-center leading-tight ${i === step ? "font-bold text-[#0B1340]" : "text-[#4B5563]"}`}>{s}</div>
+          </div>
+          {i < steps.length - 1 && <div className={`flex-1 h-[2px] mt-[18px] ${i < step ? "bg-[#E11D2E]" : "bg-[#E5E7EB]"}`}/>}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** Two or more big tap targets for a single choice. */
+export function ChoiceRow({ options, value, onChange, testidPrefix }) {
+  return (
+    <div className="flex gap-2">
+      {options.map((o) => (
+        <button type="button" key={String(o.v)} onClick={() => onChange(o.v)} data-testid={`${testidPrefix}-${o.id ?? o.v}`}
+                className={`flex-1 min-h-[44px] px-2 rounded-xl text-[13px] font-semibold border transition-colors ${
+                  value === o.v ? "border-[#E11D2E] bg-[#FFF1F2] text-[#E11D2E]" : "border-[#E5E7EB] bg-white text-[#374151]"}`}>
+          {o.l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const SectionTitle = ({ title, sub }) => (
+  <div>
+    <h2 className="font-display font-black text-[22px] text-[#0B1340] leading-tight">{title}</h2>
+    {sub && <p className="text-[13px] text-[#4B5563] mt-0.5">{sub}</p>}
+  </div>
+);

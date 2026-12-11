@@ -96,15 +96,15 @@ function PendingGate({ moduleLabel }) {
     <div className="font-body pb-10 px-5 pt-6" data-testid="me-verification-gate">
       <div
         className={`rounded-3xl overflow-hidden border shadow-[0_10px_40px_rgba(0,0,0,0.05)] ${
-          isRejected ? "border-[#F4C7B9]" : "border-[#F9E4B7]"
+          isRejected ? "border-[#F4C7B9]" : "border-[#FECDD3]"
         }`}
       >
         {/* Header */}
         <div
           className={`px-5 pt-6 pb-8 text-white ${
             isRejected
-              ? "bg-gradient-to-br from-[#DC2626] to-[#7F1D1D]"
-              : "bg-gradient-to-br from-[#7A5A11] via-[#B58412] to-[#DC7A18]"
+              ? "bg-gradient-to-br from-[#7F1D1D] to-[#450A0A]"
+              : "bg-gradient-to-br from-[#E11D2E] to-[#9F1239]"
           }`}
         >
           <div className="w-16 h-16 rounded-2xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center backdrop-blur-md">

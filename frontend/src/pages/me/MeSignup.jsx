@@ -5,29 +5,10 @@ import { User, Phone, EnvelopeSimple, LockKey, ArrowRight, CheckCircle } from "@
 import { PlaceMapEditor } from "../../components/PlaceMapEditor";
 import { custApi, formatErr, CUST_TOKEN_KEY, CUST_USER_KEY } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
-import { AuthShell, AuthCard, AuthField, PrimaryBtn, CodeBoxes, DevCode, MASCOT_SIGNUP } from "./auth/AuthUI";
+import { AuthShell, AuthCard, AuthField, PrimaryBtn, CodeBoxes, DevCode, Stepper, MASCOT_SIGNUP } from "./auth/AuthUI";
 
 const STEPS = ["Personal Details", "Verify & Secure", "Confirmation"];
 const weakPin = (p) => /^(\d)\1{5}$/.test(p) || p === "123456" || p === "654321";
-function Stepper({ step }) {
-  return (
-    <div className="flex items-start justify-between px-1 mb-5" data-testid="signup-stepper">
-      {STEPS.map((s, i) => (
-        <React.Fragment key={s}>
-          <div className="flex flex-col items-center gap-1.5 w-[86px]">
-            <div className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-[15px] transition-colors ${
-              i < step ? "bg-[#16A34A] text-white" : i === step ? "bg-[#E11D2E] text-white shadow-[0_6px_14px_rgba(225,29,46,.35)]" : "border-2 border-[#D1D5DB] text-[#4B5563] bg-white"}`}>
-              {i < step ? <CheckCircle size={18} weight="bold"/> : i + 1}
-            </div>
-            <div className={`text-[11px] text-center leading-tight ${i === step ? "font-bold text-[#0B1340]" : "text-[#4B5563]"}`}>{s}</div>
-          </div>
-          {i < STEPS.length - 1 && <div className={`flex-1 h-[2px] mt-[18px] ${i < step ? "bg-[#E11D2E]" : "bg-[#E5E7EB]"}`}/>}
-        </React.Fragment>
-      ))}
-    </div>
-  );
-}
-
 // Quick health sign-up: details → phone OTP → location. Waste-management services need the full profile later.
 export default function MeSignup() {
   const { customer } = useCustAuth();
@@ -105,7 +86,7 @@ export default function MeSignup() {
   return (
     <AuthShell testid="me-signup" mascot={MASCOT_SIGNUP} backTo={step === 0 ? "/me/login" : undefined}
                title1="Create Your" title2="Account" subtitle="Your journey to better healthcare starts here.">
-      <Stepper step={step}/>
+      <Stepper steps={STEPS} step={step}/>
       <AuthCard>
         {step === 0 && (
           <form onSubmit={submitDetails} noValidate className="space-y-3" data-testid="signup-step-details">
