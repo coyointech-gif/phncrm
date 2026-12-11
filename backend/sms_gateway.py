@@ -15,10 +15,12 @@ from pydantic import BaseModel
 from core import db, require_roles, now_iso, audit
 
 logger = logging.getLogger("sms_gateway")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # 2Factor puts the key in the URL; keep it out of logs
 router = APIRouter(prefix="/admin/sms-gateway", tags=["sms-gateway"])
 SUPER = require_roles("superadmin")
 
 PROVIDERS = {
+    "twofactor": {"secret": "api_key", "fields": [], "optional": ["template_name"]},
     "msg91": {"secret": "auth_key", "fields": ["template_id"]},
     "fast2sms": {"secret": "api_key", "fields": ["sender_id", "message_id"]},
     "twilio": {"secret": "auth_token", "fields": ["account_sid", "from_number"]},
@@ -59,7 +61,17 @@ async def _send(provider: str, conf: dict, phone: str, code: str) -> None:
     if not secret:
         raise RuntimeError("Key is missing — save it again")
     async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=6.0)) as hx:
-        if provider == "msg91":
+        if provider == "twofactor":
+            from urllib.parse import quote
+            parts = [secret, "SMS", d, code] + ([conf["template_name"]] if conf.get("template_name") else [])
+            try:
+                r = await hx.get("https://2factor.in/API/V1/" + "/".join(quote(p, safe="") for p in parts))
+                data = r.json() if r.content else {}
+            except (httpx.HTTPError, ValueError):
+                raise RuntimeError("2Factor: service unreachable") from None
+            if not r.is_success or data.get("Status") != "Success":
+                raise RuntimeError(f"2Factor: {data.get('Details') or r.status_code}")
+        elif provider == "msg91":
             r = await hx.post("https://control.msg91.com/api/v5/otp", json={},
                               params={"authkey": secret, "template_id": conf.get("template_id"), "mobile": "91" + d,
                                       "otp": code, "otp_length": len(code), "otp_expiry": 10},
@@ -136,7 +148,7 @@ def _public(cfg: dict) -> dict:
     for p, spec in PROVIDERS.items():
         c = cfg.get(p) or {}
         sec = _dec(c.get("secret_enc"))
-        out["providers"][p] = {**{f: c.get(f) or "" for f in spec["fields"]},
+        out["providers"][p] = {**{f: c.get(f) or "" for f in spec["fields"] + spec.get("optional", [])},
                                "secret_set": bool(sec), "secret_hint": f"••••{sec[-4:]}" if len(sec) > 6 else ""}
     return out
 
@@ -151,6 +163,7 @@ class GatewayIn(BaseModel):
     message_id: Optional[str] = None
     account_sid: Optional[str] = None
     from_number: Optional[str] = None
+    template_name: Optional[str] = None
 
 
 class TestIn(BaseModel):
@@ -173,7 +186,7 @@ async def save_gateway(body: GatewayIn, user: dict = Depends(SUPER)):
     if prov:
         patch["provider"] = prov
         spec = PROVIDERS[prov]
-        for f in spec["fields"]:
+        for f in spec["fields"] + spec.get("optional", []):
             v = getattr(body, f)
             if v is not None:
                 patch[f"{prov}.{f}"] = v.strip()

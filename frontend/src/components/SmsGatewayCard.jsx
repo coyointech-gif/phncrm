@@ -4,6 +4,8 @@ import { ChatCircleText, PaperPlaneTilt, CheckCircle, WarningCircle } from "@pho
 import { api } from "../lib/api";
 
 const PROVIDERS = [
+  { key: "twofactor", label: "2Factor", note: "India · OTP SMS, template name optional",
+    secret: "API key", fields: [], optional: [["template_name", "OTP template name (optional)"]] },
   { key: "msg91", label: "MSG91", note: "India · needs an approved DLT OTP template",
     secret: "Auth key", fields: [["template_id", "OTP template ID"]] },
   { key: "fast2sms", label: "Fast2SMS", note: "India · DLT route with your approved sender",
@@ -29,7 +31,7 @@ function Switch({ on, onChange, disabled, testid }) {
 /** Superadmin: connect an SMS service so login codes are sent privately instead of shown on screen. */
 export function SmsGatewayCard() {
   const [g, setG] = useState(null);
-  const [prov, setProv] = useState("msg91");
+  const [prov, setProv] = useState("twofactor");
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
   const [testPhone, setTestPhone] = useState("");
@@ -37,7 +39,7 @@ export function SmsGatewayCard() {
 
   const apply = (d) => {
     setG(d);
-    const p = d.provider || "msg91";
+    const p = d.provider || "twofactor";
     setProv(p);
     setForm({ ...(d.providers?.[p] || {}), secret: "" });
   };
@@ -64,7 +66,7 @@ export function SmsGatewayCard() {
 
   const saveDetails = () => {
     const patch = { provider: prov };
-    spec.fields.forEach(([f]) => { patch[f] = form[f] || ""; });
+    [...spec.fields, ...(spec.optional || [])].forEach(([f]) => { patch[f] = form[f] || ""; });
     if (form.secret) patch.secret = form.secret;
     save(patch, "SMS details saved");
   };
@@ -97,7 +99,7 @@ export function SmsGatewayCard() {
         Only superadmins can see this section.
       </p>
 
-      <div className="grid sm:grid-cols-3 gap-2 mt-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-4">
         {PROVIDERS.map((p) => (
           <button key={p.key} onClick={() => pickProvider(p.key)} data-testid={`sms-provider-${p.key}`}
                   className={`text-left border rounded-md p-3 transition-colors ${prov === p.key ? "border-[#2D5A27] bg-[#F4F8F2]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
@@ -115,7 +117,7 @@ export function SmsGatewayCard() {
                  onChange={(e) => setForm({ ...form, secret: e.target.value })}
                  className="mt-1 w-full border border-[#E5E2D9] rounded px-3 py-2 text-sm"/>
         </label>
-        {spec.fields.map(([f, label]) => (
+        {[...spec.fields, ...(spec.optional || [])].map(([f, label]) => (
           <label key={f} className="text-xs text-[#5C5A55]">{label}
             <input value={form[f] || ""} onChange={(e) => setForm({ ...form, [f]: e.target.value })} data-testid={`sms-field-${f}`}
                    className="mt-1 w-full border border-[#E5E2D9] rounded px-3 py-2 text-sm"/>
