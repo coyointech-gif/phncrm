@@ -12,6 +12,7 @@ Payment: this v1 ships cash-on-delivery only. Razorpay hooks land in 3.1
 once the live key is wired (same flow already used for waste invoices).
 """
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Literal, Optional, List
 
@@ -302,6 +303,28 @@ async def partner_update_order_status(oid: str, body: StatusIn,
 # ============================================================
 # Customer side — browse + order
 # ============================================================
+@customer_router.get("/shop/products")
+async def cust_shop_products(subcategory: str = "", q: Optional[str] = None, limit: int = 12,
+                             cust: dict = Depends(get_current_customer)):
+    """Products across all active partners of the given subcategories (comma list) for the shop pages."""
+    subs = [x.strip() for x in subcategory.split(",") if x.strip()][:6]
+    pq: dict = {"tenant_id": cust["tenant_id"], "is_active": True}
+    if subs:
+        pq["subcategory"] = {"$in": subs}
+    partners = await db.service_partners.find(pq, {"_id": 0, "id": 1, "name": 1, "business_name": 1}).to_list(500)
+    pmap = {p["id"]: p.get("business_name") or p.get("name") or "Partner" for p in partners}
+    if not pmap:
+        return {"products": []}
+    fq: dict = {"partner_id": {"$in": list(pmap)}, "is_active": True}
+    if q and q.strip():
+        rx = {"$regex": re.escape(q.strip()[:60]), "$options": "i"}
+        fq["$or"] = [{"name": rx}, {"description": rx}, {"sku": rx}]
+    rows = await db.partner_products.find(fq, {"_id": 0}).sort([("stock", -1), ("name", 1)]).to_list(max(1, min(limit, 60)))
+    for r in rows:
+        r["partner_name"] = pmap.get(r["partner_id"])
+    return {"products": rows}
+
+
 @customer_router.get("/partners/{pid}/products")
 async def cust_list_partner_products(pid: str,
                                           cust: dict = Depends(get_current_customer)):

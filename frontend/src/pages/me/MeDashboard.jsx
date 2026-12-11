@@ -23,7 +23,7 @@ const MOODS = [
 const ISSUE_TAGS_LOCAL = ISSUE_TAGS;  // re-alias for existing map calls
 
 
-export default function MeDashboard() {
+export default function MeDashboard({ embedded = false }) {
   const [s, setS] = useState(null);
   const [err, setErr] = useState("");
   const [me, setMe] = useState(null);
@@ -106,7 +106,8 @@ export default function MeDashboard() {
   return (
     <div className="font-body bg-[#FCFCFB] pb-6" data-testid="me-dashboard">
       <ReviewPrompt client={custApi}/>
-      <HomeGreeting name={shortName} />
+      {!embedded && <HomeGreeting name={shortName} />}
+      {embedded && <div className="px-5 mt-6 font-display font-black text-[20px] text-[#0B1340]" data-testid="home-account-title">Your Account</div>}
       <BmwBookCard locked={isUnverified} gate={hygieneGate} lockText={custStatus === "health_only" ? "Complete profile to book" : undefined} />
       <NextCollectionCard me={me} upcoming={upcoming} srs={srs} />
       <LivePickupCard srs={srs} locked={isUnverified} />

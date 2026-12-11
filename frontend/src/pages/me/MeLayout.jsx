@@ -2,10 +2,12 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import {
-  House, Recycle, Heartbeat, HandHeart, User,
+  House, HandHeart, User,
   Bell, ChatCircleDots, SignOut, CaretRight,
-  Receipt, Coins, Ticket, Gear, Wallet, Lock,
+  Receipt, Coins, Ticket, Gear, Wallet, Gift, CalendarCheck, ShoppingCartSimple,
 } from "@phosphor-icons/react";
+import { ServiceTabs, HUB_TABS } from "./hub/HubUI";
+import { useCart } from "../../lib/cart";
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import { CompleteProfileBanner } from "./MeVerificationGate";
@@ -21,13 +23,22 @@ import LocationGate from "../../lib/LocationGate";
  * Top   : Alerts · Profile-menu trigger
  */
 
-const HEALTH_ONLY_PATHS = ["/me/health", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat"];
+const HEALTH_ONLY_PATHS = ["/me/health", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat",
+  "/me/pharmacy", "/me/rentals", "/me/checkout", "/me/my-bookings", "/me/orders",
+  "/me/services/pharmacy", "/me/services/equipment_rental", "/me/services/partner"];
+const healthOnlyAllowed = (path) => path === "/me" || path === "/me/" || HEALTH_ONLY_PATHS.some((p) => path.startsWith(p));
+// Bottom menu (2026-12 redesign): Daily Care · Rewards · Home · Bookings · Checkout.
+// `cms` = page key in Customer App CMS; tabs without one are always shown.
 const BOTTOM_TABS = [
-  { key: "home",    to: "/me",         label: "Home",       icon: House,     end: true },
-  { key: "hygiene", to: "/me/hygiene", label: "Hygiene",    icon: Recycle },
-  { key: "health",  to: "/me/health",  label: "Health",     icon: Heartbeat },
-  { key: "care",    to: "/me/care",    label: "Daily Care", icon: HandHeart },
+  { key: "care",     cms: "care", to: "/me/care",        label: "Daily Care", icon: HandHeart },
+  { key: "rewards",  to: "/me/affiliate",   label: "Rewards",    icon: Gift },
+  { key: "home",     cms: "home", to: "/me",             label: "Home",       icon: House, end: true, center: true },
+  { key: "bookings", to: "/me/my-bookings", label: "Bookings",   icon: CalendarCheck },
+  { key: "checkout", to: "/me/checkout",    label: "Checkout",   icon: ShoppingCartSimple },
 ];
+const HEALTH_ONLY_TABS = new Set(["home", "bookings", "checkout"]);
+// Pages that show the 4 service tabs; value = tab to highlight when the URL isn't the tab itself.
+const HUB_PAGES = { "/me": "health", "/me/health": "health", "/me/hygiene": "hygiene", "/me/rentals": "rentals", "/me/care-store": "store", "/me/pharmacy": "health" };
 
 const PROFILE_MENU = [
   { key: "menu_profile",  to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },
@@ -82,22 +93,19 @@ export default function MeLayout() {
   }, []);
 
   const healthOnlyTabs = (customer?.status || "").toLowerCase() === "health_only" && cms.ready && !cms.quick_signup_browse_all;
-  const visibleTabs = cms.orderPages(
-    BOTTOM_TABS.filter(t => cms.isPageVisible(t.key) && (!healthOnlyTabs || t.key === "health")),
-    (t) => t.key,
-  );
+  // Fixed order so Home always sits in the middle.
+  const visibleTabs = BOTTOM_TABS.filter(t => (!t.cms || cms.isPageVisible(t.cms)) && (!healthOnlyTabs || HEALTH_ONLY_TABS.has(t.key)));
   // Iter 220 — mark tabs that require a verified account so we can
   // render a lock badge on the bottom-nav for pending / rejected users.
   const custStatus = (customer?.status || "").toLowerCase();
-  const isUnverified = custStatus && custStatus !== "active";
-  const LOCKED_KEYS = new Set(["hygiene"]);
+  const { count: cartCount } = useCart();
   // Quick health sign-ups: Health only unless the superadmin lets them browse everything.
   const healthOnly = custStatus === "health_only";
   const healthOnlyLocked = healthOnly && cms.ready && !cms.quick_signup_browse_all;
   const visibleMenu = cms.orderFeatures(
     "profile",
     PROFILE_MENU.filter(m => cms.isFeatureVisible("profile", m.key)
-      && (!healthOnlyLocked || HEALTH_ONLY_PATHS.some((p) => m.to.startsWith(p)))),
+      && (!healthOnlyLocked || healthOnlyAllowed(m.to))),
     (m) => m.key,
   );
 
@@ -151,9 +159,13 @@ export default function MeLayout() {
 
   if (!ready) return null;
   if (!customer) return <Navigate to="/me/login" replace />;
-  if (healthOnlyLocked && !HEALTH_ONLY_PATHS.some((p) => location.pathname.startsWith(p))) {
-    return <Navigate to="/me/health" replace />;
+  if (healthOnlyLocked && !healthOnlyAllowed(location.pathname)) {
+    return <Navigate to="/me" replace />;
   }
+  const hubKey = HUB_PAGES[location.pathname.replace(/\/$/, "") || "/me"];
+  const hubTabs = HUB_TABS.filter((t) => (t.key === "health" ? cms.isPageVisible("health")
+    : t.key === "hygiene" ? cms.isPageVisible("hygiene") && !healthOnlyLocked
+    : t.key === "store" ? !healthOnlyLocked : true));
 
   const handleLogout = () => {
     setDrawerOpen(false);
@@ -177,7 +189,7 @@ export default function MeLayout() {
 
         {/* ── Global Top Bar ── */}
         <header
-          className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-gray-50 px-5 py-3 flex items-center gap-2"
+          className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl px-4 py-2.5 flex items-center gap-2"
           data-testid="me-topbar"
         >
           <Link to="/me" className="flex items-center gap-2 flex-1 min-w-0">
@@ -185,20 +197,20 @@ export default function MeLayout() {
               <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-7 h-7 object-contain"/>
             </div>
             <div className="min-w-0">
-              <div className="font-display font-black text-[15px] leading-none tracking-tight">
-                <span className="text-[#111827]">rescigo</span>
-                <span className="text-[#DC2626] ml-0.5">health</span>
+              <div className="font-display font-black text-[19px] leading-none tracking-tight">
+                <span className="text-[#0B1340]">rescigo</span>
+                <span className="text-[#E11D2E]">health</span>
               </div>
-              <div className="text-[9px] text-gray-400 mt-0.5 tracking-wide truncate">Health &amp; Waste, Handled Right</div>
+              <div className="text-[11px] text-[#374151] mt-1 truncate">Health &amp; Waste, Handled Right</div>
             </div>
           </Link>
           <Link
             to="/me/customer-care"
             data-testid="me-alerts-btn"
-            className="relative w-10 h-10 rounded-full bg-white border border-gray-100 flex items-center justify-center active:scale-95 transition-transform"
+            className="relative w-10 h-10 rounded-full bg-white flex items-center justify-center active:scale-95 transition-transform"
             aria-label="Alerts"
           >
-            <Bell size={18} weight="duotone" className="text-[#111827]"/>
+            <Bell size={22} className="text-[#0B1340]"/>
             {alertCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
                 {alertCount > 9 ? "9+" : alertCount}
@@ -208,7 +220,7 @@ export default function MeLayout() {
           <button
             onClick={() => setDrawerOpen(true)}
             data-testid="me-profile-btn"
-            className="w-10 h-10 rounded-full bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white font-display font-bold text-sm flex items-center justify-center shadow-md active:scale-95 transition-transform overflow-hidden ring-2 ring-red-100"
+            className="w-11 h-11 rounded-full bg-[#E11D2E] text-white font-display font-bold text-[15px] flex items-center justify-center shadow-[0_6px_14px_rgba(225,29,46,0.35)] active:scale-95 transition-transform overflow-hidden"
             aria-label="Open profile menu"
           >
             {initials || <User size={16}/>}
@@ -217,7 +229,8 @@ export default function MeLayout() {
 
         <main className="flex-1 pb-44 px-0 overflow-x-hidden" data-testid="me-main">
           <div className="min-w-0">
-            {healthOnly && location.pathname === "/me/health" && <CompleteProfileBanner compact/>}
+            {hubKey && hubTabs.length > 1 && <ServiceTabs tabs={hubTabs} forceActive={hubKey}/>}
+            {healthOnly && (location.pathname === "/me/health" || location.pathname === "/me") && <CompleteProfileBanner compact/>}
             <Outlet />
           </div>
         </main>
@@ -237,7 +250,7 @@ export default function MeLayout() {
             to="/me/chat"
             data-testid="me-chat-fab"
             aria-hidden={fabHidden}
-            className={`fixed z-30 bottom-28 right-[calc(50%-215px)] max-[500px]:right-3
+            className={`fixed z-30 bottom-[96px] right-[calc(50%-215px)] max-[500px]:right-3
                        w-12 h-12 rounded-full bg-gradient-to-br from-[#DC2626] to-[#B91C1C]
                        text-white flex items-center justify-center
                        shadow-[0_10px_30px_rgba(220,38,38,0.35)] ring-2 ring-white/90
@@ -252,50 +265,36 @@ export default function MeLayout() {
           </Link>
         )}
 
-        {/* ── Bottom nav (4 tabs — Home / Hygiene / Health / Daily Care) ── */}
-        <nav
-          className="fixed z-40 bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px]
-                     backdrop-blur-xl bg-white/95 border-t border-gray-100 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]"
-          data-testid="me-nav">
-          <div className={`grid`} style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(0, 1fr))` }}>
-            {visibleTabs.map((t) => {
-              const locked = isUnverified && LOCKED_KEYS.has(t.key);
-              return (
-              <NavLink
-                key={t.to}
-                to={t.to}
-                end={t.end}
-                data-testid={`me-tab-${t.label.toLowerCase().replace(/\s+/g,"-")}`}
-                className={({ isActive }) =>
-                  `flex flex-col items-center gap-1 pt-3 pb-2 transition-colors relative ${
-                    isActive ? "text-[#DC2626]" : locked ? "text-gray-300" : "text-gray-400"
-                  }`
-                }>
-                {({ isActive }) => (
-                  <>
-                    <span className="relative">
-                      <t.icon size={22} weight={isActive ? "fill" : "regular"}/>
-                      {locked && (
-                        <span
-                          data-testid={`me-tab-lock-${t.key}`}
-                          className="absolute -top-1 -right-2 w-4 h-4 rounded-full bg-[#F59E0B] text-white flex items-center justify-center ring-2 ring-white"
-                          title="Verification required"
-                        >
-                          <Lock size={9} weight="fill"/>
-                        </span>
-                      )}
+        {/* ── Bottom nav: floating white bar, raised red Home pill in the middle ── */}
+        <nav className="fixed z-40 bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] px-3 pb-2 pt-1 bg-gradient-to-t from-white via-white/95 to-white/0"
+             data-testid="me-nav">
+          <div className="grid items-center rounded-[26px] bg-white shadow-[0_8px_30px_rgba(17,24,39,0.12)] border border-[#F3F4F6] px-1 h-[70px]"
+               style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(0, 1fr))` }}>
+            {visibleTabs.map((t) => (
+              <NavLink key={t.to} to={t.to} end={t.end}
+                       data-testid={`me-tab-${t.label.toLowerCase().replace(/\s+/g, "-")}`}
+                       className="flex justify-center">
+                {({ isActive }) => {
+                  const on = isActive || (t.key === "home" && location.pathname.replace(/\/$/, "") === "/me");
+                  return t.center ? (
+                    <span className={`flex flex-col items-center justify-center gap-0.5 w-[92px] h-[58px] rounded-[22px] transition-all duration-200 ${
+                      on ? "bg-gradient-to-b from-[#F0283A] to-[#D7102A] text-white shadow-[0_10px_22px_rgba(225,29,46,0.4)] -translate-y-1.5" : "text-[#0B1340]"}`}>
+                      <t.icon size={26} weight={on ? "fill" : "regular"}/>
+                      <span className="text-[12px] font-semibold">{t.label}</span>
                     </span>
-                    <span className={`text-[10px] font-semibold tracking-wide ${
-                      isActive ? "text-[#DC2626]" : locked ? "text-gray-400" : "text-gray-500"
-                    }`}>{t.label}</span>
-                    {isActive && (
-                      <span className="absolute bottom-1 w-6 h-0.5 rounded-full bg-[#DC2626]"/>
-                    )}
-                  </>
-                )}
+                  ) : (
+                    <span className={`relative flex flex-col items-center gap-1 transition-colors ${on ? "text-[#E11D2E]" : "text-[#0B1340]"}`}>
+                      <t.icon size={25} weight={on ? "fill" : "regular"}/>
+                      {t.key === "checkout" && cartCount > 0 && (
+                        <span className="absolute -top-1.5 left-[calc(50%+6px)] min-w-[18px] h-[18px] px-1 rounded-full bg-[#E11D2E] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white"
+                              data-testid="me-cart-count">{cartCount > 9 ? "9+" : cartCount}</span>
+                      )}
+                      <span className="text-[11px] font-semibold">{t.label}</span>
+                    </span>
+                  );
+                }}
               </NavLink>
-              );
-            })}
+            ))}
           </div>
           <div className="h-[env(safe-area-inset-bottom)]"/>
         </nav>

@@ -1,21 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
-import { MePageTitle, MeSection, MeStagger } from "./MeUI";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import {
-  Heartbeat, Stethoscope, TestTube, Truck, FirstAidKit,
-  Calendar, ClipboardText, CaretRight, Pill, Wheelchair,
+  Stethoscope, TestTube, Truck, Pill, Wheelchair, Heart, ShieldCheck, Clock, House, Moped, Headset,
+  CalendarBlank, Flask, Package, FirstAidKit, ShieldPlus,
 } from "@phosphor-icons/react";
+import { BackLink, Hero, FeatureStrip, SectionHead, ServiceCard, PromoBanner, ListLink, ART } from "./hub/HubUI";
 
-/**
- * /me/health — Health hub
- *   1. Health Services (doctors / labs / ambulance / pharmacy / equipment)
- *   2. Service Booking (upcoming appointments)
- *   3. Booking History (past bookings)
- */
-export default function MeHealthLanding() {
-  const [bookings, setBookings] = useState({ upcoming: [], past: [] });
+/** /me/health (and the Home screen) — Health Services hub. */
+export default function MeHealthLanding({ home = false }) {
+  const [bookings, setBookings] = useState({ upcoming: 0, labs: 0 });
+  const [medOrders, setMedOrders] = useState(0);
   const cms = useCustomerCms();
   const v = (k) => cms.isFeatureVisible("health", k);
   const overlay = (cms.unavailable_overlays || {}).health;
@@ -23,98 +19,71 @@ export default function MeHealthLanding() {
     custApi.get("/me/health/bookings").then(r => {
       const rows = r.data?.bookings || r.data || [];
       const now = Date.now();
-      const upcoming = [], past = [];
-      rows.forEach(b => {
-        const t = new Date(b.date || b.scheduled_at || b.created_at).getTime();
-        (t >= now && b.status !== "cancelled" ? upcoming : past).push(b);
+      const open = (b) => !["cancelled", "completed", "done", "rejected"].includes((b.status || "").toLowerCase());
+      setBookings({
+        upcoming: rows.filter(b => open(b) && new Date(b.date || b.scheduled_at || b.created_at).getTime() >= now).length,
+        labs: rows.filter(b => open(b) && /lab/i.test(`${b.category || ""} ${b.kind || ""} ${b.type || ""}`)).length,
       });
-      setBookings({ upcoming, past });
+    }).catch(() => {});
+    custApi.get("/me/orders").then(r => {
+      const rows = r.data?.orders || r.data?.rows || (Array.isArray(r.data) ? r.data : []);
+      setMedOrders(rows.filter(o => (o.subcategory || o.partner_subcategory) === "pharmacy"
+        && !["delivered", "cancelled", "completed", "returned"].includes((o.status || "").toLowerCase())).length);
     }).catch(() => {});
   }, []);
 
-  const ALL_SERVICES = [
-    { key: "svc_doctors",  to: "/me/health/doctors",     icon: Stethoscope, title: "Doctors",           desc: "Online & in-clinic consults", tone: "red" },
-    { key: "svc_labs",     to: "/me/health/labs",        icon: TestTube,    title: "Diagnostic labs",   desc: "Blood tests, home sample pickup", tone: "blue" },
-    { key: "svc_ambulance",to: "/me/health/ambulance",   icon: Truck,       title: "Ambulance",         desc: "BLS · ALS · patient transfer", tone: "amber" },
-    { key: "svc_pharmacy", to: "/me/services/pharmacy",  icon: Pill,        title: "Pharmacy",          desc: "Medicines delivered", tone: "green" },
-    { key: "svc_equipment",to: "/me/services/equipment", icon: Wheelchair,  title: "Equipment rental",  desc: "Wheelchairs, beds, oxygen", tone: "slate" },
-    { key: "svc_emergency",to: "/me/health/emergency",   icon: FirstAidKit, title: "Emergency",         desc: "One-tap emergency contacts", tone: "red" },
+  const ALL = [
+    { key: "svc_doctors", to: "/me/health/doctors", icon: Stethoscope, title: "Doctors", desc: "Online & in-clinic consults", tone: "pink" },
+    { key: "svc_labs", to: "/me/health/labs", icon: TestTube, title: "Diagnostic Labs", desc: "Blood tests, health packages", tone: "purple" },
+    { key: "svc_pharmacy", to: "/me/pharmacy", icon: Pill, title: "Pharmacy", desc: "Order medicines with home delivery", tone: "green" },
+    { key: "svc_ambulance", to: "/me/health/ambulance", icon: Truck, title: "Ambulance", desc: "BLS · ALS · patient transfer", tone: "orange" },
+    { key: "svc_equipment", to: "/me/rentals", icon: Wheelchair, title: "Equipment Rental", desc: "Wheelchairs, beds, oxygen", tone: "blue" },
+    { key: "svc_labs", id: "packages", to: "/me/health/labs?tab=packages", icon: Heart, title: "Health Packages", desc: "Preventive & wellness checkups", tone: "red" },
   ];
-  const SERVICES = cms.orderFeatures("health",
-    ALL_SERVICES.filter(s => v(s.key)),
-    (s) => s.key,
-  );
+  const SERVICES = cms.orderFeatures("health", ALL.filter(s => v(s.key)), (s) => s.key);
 
   return (
-    <div className="font-body pb-6 relative" data-testid="me-health-landing">
-      {/* Content — dimmed + blurred underneath the overlay when enabled */}
+    <div className="font-body pb-6 relative" data-testid={home ? "me-home-health" : "me-health-landing"}>
       <div className={overlay?.enabled ? "pointer-events-none select-none" : ""}
-            aria-hidden={overlay?.enabled ? "true" : undefined}
-            style={overlay?.enabled ? { filter: "blur(3px)" } : undefined}>
-        <MePageTitle
-          eyebrow="Health"
-          title={<>Book care,<br/><span className="text-[#DC2626]">on your terms</span></>}
-          subtitle="Doctors, labs, ambulance, pharmacy — track every booking here."
-        />
+           aria-hidden={overlay?.enabled ? "true" : undefined}
+           style={overlay?.enabled ? { filter: "blur(3px)" } : undefined}>
+        {!home && <BackLink to="/me" label="Health Services" testid="health-back"/>}
+        <Hero testid="health-hero" t1="Complete Healthcare" t2="at Your Fingertips"
+              sub="Consult doctors, book tests, order medicines and more – all in one place." img={ART("hero_health")}/>
+        <FeatureStrip testid="health-features" items={[
+          { icon: ShieldCheck, label: "Verified\nDoctors" }, { icon: Clock, label: "Quick\nBooking" },
+          { icon: House, label: "Home\nServices" }, { icon: Moped, label: "Medicine\nDelivery" }, { icon: Headset, label: "24×7\nSupport" }]}/>
 
-        <MeStagger stagger={40}>
-        {/* Section 1 — Services grid */}
-        <MeSection className="mt-2">
-          <SectionHead icon={Heartbeat} title="Health services" note="Choose a service to book" />
-          <div className="grid grid-cols-2 gap-3 mt-3">
-            {SERVICES.map(s => (
-              <ServiceTile key={s.to} {...s} />
+        <SectionHead title="Explore Health Services"/>
+        <div className="px-4 grid grid-cols-2 min-[400px]:grid-cols-3 gap-3" data-testid="health-services-grid">
+          {SERVICES.map(s => (
+            <ServiceCard key={s.id || s.key} {...s} testid={`health-svc-${s.title.toLowerCase().replace(/\s+/g, "-")}`}/>
+          ))}
+        </div>
+
+        {v("upcoming") && (<>
+          <SectionHead title="Ongoing & Upcoming" to="/me/health/bookings" testid="health-view-all-upcoming"/>
+          <div className="mx-4 rounded-[22px] bg-white shadow-[0_8px_26px_rgba(17,24,39,0.07)] border border-[#F3F4F6] py-3 flex divide-x divide-[#F3F4F6]" data-testid="health-ongoing">
+            {[{ to: "/me/health/bookings", icon: CalendarBlank, t: "My Appointments", n: `${bookings.upcoming} upcoming`, id: "appointments" },
+              { to: "/me/health/bookings", icon: Flask, t: "Lab Tests", n: `${bookings.labs} in progress`, id: "labs" },
+              { to: "/me/orders", icon: Package, t: "Medicine Orders", n: `${medOrders} to be delivered`, id: "medicine" }].map(x => (
+              <Link key={x.id} to={x.to} data-testid={`health-ongoing-${x.id}`} className="flex-1 flex items-center gap-2 px-2.5 min-w-0">
+                <x.icon size={26} className="text-[#E11D2E] shrink-0"/>
+                <span className="min-w-0"><span className="block text-[12px] font-bold text-[#0B1340] leading-tight">{x.t}</span>
+                  <span className="block text-[11px] text-[#4B5563]">{x.n}</span></span>
+              </Link>
             ))}
           </div>
-        </MeSection>
+        </>)}
 
-        {/* Section 2 — Upcoming bookings */}
-        {v("upcoming") && (
-        <MeSection className="mt-6">
-          <SectionHead icon={Calendar} title="Service booking" note={`${bookings.upcoming.length} upcoming`} />
-          {bookings.upcoming.length === 0 ? (
-            <EmptyLine text="No upcoming bookings — pick a service above to book." />
-          ) : (
-            <div className="mt-3 space-y-2">
-              {bookings.upcoming.slice(0, 4).map(b => (
-                <BookingRow key={b.id} b={b} />
-              ))}
-              {bookings.upcoming.length > 4 && (
-                <Link to="/me/health/bookings" className="block text-center py-2 text-[12px] text-[#DC2626] font-bold" data-testid="health-view-all-upcoming">
-                  View all {bookings.upcoming.length} →
-                </Link>
-              )}
-            </div>
-          )}
-        </MeSection>
+        <PromoBanner testid="health-packages-banner" icon={ShieldPlus} title="Preventive Health Checkups"
+                     text="Stay ahead with curated health packages for you and your family." cta="Explore Packages" to="/me/health/labs?tab=packages"/>
+        {v("svc_emergency") && (
+          <div className="px-4 mt-3"><ListLink to="/me/health/emergency" icon={FirstAidKit} title="Emergency" note="One-tap emergency contacts" testid="health-svc-emergency"/></div>
         )}
-
-        {/* Section 3 — History */}
-        {v("history") && (
-        <MeSection className="mt-6">
-          <SectionHead icon={ClipboardText} title="Booking history" note={`${bookings.past.length} past`} />
-          {bookings.past.length === 0 ? (
-            <EmptyLine text="Once you complete a booking, it will show up here." />
-          ) : (
-            <div className="mt-3 space-y-2">
-              {bookings.past.slice(0, 5).map(b => (
-                <BookingRow key={b.id} b={b} muted />
-              ))}
-              {bookings.past.length > 5 && (
-                <Link to="/me/health/bookings" className="block text-center py-2 text-[12px] text-[#DC2626] font-bold" data-testid="health-view-all-past">
-                  View all history →
-                </Link>
-              )}
-            </div>
-          )}
-        </MeSection>
-        )}
-      </MeStagger>
       </div>
 
-      {overlay?.enabled && (
-        <UnavailableOverlay title={overlay.title} subtitle={overlay.subtitle}/>
-      )}
+      {overlay?.enabled && <UnavailableOverlay title={overlay.title} subtitle={overlay.subtitle}/>}
     </div>
   );
 }
@@ -158,67 +127,3 @@ function UnavailableOverlay({ title, subtitle }) {
   );
 }
 
-// ── locally shared bits ────────────────────────────────────
-const SectionHead = ({ icon: Icon, title, note }) => (
-  <div className="flex items-center gap-2">
-    <div className="w-9 h-9 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
-      <Icon size={18} weight="fill"/>
-    </div>
-    <div className="min-w-0">
-      <div className="font-display font-black text-[16px] text-[#111827] leading-none">{title}</div>
-      <div className="text-[11px] text-gray-500 mt-0.5">{note}</div>
-    </div>
-  </div>
-);
-
-const TONE_BG = {
-  red:   "from-[#DC2626] to-[#B91C1C]",
-  blue:  "from-[#1E3A8A] to-[#1E40AF]",
-  amber: "from-[#B45309] to-[#92400E]",
-  green: "from-[#15803D] to-[#166534]",
-  slate: "from-[#111827] to-[#374151]",
-};
-const ServiceTile = ({ to, icon: Icon, title, desc, tone }) => (
-  <Link
-    to={to}
-    data-testid={`health-svc-${title.toLowerCase().replace(/\s+/g,"-")}`}
-    className="relative rounded-2xl overflow-hidden bg-white border border-gray-100 shadow-[0_6px_20px_rgba(0,0,0,0.04)] p-3 active:scale-[0.98] transition"
-  >
-    <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${TONE_BG[tone] || TONE_BG.red} text-white flex items-center justify-center`}>
-      <Icon size={20} weight="fill"/>
-    </div>
-    <div className="mt-3 text-[14px] font-bold text-[#111827] leading-tight">{title}</div>
-    <div className="text-[11px] text-gray-500 mt-0.5">{desc}</div>
-  </Link>
-);
-
-const BookingRow = ({ b, muted }) => {
-  const stamp = b.date || b.scheduled_at || b.created_at;
-  const when = stamp ? new Date(stamp).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  return (
-    <Link
-      to={`/me/health/bookings`}
-      className={`flex items-center gap-3 rounded-2xl bg-white border border-gray-100 shadow-[0_4px_14px_rgba(0,0,0,0.03)] px-3 py-3 active:scale-[0.995] transition ${muted ? "opacity-80" : ""}`}
-      data-testid={`health-bk-${b.id || b._id}`}
-    >
-      <div className="w-11 h-11 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
-        <Calendar size={20} weight="fill"/>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-bold text-[#111827] leading-tight truncate">
-          {b.service_name || b.title || b.provider_name || (b.category ? b.category.replace(/_/g," ") : "Booking")}
-        </div>
-        <div className="text-[11px] text-gray-500 mt-0.5 truncate">
-          {when}{b.status ? ` · ${b.status.replace(/_/g, " ")}` : ""}
-        </div>
-      </div>
-      <CaretRight size={14} className="text-gray-400 shrink-0"/>
-    </Link>
-  );
-};
-
-const EmptyLine = ({ text }) => (
-  <div className="mt-3 rounded-xl border border-dashed border-gray-200 bg-[#FAFAF7] p-4 text-center">
-    <div className="text-[12px] text-gray-500">{text}</div>
-  </div>
-);

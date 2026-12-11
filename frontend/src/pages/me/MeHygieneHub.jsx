@@ -1,25 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
-import { MePageTitle, MeSection, MeStagger } from "./MeUI";
 import { BagRequestModal } from "./MeDashboard";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import {
-  Recycle, ShoppingBag, Package, Truck, CheckCircle,
-  PaperPlaneTilt, CaretRight, Storefront, ClipboardText, Clock,
+  ShieldCheck, Recycle, Truck, Leaf, CalendarPlus, ClipboardText, Storefront, Package, FileText, Clock, ShoppingBag,
 } from "@phosphor-icons/react";
+import { BackLink, Hero, FeatureStrip, SectionHead, ServiceCard, ListLink, ART } from "./hub/HubUI";
 
 const COLOUR_HEX = {
   yellow: "#F5C518", blue: "#1E40AF", red: "#DC2626",
   white: "#F5F5F5", black: "#1F2937", green: "#15803D",
 };
 
-/**
- * /me/hygiene — Hygiene hub
- *   1. Waste Management SR (new / tracking / history)
- *   2. Biohazard Store
- *   3. Biohazard Bag Ordering (Request New Bags modal + orders list)
- */
+/** /me/hygiene — Hygiene Services hub (pickups, bag requests, biohazard store). */
 export default function MeHygieneHub() {
   const [wm, setWm] = useState({ open_count: 0, done_count: 0 });
   const [bag, setBag] = useState(null);
@@ -38,183 +31,83 @@ export default function MeHygieneHub() {
   };
 
   useEffect(() => {
-    Promise.all([
-      custApi.get("/me/service-requests").then(r => r.data || []).catch(() => []),
-    ]).then(([srs]) => {
-      const open = srs.filter(s => !["completed", "cancelled", "closed", "done"].includes((s.status || "").toLowerCase())).length;
-      const done = srs.length - open;
-      setWm({ open_count: open, done_count: done });
+    custApi.get("/me/service-requests").then(r => r.data || []).catch(() => []).then((srs) => {
+      const rows = Array.isArray(srs) ? srs : (srs.rows || []);
+      const open = rows.filter(s => !["completed", "cancelled", "closed", "done"].includes((s.status || "").toLowerCase())).length;
+      setWm({ open_count: open, done_count: rows.length - open });
       setLoading(false);
     });
     loadBags();
   }, []);
 
+  const quick = [
+    v("wm_new") && { to: "/me/requests?action=new", icon: CalendarPlus, title: "New Pickup Request", desc: "Schedule a home / clinic pickup", tone: "red", testid: "hyg-wm-new" },
+    v("wm_tracking") && { to: "/me/tracking", icon: Truck, title: "Track Pickup", desc: "See live status of active pickups", tone: "purple", testid: "hyg-wm-tracking" },
+    v("bag_new") && { onClick: () => setShowBagModal(true), icon: ClipboardText, title: "Request New Bags", desc: "Order QR-coded biohazard bags", tone: "green", testid: "hyg-bag-new" },
+  ].filter(Boolean);
+
   return (
     <div className="font-body pb-6" data-testid="me-hygiene">
-      <MePageTitle
-        eyebrow="Hygiene"
-        title={<>Clean home,<br/><span className="text-[#DC2626]">clean conscience</span></>}
-        subtitle="Waste pickups, biohazard supplies and safe disposal — all in one place."
-      />
+      <BackLink to="/me" label="Hygiene Services" testid="hygiene-back"/>
+      <Hero testid="hygiene-hero" t1="Safe & Compliant" t2="Waste Management"
+            sub="Schedule pickups, track requests and manage biomedical waste the right way." img={ART("hero_hygiene")}/>
+      <FeatureStrip testid="hygiene-features" items={[
+        { icon: ShieldCheck, label: "CPCB\nCompliant" }, { icon: Recycle, label: "Safe\nDisposal" },
+        { icon: Truck, label: "Scheduled\nPickup" }, { icon: Leaf, label: "Eco-friendly\nProcessing" }]}/>
 
-      <MeStagger stagger={40}>
-        {/* ── Section 1 · Waste Management ── */}
-        <MeSection className="mt-2">
-          <SectionHead icon={Recycle} title="Waste Management" note="Pickup service requests" />
-          <div className="grid grid-cols-3 gap-2 mt-2">
-            <StatPill label="Open" value={loading ? "—" : wm.open_count} tone="amber" testid="hyg-wm-open"/>
-            <StatPill label="Done" value={loading ? "—" : wm.done_count} tone="green" testid="hyg-wm-done"/>
-            <StatPill label="Total" value={loading ? "—" : (wm.open_count + wm.done_count)} tone="slate"/>
-          </div>
-          <div className="mt-3 space-y-2">
-            {v("wm_new") && <HubLink to="/me/requests?action=new" icon={PaperPlaneTilt} title="New pickup request" desc="Schedule a home / clinic pickup" tone="red" testid="hyg-wm-new"/>}
-            {v("wm_tracking") && <HubLink to="/me/tracking" icon={Truck} title="Tracking" desc="See live status of active pickups" tone="blue" testid="hyg-wm-tracking"/>}
-            {v("wm_history") && <HubLink to="/me/requests" icon={ClipboardText} title="History" desc="All past requests & certificates" tone="slate" testid="hyg-wm-history"/>}
-          </div>
-        </MeSection>
+      {quick.length > 0 && (<>
+        <SectionHead title="Quick Actions"/>
+        <div className="px-4 grid grid-cols-3 gap-2.5" data-testid="hygiene-quick">
+          {quick.map(q => <ServiceCard key={q.testid} {...q}/>)}
+        </div>
+      </>)}
 
-        {/* ── Section 2 · Biohazard Store ── */}
-        {(v("store_browse") || v("store_orders")) && (
-        <MeSection className="mt-6">
-          <SectionHead icon={Storefront} title="Biohazard Store" note="Certified supplies at your door" />
-          <div className="mt-3 space-y-2">
-            {v("store_browse") && <HubLink to="/me/services/biohazard" icon={Storefront} title="Browse store" desc="Sharps containers, PPE, spill kits" tone="red" testid="hyg-store-browse"/>}
-            {v("store_orders") && <HubLink to="/me/orders?category=biohazard" icon={Package} title="My orders" desc="Track deliveries & re-order" tone="slate" testid="hyg-store-orders"/>}
-          </div>
-        </MeSection>
-        )}
+      <SectionHead title="My Hygiene Requests" to="/me/requests" testid="hyg-view-all"/>
+      <div className="px-4 grid grid-cols-3 gap-2.5">
+        <Stat label="Open" value={loading ? "—" : wm.open_count} cls="bg-gradient-to-b from-[#FFF7E0] to-[#FFFBEF] text-[#7A5A11]" testid="hyg-wm-open"/>
+        <Stat label="Done" value={loading ? "—" : wm.done_count} cls="bg-gradient-to-b from-[#E8F7EC] to-[#F4FBF6] text-[#166534]" testid="hyg-wm-done"/>
+        <Stat label="Total" value={loading ? "—" : wm.open_count + wm.done_count} cls="bg-white border border-[#F3F4F6] text-[#0B1340]" testid="hyg-wm-total"/>
+      </div>
 
-        {/* ── Section 3 · Biohazard Bag Ordering ── */}
-        {(v("bag_new") || v("bag_kpi") || v("bag_history")) && (
-        <MeSection className="mt-6">
-          <SectionHead icon={ShoppingBag} title="Biohazard Bag Ordering" note="QR-coded bags · CPCB compliant" />
+      {v("bag_kpi") && bag && (bag.pending_bags != null || bag.balance_bags != null) && (
+        <div className="mx-4 mt-3 rounded-[20px] bg-[#FFF5F5] p-3 grid grid-cols-3 text-center" data-testid="hyg-bag-kpi">
+          <Mini k="Bag balance" v={bag.balance_bags ?? 0} testid="hyg-bag-balance"/>
+          <Mini k="Pending" v={bag.pending_bags ?? 0} red testid="hyg-bag-pending"/>
+          <Mini k="Delivered" v={bag.delivered_bags ?? 0} testid="hyg-bag-delivered"/>
+        </div>
+      )}
 
-          {/* Balance/pending/delivered mini KPI */}
-          {v("bag_kpi") && bag && (bag.pending_bags != null || bag.balance_bags != null || bag.delivered_bags != null) && (
-            <div className="mt-2 rounded-xl border border-[#F4C7B9] bg-[#FEF7F6] p-3 grid grid-cols-3 gap-2 text-center">
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.16em] text-[#7A2E18] font-bold">Balance</div>
-                <div className="text-lg font-black text-[#111827]" data-testid="hyg-bag-balance">{bag.balance_bags ?? 0}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.16em] text-[#7A2E18] font-bold">Pending</div>
-                <div className="text-lg font-black text-[#DC2626]" data-testid="hyg-bag-pending">{bag.pending_bags ?? 0}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.16em] text-[#7A2E18] font-bold">Delivered</div>
-                <div className="text-lg font-black text-[#15803D]" data-testid="hyg-bag-delivered">{bag.delivered_bags ?? 0}</div>
-              </div>
-            </div>
-          )}
+      <div className="px-4 mt-3 space-y-2.5">
+        {v("store_browse") && <ListLink to="/me/care-store" icon={Storefront} title="Biohazard Store" note="Certified supplies at your door" testid="hyg-store"/>}
+        {v("store_browse") && <ListLink to="/me/services/biohazard_store" icon={ShoppingBag} title="Browse Store" note="Sharps containers, PPE, spill kits" testid="hyg-store-browse"/>}
+        {v("store_orders") && <ListLink to="/me/orders?category=biohazard" icon={Package} title="My Orders" note="Track deliveries & re-order" tone="purple" testid="hyg-store-orders"/>}
+        {v("wm_history") && <ListLink to="/me/requests" icon={FileText} title="History" note="All past requests & certificates" tone="purple" testid="hyg-wm-history"/>}
+      </div>
 
-          <div className="mt-3 space-y-2">
-            {v("bag_new") && <button
-              type="button"
-              onClick={() => setShowBagModal(true)}
-              data-testid="hyg-bag-new"
-              className="w-full flex items-center gap-3 rounded-2xl bg-white border border-gray-100 shadow-[0_4px_14px_rgba(0,0,0,0.03)] px-3 py-3 active:scale-[0.995] transition text-left"
-            >
-              <div className="w-11 h-11 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
-                <PaperPlaneTilt size={20} weight="fill"/>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-bold text-[#111827] leading-tight">Request new bags</div>
-                <div className="text-[11px] text-gray-500 mt-0.5 truncate">Yellow / red / blue / white — admin approves</div>
-              </div>
-              <CaretRight size={14} className="text-gray-400 shrink-0"/>
-            </button>}
-          </div>
-
-          {/* Bag order history / tracking inline */}
-          {v("bag_history") && bagOrders.length > 0 && (
-            <div className="mt-4">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-bold px-1 mb-2 flex items-center gap-2">
-                <Clock size={11} weight="bold"/> Recent bag orders
-              </div>
-              <div className="space-y-2">
-                {bagOrders.map(o => <BagOrderRow key={o.id} o={o} />)}
-              </div>
-            </div>
-          )}
-        </MeSection>
-        )}
-
-        {/* Compliance strip */}
-        <MeSection className="mt-6">
-          <div className="rounded-2xl bg-gradient-to-br from-[#FEF7F6] to-[#FDECEA] border border-[#F4C7B9] p-4 flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-white shrink-0 flex items-center justify-center">
-              <CheckCircle size={20} weight="fill" className="text-[#DC2626]"/>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[13px] font-bold text-[#111827]">CPCB-compliant handling</div>
-              <div className="text-[11px] text-[#5C5A55] leading-snug mt-0.5">
-                Every pickup is bar-coded, weighed and issued with a certificate of safe disposal.
-              </div>
-            </div>
-          </div>
-        </MeSection>
-      </MeStagger>
+      {v("bag_history") && bagOrders.length > 0 && (
+        <div className="px-4 mt-5">
+          <div className="text-[11px] uppercase tracking-[0.18em] text-[#6B7280] font-bold mb-2 flex items-center gap-2"><Clock size={12} weight="bold"/> Recent bag orders</div>
+          <div className="space-y-2">{bagOrders.map(o => <BagOrderRow key={o.id} o={o}/>)}</div>
+        </div>
+      )}
 
       {showBagModal && (
-        <BagRequestModal
-          onClose={() => setShowBagModal(false)}
-          onCreated={() => { setShowBagModal(false); loadBags(); }}
-        />
+        <BagRequestModal onClose={() => setShowBagModal(false)} onCreated={() => { setShowBagModal(false); loadBags(); }}/>
       )}
     </div>
   );
 }
 
-// ── shared tiles ──────────────────────────────────────────────
-const SectionHead = ({ icon: Icon, title, note }) => (
-  <div className="flex items-center gap-2">
-    <div className="w-9 h-9 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
-      <Icon size={18} weight="fill"/>
-    </div>
-    <div className="min-w-0">
-      <div className="font-display font-black text-[16px] text-[#111827] leading-none">{title}</div>
-      <div className="text-[11px] text-gray-500 mt-0.5">{note}</div>
-    </div>
+const Stat = ({ label, value, cls, testid }) => (
+  <div className={`rounded-[18px] py-2.5 text-center shadow-[0_6px_16px_rgba(17,24,39,0.05)] ${cls}`} data-testid={testid}>
+    <div className="text-[13px] font-semibold">{label}</div>
+    <div className="font-display font-black text-[30px] leading-none mt-0.5">{value}</div>
   </div>
 );
-
-const StatPill = ({ label, value, tone, testid }) => {
-  const tones = {
-    amber: "bg-[#FFF8E6] text-[#7A5A11] border-[#F9E4B7]",
-    green: "bg-[#EEF7EC] text-[#1A3317] border-[#C6D4C2]",
-    slate: "bg-white text-[#111827] border-[#E5E2D9]",
-  };
-  return (
-    <div className={`rounded-xl border ${tones[tone]} px-2 py-2 text-center`} data-testid={testid}>
-      <div className="text-[9px] uppercase tracking-[0.18em] font-bold opacity-80">{label}</div>
-      <div className="text-lg font-black leading-tight">{value}</div>
-    </div>
-  );
-};
-
-const HubLink = ({ to, icon: Icon, title, desc, tone, testid }) => {
-  const tones = {
-    red: "bg-[#FEE2E2] text-[#DC2626]",
-    blue: "bg-[#E0EBFF] text-[#1E3A8A]",
-    slate: "bg-[#F3F4F6] text-[#111827]",
-  };
-  return (
-    <Link
-      to={to}
-      data-testid={testid}
-      className="flex items-center gap-3 rounded-2xl bg-white border border-gray-100 shadow-[0_4px_14px_rgba(0,0,0,0.03)] px-3 py-3 active:scale-[0.995] transition"
-    >
-      <div className={`w-11 h-11 rounded-xl ${tones[tone] || tones.slate} flex items-center justify-center shrink-0`}>
-        <Icon size={20} weight="fill"/>
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-bold text-[#111827] leading-tight">{title}</div>
-        <div className="text-[11px] text-gray-500 mt-0.5 truncate">{desc}</div>
-      </div>
-      <CaretRight size={14} className="text-gray-400 shrink-0"/>
-    </Link>
-  );
-};
+const Mini = ({ k, v, red, testid }) => (
+  <div><div className="text-[10px] uppercase tracking-[0.14em] text-[#9F1239] font-bold">{k}</div>
+    <div className={`text-[18px] font-black ${red ? "text-[#E11D2E]" : "text-[#0B1340]"}`} data-testid={testid}>{v}</div></div>
+);
 
 const BagOrderRow = ({ o }) => {
   const dot = COLOUR_HEX[(o.colour_code || "").toLowerCase()] || "#DC2626";

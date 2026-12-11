@@ -199,6 +199,8 @@ import Franchise from "./pages/franchise/Franchise";
 import MeLogin from "./pages/me/MeLogin";
 import MeSignup from "./pages/me/MeSignup";
 import MeLayout from "./pages/me/MeLayout";
+import { MeRentals, MeCareStore, MePharmacy, MeBookingsHub } from "./pages/me/hub/MeShopPages";
+import MeCheckout from "./pages/me/hub/MeCheckout";
 import MeDashboard from "./pages/me/MeDashboard";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
@@ -280,6 +282,20 @@ const RootGate = () => {
 
 // Iter 220 — Gate for modules that need a verified customer account.
 // Hygiene is behind this; Health / Daily Care / Profile remain open.
+// Home = the Health Services hub; verified customers also get their account cards below it.
+const MeHome = () => {
+  const { customer } = useCustAuth();
+  const healthOnly = (customer?.status || "").toLowerCase() === "health_only";
+  return (<>
+    <MeHealthLanding home/>
+    {!healthOnly && <MeDashboard embedded/>}
+  </>);
+};
+const MeBookingsHubRoute = () => {
+  const { customer } = useCustAuth();
+  return <MeBookingsHub healthOnly={(customer?.status || "").toLowerCase() === "health_only"}/>;
+};
+
 const VerifiedCustomerOnly = ({ moduleLabel, children }) => {
   const { customer } = useCustAuth();
   const status = (customer?.status || "").toLowerCase();
@@ -364,7 +380,12 @@ function App() {
               <Route path="/me/login" element={<MeLogin />} />
               <Route path="/me/signup" element={<MeSignup />} />
               <Route path="/me" element={<MeLayout />}>
-                <Route index element={<MeDashboard />} />
+                <Route index element={<MeHome />} />
+                <Route path="rentals" element={<MeRentals />} />
+                <Route path="care-store" element={<MeCareStore />} />
+                <Route path="pharmacy" element={<MePharmacy />} />
+                <Route path="checkout" element={<MeCheckout />} />
+                <Route path="my-bookings" element={<MeBookingsHubRoute />} />
                 {/* Iter 220f — Hygiene service pages are ALL gated behind
                     account verification (not just the /me/hygiene hub).
                     Requests, bookings, tracking, dues and certificates
