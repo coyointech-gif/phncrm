@@ -24,7 +24,10 @@ def _tid(request: Request) -> str:
 
 def _phone10(p: str) -> str:
     d = re.sub(r"\D", "", p or "")
-    d = d[-10:] if len(d) >= 10 else d
+    if len(d) == 12 and d.startswith("91"):
+        d = d[2:]
+    elif len(d) == 11 and d.startswith("0"):
+        d = d[1:]
     if not re.fullmatch(r"[6-9]\d{9}", d):
         raise HTTPException(400, "Enter a valid 10-digit mobile number")
     return d

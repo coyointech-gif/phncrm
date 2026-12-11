@@ -23,7 +23,7 @@ export const HomeGreeting = ({ name }) => {
   );
 };
 
-export const BmwBookCard = ({ locked, gate }) => (
+export const BmwBookCard = ({ locked, gate, lockText = "Verify to book" }) => (
   <section className="px-5 mt-5 me-fade-up" style={{ animationDelay: "60ms" }} data-testid="me-bmw-card">
     <div className="rounded-[22px] bg-[#FFF7F7] border border-[#FDE8E8] p-4 shadow-[0_6px_24px_rgba(220,38,38,0.06)]">
       <Link to={locked ? gate : "/me/hygiene"} className="flex items-center gap-4" data-testid="me-bmw-open">
@@ -38,7 +38,7 @@ export const BmwBookCard = ({ locked, gate }) => (
       </Link>
       <Link to={locked ? gate : "/me/requests?new=1"} data-testid={locked ? "me-book-pickup-locked" : "me-book-pickup"}
             className="mt-4 h-12 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-[16px] flex items-center justify-center gap-2 shadow-[0_10px_24px_rgba(220,38,38,0.28)] active:scale-[0.98] transition-transform">
-        {locked ? <><Lock size={16} weight="fill" /> Verify to book</> : <>Book a Pickup <ArrowRight size={16} weight="bold" /></>}
+        {locked ? <><Lock size={16} weight="fill" /> {lockText}</> : <>Book a Pickup <ArrowRight size={16} weight="bold" /></>}
       </Link>
     </div>
   </section>

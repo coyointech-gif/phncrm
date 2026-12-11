@@ -28,7 +28,7 @@ const QuickSignupAccess = ({ value, canEdit, onChange }) => (
       </div>
       {!canEdit && <div className="text-[11px] text-[#8A8780] mt-1" data-testid="cms-quick-signup-superadmin-only">Only a superadmin can change this.</div>}
     </div>
-    <ToggleBtn checked={!!value} disabled={!canEdit} onClick={() => onChange(!value)} testid="cms-quick-signup-toggle"/>
+    <ToggleBtn checked={!!value} disabled={!canEdit} onClick={() => onChange(!value)} testid="cms-quick-signup-toggle" labels={["All pages", "Health only"]}/>
   </div>
 );
 import {
@@ -310,7 +310,7 @@ const IconBtn = ({ icon: Icon, onClick, disabled, testid }) => (
   </button>
 );
 
-const ToggleBtn = ({ checked, disabled, onClick, testid }) => (
+const ToggleBtn = ({ checked, disabled, onClick, testid, labels = ["Visible", "Hidden"] }) => (
   <button
     onClick={onClick}
     disabled={disabled}
@@ -322,7 +322,7 @@ const ToggleBtn = ({ checked, disabled, onClick, testid }) => (
     } disabled:opacity-40 disabled:cursor-not-allowed`}
   >
     {checked ? <Eye size={12} weight="fill"/> : <EyeSlash size={12} weight="fill"/>}
-    {checked ? "Visible" : "Hidden"}
+    {checked ? labels[0] : labels[1]}
   </button>
 );
 

@@ -1,0 +1,45 @@
+{
+  "summary": "Tested the quick health sign-up end to end. Backend: 24/24 pytest pass (OTP validation, 409 dup, 429 resend cooldown, 5-wrong-attempt lockout, expiry, verify creates health_only + PIN login, saved-places custom/replace/lat-lng, /me fields, service-request 403, complete-profile once-only + non-health_only 400, CMS switch superadmin-only, admin list exclusion/filter). Frontend (390x844): /me/login redesign (all testids, eye toggle, Remember Me persists and prefills phone, Forgot Passcode reset flow with mismatch toast, old pin rejected / new pin works, Login with OTP form + back-to-pin, existing customer 9019069059 OTP login verified), /me/signup 3-step (validation toasts, dup box, dev code, wrong-OTP toast, 30s resend countdown, Leaflet map w/ draggable marker + Nominatim address, custom-name required toast, save -> /me/health with complete-profile banner), health_only lock with CMS OFF (only Health tab; /me,/me/hygiene,/me/requests,/me/wallet -> /me/health; profile/settings/customer-care/chat allowed), superadmin toggled cms-quick-signup-toggle + cms-save (persisted), switch ON shows all tabs and me-complete-profile-gate on hygiene/requests, /register?complete=1 skips OTP, prefilled, submits -> done 'Back to the app' -> hygiene shows me-verification-gate (status pending_verification, customer_code generated, pin kept). Plain /register still starts at phone OTP step. All core flows work; only minor UX/robustness issues found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/public/quick-signup/otp (_phone10)", "issue": "11+ digit input that is not a +91/0 prefix is silently truncated to the last 10 digits (e.g. '98765123011' -> 8765123011 accepted and OTP issued for a different number). Should only strip a leading 91/0 and otherwise reject."},
+      {"endpoint": "POST /api/me/bag-requests, /api/me/pickup-requests, /api/me/wallet/recharge/*", "issue": "Only /me/service-requests (and multi-book through it) has the health_only guard; other hygiene/waste endpoints have no status check, so a health_only customer can call them directly via API. The UI hides them, but the server does not block them."},
+      {"endpoint": "POST /api/public/quick-signup/otp", "issue": "The OTP doc is upserted on {tenant_id, phone} without purpose, so it overwrites any other OTP doc for that phone. Low impact because the phone must be new."},
+      {"endpoint": "POST /api/me/complete-profile", "issue": "The hard-duplicate result (_hard) from _build_normalized_and_detect is ignored, and the email is not checked for uniqueness at quick-signup/verify."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeSignup step 2 -> Edit details", "issue": "After 'Edit details', pressing Continue again within 30s re-requests the OTP, gets 429 ('Please wait 30 seconds...') and leaves the user stuck on step 1. They cannot go back to enter the code they already received. If the phone is unchanged, go back to step 2 without re-sending.", "selector": "[data-testid='signup-edit-details'], [data-testid='signup-continue']", "priority": "MEDIUM"},
+      {"component": "MeSignup step 1 email", "issue": "An invalid email ('bad@') is blocked by the browser's native type=email tooltip instead of the app's toast, which is inconsistent with the other validation messages.", "selector": "[data-testid='signup-email']", "priority": "LOW"},
+      {"component": "MeLogin OTP form", "issue": "'Resend code' is enabled right away with no 30s countdown. Going back to the passcode screen and tapping 'Login with OTP' again sent another code at once (2 'Code sent to your email' toasts).", "selector": "[data-testid='me-resend-otp'], [data-testid='me-forgot-pin']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/customer-app-cms Quick health sign-up access", "issues": ["The toggle button reads 'Visible' when ON. 'On / Off' or 'All pages / Health only' would be clearer."]},
+      {"screen": "/me/signup step 2", "issues": ["The stale step-1 toast ('Both passcodes must match') is still on screen after moving to step 2."]},
+      {"screen": "/me (switch ON, health_only)", "issues": ["The home BMW card says 'Verify to book' for health_only users; 'Complete profile' would match the gate."]},
+      {"screen": "/register?complete=1 review", "issues": ["Still shows 'Already have an account? Log in here', which does not apply when completing a profile."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter327_quick_signup.py", "/app/test_reports/pytest/iter327.xml"],
+  "action_items": [
+    "MeSignup: when going back via Edit details and the phone is unchanged, return to the OTP step (or keep the cooldown and step) instead of re-calling /quick-signup/otp and getting 429.",
+    "_phone10: accept only a 10-digit number or a +91/91/0 prefix; reject other lengths.",
+    "Add a health_only guard (403 'Complete your profile') to /me/bag-requests, /me/pickup-requests and the wallet recharge endpoints if hygiene must be fully locked.",
+    "Optional: add a resend countdown on the MeLogin OTP form; rename the CMS toggle label from 'Visible' to On/Off."
+  ],
+  "critical_code_review_comments": [
+    "quick_signup_routes: the OTP upsert key ignores purpose; the hard-duplicate result is ignored in complete_profile; there is a race where two verify calls in parallel could insert two customers (no unique index on phone_normalized?).",
+    "PublicRegister completeMode is decided only by whether a token exists in localStorage. If the token is expired, /me fails (toast 'Please log in again') but the form stays in completeMode, so submit will 401. Redirect to /me/login instead.",
+    "CRM reset (/crm/cms/customer-app/reset) by an admin/manager: check that it keeps quick_signup_browse_all (it overwrites with the default doc). It was not tested to avoid resetting the user's CMS."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter327_quick_signup.py"],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "~95% (all requested flows pass; 1 medium UX bug on edit-details/resend)"},
+  "seed_data_creation": "Created and then deleted quick_signup customers 9876512301 (pytest) and 9876512310 (UI), plus OTPs for 98765123xx and 8765123011. 9876512311 got only an OTP (deleted). CMS quick_signup_browse_all reset to false. Side effects left behind: audit log entries and customer_code sequence numbers consumed (Kochi + TH26L0001). The OTP login test for the existing customer 9019069059 sent 2 login-OTP emails to its real address (unavoidable via the UI flow) and left a login otp doc. Its PIN was NOT changed (the forgot flow was tested on the TEST customer only).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint tokens with core.create_access_token / create_customer_token (super id ae261b3a-cbc7-4e5b-aee9-cb953598d3e2, manager a0c632c2-14df-4c83-8eec-261c2bd0019d). Customer localStorage keys: rescigo_cust_token, rescigo_cust_user, rescigo_cust_remember_phone. Register selects: reg-state/reg-district/reg-lsgd/reg-ward; a ward with a parent chain exists via /api/public/locations (KAZHAKKUTTOM). The Health page shows a CMS 'rolling out soon' overlay (pre-existing). The pytest file cleans up its own phones 98765123(01-03).",
+  "rca of the issue": "Edit-details 429: MeSignup step-1 Continue always calls POST /quick-signup/otp; the backend enforces a 30s cooldown per phone, so going back and forward within 30s fails."
+}

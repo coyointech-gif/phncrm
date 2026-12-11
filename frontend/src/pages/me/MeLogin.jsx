@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, Navigate, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Phone, LockKey, ArrowRight, ChatText, CheckCircle } from "@phosphor-icons/react";
@@ -25,6 +25,12 @@ export default function MeLogin() {
   const [confirmPin, setConfirmPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [pendingCustomer, setPendingCustomer] = useState(null);
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
   if (customer) return <Navigate to="/me" replace />;
 
@@ -37,7 +43,9 @@ export default function MeLogin() {
   const reset = (v) => { setView(v); setOtp(""); setNewPin(""); setConfirmPin(""); setDevOtp(""); };
 
   const sendOtp = () => run(async () => {
+    if (cooldown > 0) return;
     const r = await custApi.post("/public/customer/login/otp", { phone: phone.trim() });
+    setCooldown(30);
     setDevOtp(r.data.dev_otp || "");
     toast.success(sentMsg(r.data));
   });
@@ -59,7 +67,12 @@ export default function MeLogin() {
       .finally(() => setLoading(false));
   };
 
-  const openOtp = async () => { if (!phoneOk()) return; reset("otp"); await sendOtp(); };
+  const openOtp = async () => {
+    if (!phoneOk()) return;
+    reset("otp");
+    if (cooldown > 0) { toast.info(`Use the code already sent, or resend in ${cooldown}s`); return; }
+    await sendOtp();
+  };
   const openForgot = () => {
     if (!phoneOk()) return;
     reset("forgot");
@@ -174,7 +187,8 @@ export default function MeLogin() {
               {loading ? "Verifying…" : <>Verify &amp; Login <ArrowRight size={20} weight="bold"/></>}
             </PrimaryBtn>
             <div className="flex justify-between text-[13px]">
-              <button type="button" onClick={sendOtp} disabled={loading} className="text-[#E11D2E] font-semibold" data-testid="me-resend-otp">Resend code</button>
+              <button type="button" onClick={sendOtp} disabled={loading || cooldown > 0} className="text-[#E11D2E] font-semibold disabled:text-[#9CA3AF]" data-testid="me-resend-otp">
+                {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}</button>
               <button type="button" onClick={() => reset("pin")} className="text-[#4B5563]" data-testid="me-back-to-pin">Use passcode instead</button>
             </div>
           </form>

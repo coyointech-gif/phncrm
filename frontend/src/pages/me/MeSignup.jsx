@@ -156,6 +156,7 @@ export default function MeSignup() {
   const [loading, setLoading] = useState(false);
   const [dup, setDup] = useState(false);
   const created = useRef(null);
+  const lastSent = useRef("");
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -172,6 +173,8 @@ export default function MeSignup() {
     try {
       const r = await custApi.post("/public/quick-signup/otp", body());
       setDevOtp(r.data.dev_otp || ""); setOtp(""); setCooldown(30);
+      lastSent.current = `${f.phone}|${f.email.trim()}`;
+      toast.dismiss();
       setSentTo(r.data.sent_via?.includes("sms") ? `by SMS to ${r.data.masked_phone}` : r.data.sent_via?.includes("email") ? "to your email" : `to ${r.data.masked_phone}`);
       setStep(1);
     } catch (e) {
@@ -190,6 +193,8 @@ export default function MeSignup() {
     if (f.pin.length !== 6) return toast.error("Passcode must be 6 digits");
     if (weakPin(f.pin)) return toast.error("Please pick a less predictable passcode");
     if (f.pin !== f.pin2) return toast.error("Both passcodes must match");
+    // Same number and a code already on its way → go straight back to the code screen.
+    if (cooldown > 0 && lastSent.current === `${f.phone}|${f.email.trim()}`) { toast.dismiss(); setStep(1); return; }
     sendCode();
   };
 
@@ -200,6 +205,7 @@ export default function MeSignup() {
       const r = await custApi.post("/public/quick-signup/verify", { ...body(), otp });
       localStorage.setItem(CUST_TOKEN_KEY, r.data.token);
       created.current = r.data.customer;
+      toast.dismiss();
       toast.success("Phone verified");
       setStep(2);
     } catch (e2) { toast.error(formatErr(e2)); }
@@ -218,7 +224,7 @@ export default function MeSignup() {
       <Stepper step={step}/>
       <AuthCard>
         {step === 0 && (
-          <form onSubmit={submitDetails} className="space-y-3" data-testid="signup-step-details">
+          <form onSubmit={submitDetails} noValidate className="space-y-3" data-testid="signup-step-details">
             <h2 className="font-display font-black text-[24px] text-[#0B1340]">Personal Details</h2>
             <p className="text-[14px] text-[#4B5563] -mt-2 mb-1">Tell us a little about yourself.</p>
             <AuthField icon={User} testid="signup-name" placeholder="Full Name" value={f.name} onChange={set("name")} autoComplete="name"/>

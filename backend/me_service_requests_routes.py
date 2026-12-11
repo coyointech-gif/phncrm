@@ -1237,6 +1237,8 @@ async def me_create_bag_request(body: MeBagRequestIn,
     the checkbox but a hostile client could unset it, so we reject any
     submission that omits `acknowledged=True`.
     """
+    if c.get("status") == "health_only":
+        raise HTTPException(403, "Complete your profile to use waste-management services")
     if not body.acknowledged:
         raise HTTPException(
             400,

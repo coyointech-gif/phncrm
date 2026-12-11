@@ -580,6 +580,8 @@ async def my_special_collection_dates(cust: dict = Depends(get_current_customer)
 # ---------------- Pickup requests ----------------
 @router.post("/me/pickup-requests")
 async def create_pickup(body: PickupRequestIn, cust: dict = Depends(get_current_customer)):
+    if cust.get("status") == "health_only":
+        raise HTTPException(403, "Complete your profile to use waste-management services")
     doc = {
         "id": new_id(),
         "tenant_id": cust["tenant_id"],

@@ -107,7 +107,7 @@ export default function MeDashboard() {
     <div className="font-body bg-[#FCFCFB] pb-6" data-testid="me-dashboard">
       <ReviewPrompt client={custApi}/>
       <HomeGreeting name={shortName} />
-      <BmwBookCard locked={isUnverified} gate={hygieneGate} />
+      <BmwBookCard locked={isUnverified} gate={hygieneGate} lockText={custStatus === "health_only" ? "Complete profile to book" : undefined} />
       <NextCollectionCard me={me} upcoming={upcoming} srs={srs} />
       <LivePickupCard srs={srs} locked={isUnverified} />
       <QuickServices locked={isUnverified} gate={hygieneGate} onRequestBags={() => setReqOpen(true)} />

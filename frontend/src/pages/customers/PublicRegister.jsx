@@ -838,8 +838,8 @@ export default function PublicRegister() {
           )}
         </div>
 
-        {/* Existing customer login — always visible at bottom */}
-        <div className="px-5 py-6 mt-2">
+        {/* Existing customer login — hidden while completing a quick sign-up profile */}
+        {!completeMode && <div className="px-5 py-6 mt-2">
           <div className="text-center text-[12px] text-gray-500">
             Already have an account?{" "}
             <Link to="/me/login" data-testid="reg-goto-login"
@@ -847,7 +847,7 @@ export default function PublicRegister() {
               Log in here
             </Link>
           </div>
-        </div>
+        </div>}
       </div>
 
       {/* Duplicate-phone modal */}
