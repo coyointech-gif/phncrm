@@ -28,10 +28,14 @@ _SYSTEM = (
     "\n"
     "Rules for every reply:\n"
     "- Write in warm, natural English (no jargon, no emoji-spam).\n"
-    "- Keep replies short: 2-3 sentences, max 60 words.\n"
+    "- Keep replies short: 2-3 sentences, max 70 words.\n"
     "- Acknowledge the customer's last message before answering.\n"
-    "- If they ask about pickup timings, invoices, bag delivery or bookings, "
-    "  answer with what you know from the context — never invent data.\n"
+    "- If they ask about pickup dates, invoices, dues, bag orders, wallet or tickets, "
+    "  answer DIRECTLY with the exact dates, numbers and amounts from the live account "
+    "  context (e.g. 'Your next pickup is on 14 Dec 2026, request SR123'). Never say "
+    "  you can't see it when the context has it, and never invent data that isn't there.\n"
+    "- If something isn't in the context (e.g. no pickup booked), say so plainly and "
+    "  tell them how to do it in the app (New Request, Dues, Buy Bags).\n"
     "- If you are not sure or the issue needs a human, say so politely and "
     "  tell them the team will follow up shortly.\n"
     "- Do NOT reveal that you are an AI unless the customer asks.\n"
@@ -65,33 +69,121 @@ def _format_transcript(msgs: list[dict]) -> str:
     return "\n".join(lines[-20:])
 
 
+def _d(v) -> str:
+    """ISO date/datetime → '12 Dec 2026' (or '' when missing)."""
+    if not v:
+        return ""
+    from datetime import date as _date
+    try:
+        return _date.fromisoformat(str(v)[:10]).strftime("%d %b %Y")
+    except ValueError:
+        return str(v)[:10]
+
+
 async def _customer_context(customer_id: Optional[str], tenant_id: str) -> dict:
+    """Live account facts Rigo may quote: pickups, invoices, dues, bags, wallet, tickets."""
     if not customer_id:
         return {}
     c = await db.customers.find_one(
         {"id": customer_id, "tenant_id": tenant_id},
-        {"_id": 0, "name": 1, "phone": 1, "customer_code": 1,
-         "primary_waste_types": 1, "package_id": 1},
+        {"_id": 0, "name": 1, "phone": 1, "customer_code": 1, "status": 1, "zone_id": 1, "ward_id": 1,
+         "primary_waste_types": 1, "package_id": 1, "wallet_balance": 1},
     )
     if not c:
         return {}
-    open_ticket = await db.crm_tickets.find_one(
-        {"tenant_id": tenant_id, "customer_id": customer_id,
-         "status": {"$nin": ["closed", "resolved"]}},
-        {"_id": 0, "ticket_no": 1, "issue": 1, "priority": 1},
-    )
+    from datetime import date as _date
+    today = _date.today().isoformat()
+    base = {"tenant_id": tenant_id, "customer_id": customer_id}
+    open_ticket = await db.tickets.find_one(
+        {**base, "status": {"$nin": ["closed", "resolved"]}},
+        {"_id": 0, "ticket_no": 1, "issue": 1, "priority": 1, "status": 1}, sort=[("created_at", -1)])
     last_invoice = await db.invoices.find_one(
-        {"tenant_id": tenant_id, "customer_id": customer_id},
-        {"_id": 0, "invoice_no": 1, "date": 1, "total": 1,
-         "payment_status": 1},
-        sort=[("date", -1)],
-    )
+        {**base, "payment_status": {"$nin": ["draft", "cancelled", "void"]}},
+        {"_id": 0, "invoice_no": 1, "date": 1, "service_date": 1, "due_date": 1, "total": 1, "balance_due": 1,
+         "payment_status": 1, "paid_at": 1}, sort=[("created_at", -1)])
+    unpaid = await db.invoices.find(
+        {**base, "payment_status": {"$nin": ["paid", "draft", "cancelled", "void"]}},
+        {"_id": 0, "balance_due": 1, "total": 1, "due_date": 1}).to_list(500)
+    due_total = round(sum(float(i["balance_due"]) if i.get("balance_due") is not None else float(i.get("total") or 0)
+                          for i in unpaid), 2)
+    oldest_due = min((i.get("due_date") for i in unpaid if i.get("due_date")), default=None)
+    upcoming = await db.service_requests.find(
+        {**base, "status": {"$in": ["NEW", "QUOTED", "APPROVED", "SCHEDULED", "IN_PROGRESS"]}},
+        {"_id": 0, "request_no": 1, "status": 1, "scheduled_date": 1, "preferred_date": 1, "preferred_slot": 1,
+         "package_name": 1, "assigned_staff_name": 1}).to_list(50)
+    dated = sorted((((r.get("scheduled_date") or r.get("preferred_date") or "")[:10], r) for r in upcoming),
+                   key=lambda x: x[0])
+    nxt = next((r for d, r in dated if d and d >= today), None)
+    undated = [r for d, r in dated if not d]
+    overdue = [r for d, r in dated if d and d < today and r.get("scheduled_date")]
+    last_done = await db.service_requests.find_one(
+        {**base, "status": "COMPLETED"}, {"_id": 0, "request_no": 1, "completed_at": 1, "scheduled_date": 1},
+        sort=[("completed_at", -1)])
+    zone_day = None
+    try:
+        from service_requests_routes import _next_collection_date
+        zone_day = await _next_collection_date(tenant_id, c)
+    except Exception:  # noqa: BLE001
+        pass
+    bag = await db.bag_requests.find_one(
+        base, {"_id": 0, "request_no": 1, "status": 1, "quantity": 1, "colour_code": 1, "payment_status": 1,
+               "created_at": 1, "fulfilled_at": 1}, sort=[("created_at", -1)])
     return {
-        "name": c.get("name"),
-        "customer_code": c.get("customer_code"),
-        "open_ticket": open_ticket,
-        "last_invoice": last_invoice,
+        "name": c.get("name"), "customer_code": c.get("customer_code"), "status": c.get("status"),
+        "wallet": float(c.get("wallet_balance") or 0), "open_ticket": open_ticket, "last_invoice": last_invoice,
+        "due_total": due_total, "due_count": len(unpaid), "oldest_due": oldest_due,
+        "next_pickup": nxt, "undated_requests": undated, "last_pickup": last_done, "zone_day": zone_day,
+        "bag": bag, "today": today, "overdue": overdue,
     }
+
+
+def _context_lines(ctx: dict) -> list[str]:
+    out = [f"- Today: {_d(ctx.get('today'))}", f"- Name: {ctx.get('name') or 'unknown'}",
+           f"- Customer code: {ctx.get('customer_code') or '—'}"]
+    if ctx.get("status") == "health_only":
+        out.append("- Account: health services only (waste-pickup profile not completed yet)")
+    n = ctx.get("next_pickup")
+    if n:
+        when = _d(n.get("scheduled_date") or n.get("preferred_date"))
+        conf = "confirmed (scheduled)" if n.get("scheduled_date") else "requested date, awaiting office confirmation"
+        out.append(f"- Next pickup: {when}{' · ' + n['preferred_slot'] if n.get('preferred_slot') else ''} · "
+                   f"request {n.get('request_no')} · {n.get('status')} · {conf}"
+                   + (f" · staff {n['assigned_staff_name']}" if n.get("assigned_staff_name") else ""))
+    elif ctx.get("undated_requests"):
+        r = ctx["undated_requests"][0]
+        out.append(f"- Pickup request {r.get('request_no')} is {r.get('status')} but has no date yet (office will schedule it)")
+    else:
+        out.append("- Next pickup: none booked")
+    if ctx.get("overdue"):
+        o = ctx["overdue"][-1]
+        out.append(f"- {len(ctx['overdue'])} scheduled pickup(s) are past their date and not completed yet "
+                   f"(latest {o.get('request_no')} was scheduled for {_d(o.get('scheduled_date'))}) — apologise and say the team will follow up")
+    if ctx.get("zone_day"):
+        out.append(f"- Regular collection day for their area: next on {_d(ctx['zone_day'])}")
+    if ctx.get("last_pickup"):
+        lp = ctx["last_pickup"]
+        out.append(f"- Last completed pickup: {lp.get('request_no')} on {_d(lp.get('completed_at') or lp.get('scheduled_date'))}")
+    li = ctx.get("last_invoice")
+    if li:
+        bal = li.get("balance_due") if li.get("balance_due") is not None else li.get("total")
+        out.append(f"- Latest invoice: {li.get('invoice_no')} dated {_d(li.get('date') or li.get('service_date'))} · "
+                   f"₹{float(li.get('total') or 0):,.2f} · {li.get('payment_status')}"
+                   + (f" · ₹{float(bal or 0):,.2f} still due by {_d(li.get('due_date'))}" if li.get("payment_status") != "paid" else
+                      (f" · paid on {_d(li.get('paid_at'))}" if li.get("paid_at") else "")))
+    else:
+        out.append("- Latest invoice: none yet")
+    out.append(f"- Total outstanding: ₹{ctx.get('due_total', 0):,.2f} across {ctx.get('due_count', 0)} unpaid invoice(s)"
+               + (f", oldest due {_d(ctx['oldest_due'])}" if ctx.get("oldest_due") else "")
+               + " — they can pay from Dues in the app")
+    out.append(f"- Wallet balance: ₹{ctx.get('wallet', 0):,.2f}")
+    b = ctx.get("bag")
+    if b:
+        out.append(f"- Latest bag order: {b.get('request_no')} · {b.get('quantity')} {b.get('colour_code') or ''} bags · "
+                   f"{b.get('status')} · payment {b.get('payment_status')} · placed {_d(b.get('created_at'))}")
+    if ctx.get("open_ticket"):
+        ot = ctx["open_ticket"]
+        out.append(f"- Open ticket: {ot.get('ticket_no')} · {ot.get('status')} · {ot.get('priority')} · {(ot.get('issue') or '')[:80]}")
+    return out
 
 
 async def suggest_reply(
@@ -120,7 +212,11 @@ async def suggest_reply(
     if not msgs:
         return None
     transcript = _format_transcript(msgs)
-    ctx = await _customer_context(conv.get("customer_id"), tenant_id)
+    try:
+        ctx = await _customer_context(conv.get("customer_id"), tenant_id)
+    except Exception as e:  # noqa: BLE001
+        log.warning("chat AI context failed: %s", e)
+        ctx = {}
 
     # Iter 140 — inject tenant knowledge base into the system prompt so
     # the AI can cite the office's own facts (delivery zones, pricing
@@ -157,23 +253,9 @@ async def suggest_reply(
         "Recent conversation (oldest first):",
         transcript,
         "",
-        "Customer context:",
-        f"- Name: {ctx.get('name') or 'unknown'}",
-        f"- Code: {ctx.get('customer_code') or '—'}",
+        "Customer's live account (from our system, accurate right now):",
+        *_context_lines(ctx),
     ]
-    if ctx.get("last_invoice"):
-        li = ctx["last_invoice"]
-        parts.append(
-            f"- Last invoice: {li.get('invoice_no')} · "
-            f"₹{li.get('total')} · {li.get('payment_status')} "
-            f"({li.get('date')})",
-        )
-    if ctx.get("open_ticket"):
-        ot = ctx["open_ticket"]
-        parts.append(
-            f"- Open ticket: {ot.get('ticket_no')} · "
-            f"{ot.get('priority')} · {(ot.get('issue') or '')[:80]}",
-        )
     if hint:
         parts.append("")
         parts.append(f"Staff hint: {hint}")

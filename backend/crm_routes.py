@@ -868,6 +868,11 @@ def _is_hidden_for_client(t: dict) -> bool:
     return age_days >= CLIENT_HIDE_AFTER_DAYS
 
 
+async def _ticket_rating_enabled(tid: str) -> bool:
+    from ticket_rating_routes import rating_enabled
+    return await rating_enabled(tid)
+
+
 @router.get("/me/tickets")
 async def me_list_tickets(cust: dict = Depends(get_current_customer)):
     """Customer-side list of their own tickets. Trims tickets that were
@@ -895,6 +900,7 @@ async def me_list_tickets(cust: dict = Depends(get_current_customer)):
         "hide_after_days": CLIENT_HIDE_AFTER_DAYS,
         "tickets": visible,
         "support_phone": tenant.get("support_phone") or None,
+        "rating_enabled": await _ticket_rating_enabled(cust["tenant_id"]),
     }
 
 
@@ -914,7 +920,7 @@ async def me_ticket_detail(tid: str, cust: dict = Depends(get_current_customer))
         {"tenant_id": cust["tenant_id"], "ticket_id": tid},
         {"_id": 0},
     ).sort("created_at", 1).to_list(500)
-    return {"ticket": ticket, "replies": replies}
+    return {"ticket": ticket, "replies": replies, "rating_enabled": await _ticket_rating_enabled(cust["tenant_id"])}
 
 
 # ============= TICKET EXPORT =============

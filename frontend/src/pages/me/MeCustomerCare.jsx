@@ -12,7 +12,7 @@ import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
   ChatCircleDots, Ticket, Warning, CheckCircle, Clock, X,
-  Info, PaperPlaneTilt, CaretRight, Microphone, ArrowLeft, Headset, ArrowRight, Phone,
+  Info, PaperPlaneTilt, CaretRight, Microphone, ArrowLeft, Headset, ArrowRight, Phone, Star,
 } from "@phosphor-icons/react";
 import { GrievanceLauncher } from "./MeDashboard";
 
@@ -200,6 +200,11 @@ function TicketCard({ t, onOpen }) {
         <CaretRight size={12} className="ml-auto text-[#8A8780]"/>
       </div>
       <div className="text-[14px] text-[#111827] mt-1 line-clamp-2">{t.issue}</div>
+      {t.customer_rating && (
+        <div className="mt-1 inline-flex items-center gap-0.5" data-testid={`me-cc-ticket-rating-${t.id}`}>
+          {[1, 2, 3, 4, 5].map((i) => <Star key={i} size={12} weight={t.customer_rating.stars >= i ? "fill" : "regular"} className={t.customer_rating.stars >= i ? "text-[#F59E0B]" : "text-[#D1D5DB]"}/>)}
+        </div>
+      )}
       <div className="flex items-center justify-between mt-1.5">
         <div className="text-[10px] text-[#8A8780]">
           Filed {new Date(t.created_at).toLocaleDateString()}
@@ -220,6 +225,52 @@ function TicketCard({ t, onOpen }) {
 }
 
 // -------- Ticket detail — replies thread + full context --------
+const RATE_WORDS = ["", "Very poor", "Poor", "Okay", "Good", "Excellent"];
+
+/** Closed ticket → "How did we handle this?" 1-5 stars + optional comment (once). */
+function TicketRating({ ticket, onRated }) {
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const done = ticket.customer_rating;
+  const submit = async () => {
+    if (!stars) return toast.error("Tap a star to rate");
+    setBusy(true);
+    try {
+      const r = await custApi.post(`/me/tickets/${ticket.id}/rating`, { stars, comment: comment.trim() || null });
+      onRated(r.data.customer_rating);
+      toast.success("Thanks for rating our support!");
+    } catch (e) { toast.error(formatErr(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="mt-3 rounded-[18px] bg-[#FFFBEB] border border-[#FDE68A] p-3" data-testid="me-cc-rating">
+      <div className="text-[14px] font-bold text-[#0B1340]">{done ? "Your rating" : "How did we handle this?"}</div>
+      <div className="flex items-center gap-1.5 mt-1.5">
+        {[1, 2, 3, 4, 5].map((i) => {
+          const on = (done ? done.stars : stars) >= i;
+          return (
+            <button key={i} type="button" disabled={!!done} onClick={() => setStars(i)} aria-label={`${i} star`} data-testid={`me-cc-rate-star-${i}`}
+                    className="active:scale-90 transition-transform disabled:cursor-default">
+              <Star size={30} weight={on ? "fill" : "regular"} className={on ? "text-[#F59E0B]" : "text-[#D1D5DB]"}/>
+            </button>
+          );
+        })}
+        <span className="ml-1 text-[12px] font-semibold text-[#92400E]" data-testid="me-cc-rate-word">{RATE_WORDS[done ? done.stars : stars]}</span>
+      </div>
+      {done ? (done.comment && <div className="mt-1.5 text-[12px] text-[#374151] italic" data-testid="me-cc-rate-comment-view">“{done.comment}”</div>) : (<>
+        {stars > 0 && (
+          <textarea rows={2} maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} data-testid="me-cc-rate-comment"
+                    placeholder={stars <= 2 ? "What went wrong? (optional)" : "Anything to add? (optional)"}
+                    className="mt-2 w-full rounded-xl border border-[#FDE68A] bg-white px-3 py-2 text-[13px] outline-none focus:border-[#F59E0B] resize-none"/>
+        )}
+        <button type="button" onClick={submit} disabled={busy || !stars} data-testid="me-cc-rate-submit"
+                className="mt-2 h-10 px-5 rounded-full bg-[#E11D2E] text-white text-[13px] font-semibold disabled:opacity-40">{busy ? "Sending…" : "Submit rating"}</button>
+      </>)}
+    </div>
+  );
+}
+
 function MeTicketDetail({ ticketId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
@@ -269,6 +320,9 @@ function MeTicketDetail({ ticketId, onBack }) {
             <CheckCircle size={10} weight="fill" className="inline-block mr-0.5"/>
             Marked {ticket.status} on {new Date(ticket.resolved_at || ticket.closed_at).toLocaleDateString()}
           </div>
+        )}
+        {isDone && (data.rating_enabled || ticket.customer_rating) && (
+          <TicketRating ticket={ticket} onRated={(cr) => setData((d) => ({ ...d, ticket: { ...d.ticket, customer_rating: cr } }))}/>
         )}
         {ticket.resolution && (
           <div className="mt-2 p-2 rounded bg-[#FEE2E2] border border-[#FEE2E2] text-[12px]">

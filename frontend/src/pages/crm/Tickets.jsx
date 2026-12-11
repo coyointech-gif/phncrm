@@ -15,6 +15,7 @@ import {
   Microphone, Warning, Trash, Robot, Sparkle, CircleNotch, CaretDown, CaretUp,
 } from "@phosphor-icons/react";
 import { dmy } from "../../lib/dates";
+import TicketRatingsPanel, { StarsRow } from "../../components/TicketRatingsPanel";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
 const AGE_OPTIONS = [["", "Any age"], ["today", "Today"], ["newer_2d", "Last 2 days"], ["newer_7d", "Last 7 days"],
@@ -295,6 +296,7 @@ export default function Tickets() {
         </div>
       )}
     >
+      <TicketRatingsPanel canToggle={["superadmin", "admin"].includes(user?.role)}/>
       {/* Iter 98 — sub-tabs: All Tickets / Assigned to me */}
       <div className="mb-4 flex items-center gap-1 border-b border-[#E5E2D9]">
         {[
@@ -672,6 +674,11 @@ function Row({ t, zebra, canEdit, onStatus, onEdit, now,
         ) : t.ticket_no}
         {t.is_walkin && (
           <div className="text-[9px] uppercase tracking-[0.16em] text-[#8A8780] mt-0.5">walk-in</div>
+        )}
+        {t.customer_rating && (
+          <div className="mt-0.5" title={t.customer_rating.comment || `${t.customer_rating.stars}★ customer rating`} data-testid={`tkt-rating-${t.id}`}>
+            <StarsRow v={t.customer_rating.stars} size={10}/>
+          </div>
         )}
       </td>
       <td className="px-4 py-3">
