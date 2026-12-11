@@ -38,7 +38,7 @@ const BOTTOM_TABS = [
 ];
 const HEALTH_ONLY_TABS = new Set(["home", "bookings", "checkout"]);
 // Pages that show the 4 service tabs; value = tab to highlight when the URL isn't the tab itself.
-const HUB_PAGES = { "/me": "none", "/me/health": "health", "/me/hygiene": "hygiene", "/me/rentals": "rentals", "/me/care-store": "store", "/me/pharmacy": "health" };
+const HUB_PAGES = { "/me": "none", "/me/health": "health", "/me/hygiene": "hygiene", "/me/rentals": "rentals", "/me/care-store": "store", "/me/pharmacy": "health", "/me/care": "none", "/me/hygiene/bags": "hygiene" };
 
 const PROFILE_MENU = [
   { key: "menu_profile",  to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },
@@ -245,7 +245,7 @@ export default function MeLayout() {
         <LocationUpdatePrompt/>
 
         {/* ── Floating chat FAB (hidden on /chat, auto-hides while scrolling) ── */}
-        {!["/me/chat", "/me/checkout", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
+        {!["/me/chat", "/me/checkout", "/me/hygiene/bags", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
           <Link
             to="/me/chat"
             data-testid="me-chat-fab"

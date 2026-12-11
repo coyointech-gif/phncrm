@@ -202,6 +202,7 @@ import MeLayout from "./pages/me/MeLayout";
 import { MeRentals, MeCareStore, MePharmacy, MeBookingsHub } from "./pages/me/hub/MeShopPages";
 import MeCheckout from "./pages/me/hub/MeCheckout";
 import MeHomeHub from "./pages/me/hub/MeHomeHub";
+import MeBagPurchase from "./pages/me/hub/MeBagPurchase";
 import MeDashboard from "./pages/me/MeDashboard";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
@@ -407,6 +408,7 @@ function App() {
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
                 <Route path="hygiene" element={<VerifiedCustomerOnly moduleLabel="Hygiene"><MeHygieneHub /></VerifiedCustomerOnly>} />
+                <Route path="hygiene/bags" element={<VerifiedCustomerOnly moduleLabel="Hygiene"><MeBagPurchase /></VerifiedCustomerOnly>} />
                 <Route path="care" element={<MeDailyCareHub />} />
                 <Route path="settings" element={<MeSettings />} />
                 <Route path="health" element={<MeHealthLanding />} />

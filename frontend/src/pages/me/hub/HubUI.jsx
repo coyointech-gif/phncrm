@@ -8,6 +8,7 @@ import {
 import { cart } from "../../../lib/cart";
 
 export const ART = (n) => `/app-art/${n}.webp`;
+export const bannerImg = (u) => (u && u.startsWith("/api/") ? `${process.env.REACT_APP_BACKEND_URL}${u}` : u);
 export const RED = "#E11D2E";
 export const NAVY = "#0B1340";
 

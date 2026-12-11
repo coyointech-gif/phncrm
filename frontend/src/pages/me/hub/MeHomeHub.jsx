@@ -9,7 +9,7 @@ import { custApi, formatErr } from "../../../lib/customerApi";
 import { useCustAuth } from "../../../lib/customerAuth";
 import { useSavedPlaces, AddPlaceSheet } from "../../../components/SavedPlaces";
 import { placeIcon } from "../../../components/PlaceMapEditor";
-import { SectionHead, ServiceCard, ActionRow, ArtImage, ART } from "./HubUI";
+import { SectionHead, ServiceCard, ActionRow, ArtImage, bannerImg } from "./HubUI";
 
 const inr = (n) => `₹${Math.round(Number(n || 0)).toLocaleString("en-IN")}`;
 
@@ -72,43 +72,51 @@ function LocationPicker() {
   );
 }
 
-const SLIDES = [
-  { img: "home_banner", t: ["Complete Healthcare", "& Waste Management"], r: "in One Platform", sub: "Safe. Compliant. Reliable.", to: "/me/health" },
-  { img: "hero_pharmacy", t: ["Medicines Delivered"], r: "to Your Door", sub: "Genuine medicines & health essentials.", to: "/me/pharmacy" },
-  { img: "hero_rentals", t: ["Medical Equipment"], r: "on Rent", sub: "Beds, wheelchairs, oxygen & more.", to: "/me/rentals" },
-  { img: "hero_store", t: ["Hygiene & Safety"], r: "Supplies Store", sub: "Biohazard bags, PPE & disposables.", to: "/me/care-store" },
+const FALLBACK = [
+  { id: "f1", image_url: "/app-art/home_banner.webp", title: "Complete Healthcare\n& Waste Management", highlight: "in One Platform", subtitle: "Safe. Compliant. Reliable.", link: "/me/health" },
 ];
 
 function HeroCarousel() {
+  const [slides, setSlides] = useState(null);
   const [i, setI] = useState(0);
   const touch = useRef(null);
-  useEffect(() => { const t = setInterval(() => setI((x) => (x + 1) % SLIDES.length), 5000); return () => clearInterval(t); }, []);
+  useEffect(() => { custApi.get("/me/cms/home-banners").then((r) => setSlides(r.data.banners || [])).catch(() => setSlides(FALLBACK)); }, []);
+  const n = slides?.length || 0;
+  useEffect(() => { if (n < 2) return undefined; const t = setInterval(() => setI((x) => (x + 1) % n), 5000); return () => clearInterval(t); }, [n]);
+  if (slides && !n) return null;
   return (
     <section className="mx-4 mt-4 relative overflow-hidden rounded-[26px] bg-gradient-to-br from-white via-[#FFF5F6] to-[#FDE8EB] shadow-[0_10px_30px_rgba(17,24,39,0.07)] border border-[#FCE7EA] h-[190px]"
              data-testid="home-hero"
              onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
-             onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(d) > 40) setI((x) => (x + (d < 0 ? 1 : SLIDES.length - 1)) % SLIDES.length); }}>
+             onTouchEnd={(e) => { const d = e.changedTouches[0].clientX - (touch.current ?? 0); if (n > 1 && Math.abs(d) > 40) setI((x) => (x + (d < 0 ? 1 : n - 1)) % n); }}>
       <svg className="absolute -right-6 -bottom-10 w-[75%] h-[85%] text-[#E11D2E]" viewBox="0 0 300 160" fill="none" aria-hidden>
         <path d="M0 160 C 90 150, 170 110, 300 30 L300 160 Z" fill="currentColor" opacity=".9"/>
       </svg>
-      {SLIDES.map((s, k) => (
-        <Link key={s.img} to={s.to} data-testid={`home-hero-slide-${k}`} aria-hidden={k !== i}
-              className={`absolute inset-0 flex transition-opacity duration-500 ${k === i ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
-          <div className="relative z-10 w-[58%] pl-5 pt-5">
-            <div className="font-display font-black text-[20px] leading-[1.1] text-[#0B1340]">
-              {s.t.map((l) => <div key={l}>{l}</div>)}<div className="text-[#E11D2E]">{s.r}</div>
+      {(slides || []).map((s, k) => {
+        const ext = s.link?.startsWith("https://");
+        const Cmp = ext ? "a" : Link;
+        const linkProps = ext ? { href: s.link, target: "_blank", rel: "noopener noreferrer" } : { to: s.link || "/me" };
+        return (
+          <Cmp key={s.id || k} {...linkProps} data-testid={`home-hero-slide-${k}`} aria-hidden={k !== i % n}
+               className={`absolute inset-0 flex transition-opacity duration-500 ${k === i % n ? "opacity-100" : "opacity-0 pointer-events-none"}`}>
+            <div className="relative z-10 w-[58%] pl-5 pt-5">
+              <div className="font-display font-black text-[20px] leading-[1.1] text-[#0B1340] whitespace-pre-line">
+                {s.title}{s.highlight && <div className="text-[#E11D2E]">{s.highlight}</div>}
+              </div>
+              {s.subtitle && <div className="mt-2 text-[12px] text-[#374151]">{s.subtitle}</div>}
             </div>
-            <div className="mt-2 text-[12px] text-[#374151]">{s.sub}</div>
-          </div>
-          <ArtImage src={ART(s.img)} className="absolute right-2 top-3 bottom-6 w-[44%]" glow={false}/>
-        </Link>
-      ))}
-      <div className="absolute left-5 bottom-3.5 z-10 flex gap-1.5" data-testid="home-hero-dots">
-        {SLIDES.map((s, k) => (
-          <button key={s.img} type="button" onClick={() => setI(k)} aria-label={`Slide ${k + 1}`} data-testid={`home-hero-dot-${k}`}
-                  className={`h-2 rounded-full transition-all duration-300 ${k === i ? "w-5 bg-[#E11D2E]" : "w-2 bg-[#D1D5DB]"}`}/>
-        ))}
-      </div>
+            {s.image_url && <ArtImage src={bannerImg(s.image_url)} className="absolute right-2 top-3 bottom-6 w-[44%]" glow={false}/>}
+          </Cmp>
+        );
+      })}
+      {n > 1 && (
+        <div className="absolute left-5 bottom-3.5 z-10 flex gap-1.5" data-testid="home-hero-dots">
+          {slides.map((s, k) => (
+            <button key={s.id || k} type="button" onClick={() => setI(k)} aria-label={`Slide ${k + 1}`} data-testid={`home-hero-dot-${k}`}
+                    className={`h-2 rounded-full transition-all duration-300 ${k === i % n ? "w-5 bg-[#E11D2E]" : "w-2 bg-[#D1D5DB]"}`}/>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -123,7 +131,7 @@ export default function MeHomeHub({ healthOnly }) {
 
   const featured = [
     !healthOnly && { to: "/me/requests?action=new", icon: Biohazard, title: "Biomedical\nWaste Collection", desc: "Compliant, safe and scheduled disposal", tone: "red", color: "#111827", testid: "home-feat-waste" },
-    !healthOnly && { to: "/me/care-store", icon: ShoppingBag, title: "Buy\nBiohazard Bags", desc: "Certified, leak-proof and CPCB compliant", tone: "orange", color: "#E11D2E", testid: "home-feat-bags" },
+    !healthOnly && { to: "/me/hygiene/bags", icon: ShoppingBag, title: "Buy\nBiohazard Bags", desc: "Certified, leak-proof and CPCB compliant", tone: "orange", color: "#E11D2E", testid: "home-feat-bags" },
     { to: "/me/rentals", icon: Bed, title: "Medical\nEquipment Rental", desc: "Beds, wheelchairs, oxygen and more", tone: "purple", color: "#7C3AED", testid: "home-feat-rentals" },
     { to: "/me/pharmacy", icon: FirstAid, title: "Buy\nEmergency Medicine", desc: "Order essential medicines quickly", tone: "green", color: "#16A34A", testid: "home-feat-medicine" },
     { to: "/me/health/ambulance", icon: Ambulance, title: "Book\nAmbulance", desc: "Emergency & patient transportation", tone: "blue", color: "#E11D2E", testid: "home-feat-ambulance" },

@@ -43,7 +43,7 @@ export default function MeHygieneHub() {
   const quick = [
     v("wm_new") && { to: "/me/requests?action=new", icon: CalendarPlus, title: "New Pickup Request", desc: "Schedule a home / clinic pickup", tone: "red", testid: "hyg-wm-new" },
     v("wm_tracking") && { to: "/me/tracking", icon: Truck, title: "Track Pickup", desc: "See live status of active pickups", tone: "purple", testid: "hyg-wm-tracking" },
-    v("bag_new") && { onClick: () => setShowBagModal(true), icon: ClipboardText, title: "Request New Bags", desc: "Order QR-coded biohazard bags", tone: "green", testid: "hyg-bag-new" },
+    v("bag_new") && { to: "/me/hygiene/bags", icon: ClipboardText, title: "Request New Bags", desc: "Order QR-coded biohazard bags", tone: "green", testid: "hyg-bag-new" },
   ].filter(Boolean);
 
   return (

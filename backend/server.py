@@ -427,6 +427,8 @@ from sms_gateway import router as sms_gateway_router  # noqa: E402
 from quick_signup_routes import router as quick_signup_router  # noqa: E402
 api_router.include_router(quick_signup_router)
 api_router.include_router(sms_gateway_router)
+from home_banner_routes import router as home_banner_router  # noqa: E402
+api_router.include_router(home_banner_router)
 api_router.include_router(staff_review_router)
 api_router.include_router(maps_route_router)
 api_router.include_router(customer_due_link_router)

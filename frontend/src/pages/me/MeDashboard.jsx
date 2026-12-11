@@ -163,18 +163,74 @@ function formatSpecialDate(iso) {
   } catch { return iso; }
 }
 
-const BAG_REQUEST_ACK_VERSION = "2026-07-11-v1";
-const BMW_PALETTE = [
+export const BAG_REQUEST_ACK_VERSION = "2026-07-11-v1";
+export const BMW_PALETTE = [
   { v: "yellow", label: "Yellow", swatch: "#F5C518" },
   { v: "blue",   label: "Blue",   swatch: "#1E5FA0" },
   { v: "red",    label: "Red",    swatch: "#C0392B" },
   { v: "white",  label: "White",  swatch: "#F4F4F4" },
 ];
-const GEN_PALETTE = [
+export const GEN_PALETTE = [
   { v: "black",  label: "Black",  swatch: "#1A1A1A" },
   { v: "grey",   label: "Grey",   swatch: "#7A7A7A" },
 ];
-const QTY_OPTIONS = [10, 20, 50, 100];
+export const QTY_OPTIONS = [10, 20, 50, 100];
+
+export const BagAckDeclaration = () => (
+  <div className="mt-3 max-h-56 overflow-y-auto text-[11px] leading-relaxed text-[#3A3A3A] space-y-2 pr-1"
+       data-testid="me-bag-req-declaration">
+    <p className="font-semibold text-[12px] text-[#1A1A1A]">QR-Coded Bag Issue Declaration</p>
+    <p>I acknowledge receipt of the QR-coded waste collection bags issued by Rescigo Health. I understand and agree that:</p>
+    <ul className="list-disc pl-4 space-y-0.5">
+      <li>Each QR-coded bag carries a unique identity assigned to my customer account.</li>
+      <li>The QR-coded bags remain assigned exclusively to my registered account until officially collected by Rescigo Health.</li>
+      <li>I shall store all issued bags securely.</li>
+      <li>I shall not exchange, transfer, lend, sell, or hand over the QR-coded bags to any unauthorized person, organization, or waste collector.</li>
+      <li>I shall not tamper with, alter, remove, or damage the QR labels.</li>
+    </ul>
+    <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Customer Responsibility Before Collection</p>
+    <p>Until the QR-coded bag is scanned and officially accepted by an authorized Rescigo Health collection staff, the custody and security of the bag and its contents remain entirely my responsibility.</p>
+    <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Unauthorized Transfer</p>
+    <p>I understand that handing over Rescigo-issued QR-coded bags to unauthorized individuals, agencies, or waste handlers may:</p>
+    <ul className="list-disc pl-4 space-y-0.5">
+      <li>break the digital Chain of Custody,</li>
+      <li>compromise waste traceability,</li>
+      <li>affect regulatory compliance,</li>
+      <li>result in suspension of my registration.</li>
+    </ul>
+    <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Company&rsquo;s Responsibility</p>
+    <p>Rescigo Health assumes responsibility for the waste only after:</p>
+    <ul className="list-disc pl-4 space-y-0.5">
+      <li>successful QR verification,</li>
+      <li>official collection by authorized staff,</li>
+      <li>digital acceptance into the Rescigo system.</li>
+    </ul>
+    <p>Any loss, misuse, theft, damage, substitution, or unauthorized transfer before official collection remains the responsibility of the customer.</p>
+    <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">3. Chain of Custody Declaration</p>
+    <p>I understand that the integrity of the QR-based Chain of Custody depends upon maintaining the assigned QR-coded bags without alteration. I agree that:</p>
+    <ul className="list-disc pl-4 space-y-0.5">
+      <li>only the original assigned QR bags shall be used,</li>
+      <li>no duplicate QR labels shall be created,</li>
+      <li>no QR labels shall be removed or replaced,</li>
+      <li>every collection shall be completed only through the official Rescigo platform.</li>
+    </ul>
+    <p>Failure to comply may result in suspension or cancellation of services.</p>
+    <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">4. Digital Consent</p>
+    <p>I consent to Rescigo Health:</p>
+    <ul className="list-disc pl-4 space-y-0.5">
+      <li>storing my registration information,</li>
+      <li>maintaining digital waste collection records,</li>
+      <li>generating electronic certificates,</li>
+      <li>generating electronic invoices,</li>
+      <li>using QR-based tracking,</li>
+      <li>capturing GPS coordinates during collection,</li>
+      <li>recording collection timestamps,</li>
+      <li>maintaining disposal records for regulatory compliance.</li>
+    </ul>
+  </div>
+);
+
+
 
 export function BagRequestModal({ onClose, onCreated }) {
   const [f, setF] = useState({
@@ -499,57 +555,7 @@ export function BagRequestModal({ onClose, onCreated }) {
               </span>
             </label>
             {showFull && (
-              <div className="mt-3 max-h-56 overflow-y-auto text-[11px] leading-relaxed text-[#3A3A3A] space-y-2 pr-1"
-                   data-testid="me-bag-req-declaration">
-                <p className="font-semibold text-[12px] text-[#1A1A1A]">QR-Coded Bag Issue Declaration</p>
-                <p>I acknowledge receipt of the QR-coded waste collection bags issued by Rescigo Health. I understand and agree that:</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li>Each QR-coded bag carries a unique identity assigned to my customer account.</li>
-                  <li>The QR-coded bags remain assigned exclusively to my registered account until officially collected by Rescigo Health.</li>
-                  <li>I shall store all issued bags securely.</li>
-                  <li>I shall not exchange, transfer, lend, sell, or hand over the QR-coded bags to any unauthorized person, organization, or waste collector.</li>
-                  <li>I shall not tamper with, alter, remove, or damage the QR labels.</li>
-                </ul>
-                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Customer Responsibility Before Collection</p>
-                <p>Until the QR-coded bag is scanned and officially accepted by an authorized Rescigo Health collection staff, the custody and security of the bag and its contents remain entirely my responsibility.</p>
-                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Unauthorized Transfer</p>
-                <p>I understand that handing over Rescigo-issued QR-coded bags to unauthorized individuals, agencies, or waste handlers may:</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li>break the digital Chain of Custody,</li>
-                  <li>compromise waste traceability,</li>
-                  <li>affect regulatory compliance,</li>
-                  <li>result in suspension of my registration.</li>
-                </ul>
-                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Company&rsquo;s Responsibility</p>
-                <p>Rescigo Health assumes responsibility for the waste only after:</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li>successful QR verification,</li>
-                  <li>official collection by authorized staff,</li>
-                  <li>digital acceptance into the Rescigo system.</li>
-                </ul>
-                <p>Any loss, misuse, theft, damage, substitution, or unauthorized transfer before official collection remains the responsibility of the customer.</p>
-                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">3. Chain of Custody Declaration</p>
-                <p>I understand that the integrity of the QR-based Chain of Custody depends upon maintaining the assigned QR-coded bags without alteration. I agree that:</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li>only the original assigned QR bags shall be used,</li>
-                  <li>no duplicate QR labels shall be created,</li>
-                  <li>no QR labels shall be removed or replaced,</li>
-                  <li>every collection shall be completed only through the official Rescigo platform.</li>
-                </ul>
-                <p>Failure to comply may result in suspension or cancellation of services.</p>
-                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">4. Digital Consent</p>
-                <p>I consent to Rescigo Health:</p>
-                <ul className="list-disc pl-4 space-y-0.5">
-                  <li>storing my registration information,</li>
-                  <li>maintaining digital waste collection records,</li>
-                  <li>generating electronic certificates,</li>
-                  <li>generating electronic invoices,</li>
-                  <li>using QR-based tracking,</li>
-                  <li>capturing GPS coordinates during collection,</li>
-                  <li>recording collection timestamps,</li>
-                  <li>maintaining disposal records for regulatory compliance.</li>
-                </ul>
-              </div>
+              <BagAckDeclaration/>
             )}
           </div>
         </div>
