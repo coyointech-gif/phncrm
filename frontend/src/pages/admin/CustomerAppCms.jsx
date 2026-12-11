@@ -14,6 +14,23 @@ import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+
+// Superadmin switch: what quick health sign-up customers can open before completing their profile.
+const QuickSignupAccess = ({ value, canEdit, onChange }) => (
+  <div className="bg-white border border-[#E5E2D9] rounded-md p-4 flex items-start gap-4" data-testid="cms-quick-signup-card">
+    <div className="flex-1">
+      <div className="text-sm font-semibold text-[#1A1A1A]">Quick health sign-up access</div>
+      <div className="text-xs text-[#5C5A55] mt-1 leading-relaxed">
+        {value
+          ? "ON — quick sign-up customers can browse every page. Hygiene and waste services ask them to complete their profile."
+          : "OFF — quick sign-up customers can open only the Health page (plus profile, settings and support) until they complete their profile."}
+      </div>
+      {!canEdit && <div className="text-[11px] text-[#8A8780] mt-1" data-testid="cms-quick-signup-superadmin-only">Only a superadmin can change this.</div>}
+    </div>
+    <ToggleBtn checked={!!value} disabled={!canEdit} onClick={() => onChange(!value)} testid="cms-quick-signup-toggle"/>
+  </div>
+);
 import {
   Eye, EyeSlash, ArrowUp, ArrowDown, ArrowsClockwise,
   Layout, Sparkle, FloppyDisk, CaretRight, LockKey, ArrowLeft,
@@ -28,6 +45,7 @@ const move = (arr, from, to) => {
 };
 
 export default function CustomerAppCms() {
+  const { user } = useAuth();
   const [cfg, setCfg] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dirty, setDirty] = useState(false);
@@ -53,6 +71,7 @@ export default function CustomerAppCms() {
         pages: cfg.pages,
         features: cfg.features,
         unavailable_overlays: cfg.unavailable_overlays || {},
+        quick_signup_browse_all: !!cfg.quick_signup_browse_all,
       });
       toast.success("Customer app configuration saved");
       setDirty(false);
@@ -164,6 +183,9 @@ export default function CustomerAppCms() {
                 />
               </>
             ) : (
+              <>
+              <QuickSignupAccess value={cfg.quick_signup_browse_all} canEdit={user?.role === "superadmin"}
+                onChange={(v) => { setCfg((c) => ({ ...c, quick_signup_browse_all: v })); setDirty(true); }}/>
               <PagePanel
                 pages={cfg.pages}
                 featureCounts={Object.fromEntries(Object.entries(cfg.features).map(([k, arr]) => [k, arr.length]))}
@@ -172,6 +194,7 @@ export default function CustomerAppCms() {
                 onUp={(idx) => updatePages(pages => move(pages, idx, idx - 1))}
                 onDown={(idx) => updatePages(pages => move(pages, idx, idx + 1))}
               />
+              </>
             )}
           </>
         )}

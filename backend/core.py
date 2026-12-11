@@ -116,7 +116,7 @@ def create_staff_token(staff_id: str, phone: str, tenant_id: str, device_id: str
     return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
 
 
-_CUSTOMER_OK = ("approved", "active", "pending", "pending_verification", "rejected")
+_CUSTOMER_OK = ("approved", "active", "pending", "pending_verification", "rejected", "health_only")
 
 
 def account_disabled(kind: str, doc: dict) -> bool:

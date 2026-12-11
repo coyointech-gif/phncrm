@@ -197,6 +197,7 @@ import PrinterSettings from "./pages/settings/PrinterSettings";
 import ScaleSettings from "./pages/settings/ScaleSettings";
 import Franchise from "./pages/franchise/Franchise";
 import MeLogin from "./pages/me/MeLogin";
+import MeSignup from "./pages/me/MeSignup";
 import MeLayout from "./pages/me/MeLayout";
 import MeDashboard from "./pages/me/MeDashboard";
 import MeBookings from "./pages/me/MeBookings";
@@ -361,6 +362,7 @@ function App() {
 
               {/* Customer mobile app */}
               <Route path="/me/login" element={<MeLogin />} />
+              <Route path="/me/signup" element={<MeSignup />} />
               <Route path="/me" element={<MeLayout />}>
                 <Route index element={<MeDashboard />} />
                 {/* Iter 220f — Hygiene service pages are ALL gated behind

@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
+import { CompleteProfileBanner } from "./MeVerificationGate";
 import MeReminderAlarm from "./MeReminderAlarm";
 import PaymentDuePopup from "./PaymentDuePopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
@@ -19,6 +20,7 @@ import LocationGate from "../../lib/LocationGate";
  * Top   : Alerts · Profile-menu trigger
  */
 
+const HEALTH_ONLY_PATHS = ["/me/health", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat"];
 const BOTTOM_TABS = [
   { key: "home",    to: "/me",         label: "Home",       icon: House,     end: true },
   { key: "hygiene", to: "/me/hygiene", label: "Hygiene",    icon: Recycle },
@@ -78,8 +80,9 @@ export default function MeLayout() {
     };
   }, []);
 
+  const healthOnlyTabs = (customer?.status || "").toLowerCase() === "health_only" && cms.ready && !cms.quick_signup_browse_all;
   const visibleTabs = cms.orderPages(
-    BOTTOM_TABS.filter(t => cms.isPageVisible(t.key)),
+    BOTTOM_TABS.filter(t => cms.isPageVisible(t.key) && (!healthOnlyTabs || t.key === "health")),
     (t) => t.key,
   );
   // Iter 220 — mark tabs that require a verified account so we can
@@ -87,9 +90,13 @@ export default function MeLayout() {
   const custStatus = (customer?.status || "").toLowerCase();
   const isUnverified = custStatus && custStatus !== "active";
   const LOCKED_KEYS = new Set(["hygiene"]);
+  // Quick health sign-ups: Health only unless the superadmin lets them browse everything.
+  const healthOnly = custStatus === "health_only";
+  const healthOnlyLocked = healthOnly && cms.ready && !cms.quick_signup_browse_all;
   const visibleMenu = cms.orderFeatures(
     "profile",
-    PROFILE_MENU.filter(m => cms.isFeatureVisible("profile", m.key)),
+    PROFILE_MENU.filter(m => cms.isFeatureVisible("profile", m.key)
+      && (!healthOnlyLocked || HEALTH_ONLY_PATHS.some((p) => m.to.startsWith(p)))),
     (m) => m.key,
   );
 
@@ -143,6 +150,9 @@ export default function MeLayout() {
 
   if (!ready) return null;
   if (!customer) return <Navigate to="/me/login" replace />;
+  if (healthOnlyLocked && !HEALTH_ONLY_PATHS.some((p) => location.pathname.startsWith(p))) {
+    return <Navigate to="/me/health" replace />;
+  }
 
   const handleLogout = () => {
     setDrawerOpen(false);
@@ -206,6 +216,7 @@ export default function MeLayout() {
 
         <main className="flex-1 pb-44 px-0 overflow-x-hidden" data-testid="me-main">
           <div className="min-w-0">
+            {healthOnly && location.pathname === "/me/health" && <CompleteProfileBanner compact/>}
             <Outlet />
           </div>
         </main>

@@ -356,6 +356,8 @@ async def list_customers(status: Optional[str] = None,
         elif status == "approved":
             wanted.add("active")
         query["status"] = {"$in": list(wanted)}
+    else:
+        query["status"] = {"$ne": "health_only"}  # quick health sign-ups appear only when filtered
     if ward_id:
         query["ward_id"] = ward_id
     if zone_id:

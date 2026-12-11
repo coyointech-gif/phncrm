@@ -52,6 +52,8 @@ class CustomerRequestIn(BaseModel):
 @router.post("/me/service-requests")
 async def me_create(body: CustomerRequestIn,
                      c: dict = Depends(get_current_customer)):
+    if c.get("status") == "health_only":
+        raise HTTPException(403, "Complete your profile to book waste-management services")
     tid = c["tenant_id"]
     # Iter 161 — Hard block if wallet < ₹1000
     cust_wallet = await db.customers.find_one(

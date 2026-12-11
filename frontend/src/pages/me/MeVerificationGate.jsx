@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { custApi, CUST_USER_KEY } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
 import {
-  ShieldWarning, ChatCircleDots, ArrowClockwise, Phone, CheckCircle, XCircle,
+  ShieldWarning, ChatCircleDots, ArrowClockwise, Phone, CheckCircle, XCircle, Recycle, ArrowRight,
 } from "@phosphor-icons/react";
 
 /**
@@ -14,7 +14,48 @@ import {
  *   • Open chat with Rigo (customer-care)
  *   • Tap the office phone number to call
  */
+export function CompleteProfileBanner({ compact = false }) {
+  return (
+    <Link to="/register?complete=1" data-testid="me-complete-profile-banner"
+          className={`mx-5 mt-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#FFF1F2] to-[#FFF7ED] border border-[#FECDD3] ${compact ? "p-3" : "p-4"} active:scale-[0.99] transition-transform`}>
+      <div className="w-10 h-10 rounded-xl bg-[#E11D2E] text-white flex items-center justify-center shrink-0"><Recycle size={20} weight="fill"/></div>
+      <div className="flex-1 min-w-0">
+        <div className="text-[14px] font-bold text-[#0B1340]">Need waste-management services?</div>
+        <div className="text-[12px] text-[#4B5563]">Complete your profile to unlock hygiene pickups.</div>
+      </div>
+      <ArrowRight size={18} weight="bold" className="text-[#E11D2E]"/>
+    </Link>
+  );
+}
+
+function CompleteProfileGate({ moduleLabel }) {
+  return (
+    <div className="font-body pb-10 px-5 pt-6" data-testid="me-complete-profile-gate">
+      <div className="rounded-3xl border border-[#FECDD3] bg-white overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.05)]">
+        <div className="px-5 pt-6 pb-7 bg-gradient-to-br from-[#E11D2E] to-[#9F1239] text-white">
+          <div className="w-14 h-14 rounded-2xl bg-white/15 ring-1 ring-white/25 flex items-center justify-center"><Recycle size={28} weight="fill"/></div>
+          <div className="mt-4 text-[11px] uppercase tracking-[0.22em] font-bold opacity-85">{moduleLabel} is locked</div>
+          <div className="font-display font-black text-[24px] leading-[1.15] mt-1">Complete your profile to use waste-management services</div>
+        </div>
+        <div className="p-5 space-y-3 text-[14px] text-[#4B5563]">
+          <p>Add your address, ward and waste details once. Our office verifies them, usually within a day, and then pickups unlock.</p>
+          <Link to="/register?complete=1" data-testid="me-complete-profile-btn"
+                className="w-full h-12 rounded-full bg-[#E11D2E] text-white font-bold inline-flex items-center justify-center gap-2">
+            Complete profile <ArrowRight size={18} weight="bold"/></Link>
+          <Link to="/me/health" className="block text-center text-[13px] font-semibold text-[#E11D2E]" data-testid="me-complete-profile-health">Back to Health</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function MeVerificationGate({ moduleLabel = "Hygiene" }) {
+  const { customer } = useCustAuth();
+  if ((customer?.status || "").toLowerCase() === "health_only") return <CompleteProfileGate moduleLabel={moduleLabel}/>;
+  return <PendingGate moduleLabel={moduleLabel}/>;
+}
+
+function PendingGate({ moduleLabel }) {
   const { customer } = useCustAuth();
   const status = (customer?.status || "").toLowerCase();
   const isRejected = status === "rejected";

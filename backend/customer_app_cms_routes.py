@@ -192,6 +192,7 @@ class CmsConfig(BaseModel):
     pages: list[PageItem]
     features: dict[str, list[FeatureItem]]
     unavailable_overlays: Optional[dict[str, UnavailableOverlay]] = None
+    quick_signup_browse_all: Optional[bool] = None
 
 
 # ─── Admin endpoints ─────────────────────────────────────────
@@ -255,6 +256,10 @@ async def crm_save_cms(body: CmsConfig, user: dict = Depends(get_current_user)) 
         "pages": pages,
         "features": features,
         "unavailable_overlays": overlays,
+        # Only a superadmin may change what quick health sign-ups can open.
+        "quick_signup_browse_all": bool(body.quick_signup_browse_all)
+        if (user.get("role") == "superadmin" and body.quick_signup_browse_all is not None)
+        else bool(existing.get("quick_signup_browse_all")),
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by": user.get("id"),
         "updated_by_name": user.get("name") or user.get("email"),
@@ -298,6 +303,7 @@ async def me_get_cms(cust: dict = Depends(get_current_customer)) -> dict:
         rows.sort(key=lambda x: (x.get("order") or 0))
         features[pk] = [{"key": f["key"], "order": f.get("order", 0)} for f in rows]
     return {
+        "quick_signup_browse_all": bool(doc.get("quick_signup_browse_all")),
         "pages": [{"key": p["key"], "order": p.get("order", 0)} for p in pages],
         "features": features,
         "unavailable_overlays": {

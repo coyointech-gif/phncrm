@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { LIGHT_TILES } from "../../lib/mapStyle";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
+import { custApi, CUST_TOKEN_KEY, CUST_USER_KEY } from "../../lib/customerApi";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -91,6 +92,23 @@ export default function PublicRegister() {
   useEffect(() => {
     api.get("/public/locations").then((r) => setLocations(r.data)).catch(() => {});
   }, []);
+
+  // Quick health sign-up customers complete this same form (phone already verified) → office approval.
+  const completeMode = searchParams.get("complete") === "1" && !!localStorage.getItem(CUST_TOKEN_KEY);
+  useEffect(() => {
+    if (!completeMode) return;
+    custApi.get("/me").then((r) => {
+      const c = r.data || {};
+      setPhone(c.phone || "");
+      setOtpVerified(true); setPinSaved(true);
+      setDetails((d) => ({ ...d, name: c.name || "", email: c.email || "", address: c.address || "" }));
+      if (typeof c.latitude === "number" && typeof c.longitude === "number") {
+        setLoc({ latitude: c.latitude, longitude: c.longitude });
+        setGpsFixed(true); setGpsAutoRan(true);
+      }
+      setStep(1);
+    }).catch(() => toast.error("Please log in again"));
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const states = locations.filter((x) => x.type === "state");
   const districts = locations.filter((x) => x.type === "district" && (!details.state_id || x.parent_id === details.state_id));
@@ -280,6 +298,25 @@ export default function PublicRegister() {
       return toast.error("Please indicate whether you need a registration certificate for licence");
     }
     try {
+      if (completeMode) {
+        const r = await custApi.post("/me/complete-profile", {
+          phone, name: details.name, alternate_phone: details.alternate_phone || null, email: details.email || null,
+          latitude: Number(loc.latitude), longitude: Number(loc.longitude),
+          address: details.address, landmark: details.landmark, house_no: details.house_no, house_name: details.house_name,
+          state_id: details.state_id || null, district_id: details.district_id || null,
+          lsgd_id: details.lsgd_id || null, ward_id: details.ward_id || null,
+          haritha_mithram_id: (details.haritha_mithram_id || "").trim() || null,
+          property_ownership: details.property_ownership || "owner",
+          registration_cert_required: details.registration_cert_required,
+          vehicle_access: !!details.vehicle_access, vehicle_type: details.vehicle_type || null,
+          waste_types: [], primary_waste_types: details.primary_waste_types,
+          customer_type: details.customer_type, service_frequency: details.service_frequency,
+        });
+        const prev = JSON.parse(localStorage.getItem(CUST_USER_KEY) || "{}");
+        localStorage.setItem(CUST_USER_KEY, JSON.stringify({ ...prev, ...r.data.customer }));
+        setDone(true);
+        return;
+      }
       await api.post("/public/register", {
         phone, otp,
         pin: pin || null,  // Iter 138 — customer passcode for later logins
@@ -322,8 +359,9 @@ export default function PublicRegister() {
             Your request is now pending admin approval. You will be notified on
             <span className="font-mono ml-1 text-[#1A1A1A]">{phone}</span> once verified.
           </p>
-          <Link to="/me/login" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
-            Go to login
+          <Link to={completeMode ? "/me/health" : "/me/login"} onClick={completeMode ? (e) => { e.preventDefault(); window.location.assign("/me/health"); } : undefined}
+                data-testid="reg-done-link" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
+            {completeMode ? "Back to the app" : "Go to login"}
           </Link>
         </div>
       </div>
@@ -586,7 +624,7 @@ export default function PublicRegister() {
                     <Target size={12} /> Re-fetch my current location
                   </button>
                   <div className="flex justify-between items-center">
-                    <button type="button" onClick={() => setStep(0)}
+                    <button type="button" onClick={() => (completeMode ? nav("/me/health") : setStep(0))}
                             data-testid="reg-back-btn-1"
                             className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
                       <ArrowLeft size={12} weight="bold"/>Back

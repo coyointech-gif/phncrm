@@ -73,7 +73,7 @@ async def public_catalog(request: Request):
     return {"waste_types": waste_types}
 
 
-_LOGIN_OK_STATUSES = ("approved", "active", "pending", "pending_verification", "rejected")
+_LOGIN_OK_STATUSES = ("approved", "active", "pending", "pending_verification", "rejected", "health_only")
 
 
 def _normalize_phone(p: str) -> str:
@@ -385,6 +385,8 @@ async def me(cust: dict = Depends(get_current_customer)):
         "auto_schedule_package_id": cust.get("auto_schedule_package_id"),
         "package_id": cust.get("package_id"),
         "status": cust.get("status"),
+        "profile_complete": cust.get("status") != "health_only",
+        "saved_places": cust.get("saved_places") or [],
         "service_status": cust.get("service_status", "active"),
         "created_at": cust.get("created_at"),
     }

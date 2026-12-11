@@ -32,7 +32,7 @@ async function _fetch() {
         });
       });
       const unavailable_overlays = r.data?.unavailable_overlays || {};
-      _cache = { pages, features, unavailable_overlays, ready: true };
+      _cache = { pages, features, unavailable_overlays, quick_signup_browse_all: !!r.data?.quick_signup_browse_all, ready: true };
       return _cache;
     })
     .catch(() => {
