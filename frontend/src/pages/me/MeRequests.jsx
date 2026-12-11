@@ -143,7 +143,7 @@ export default function MeRequests() {
   }), [srs, bags]);
 
   const groups = useMemo(() => {
-    const all = [...srs.map(r => ({ kind: "sr", r })), ...bags.map(r => ({ kind: "bag", r }))];
+    const all = [...srs.filter(r => r.status !== "DELETED").map(r => ({ kind: "sr", r })), ...bags.map(r => ({ kind: "bag", r }))];
     const st = (x) => (x.r.status || "");
     return {
       all,
@@ -185,7 +185,7 @@ export default function MeRequests() {
       )}
 
       <div className="flex items-start gap-3">
-        <Link to="/me" aria-label="Back" data-testid="mr-back" className="mt-1.5 text-[#0B1340]"><ArrowLeft size={24}/></Link>
+        <Link to="/me" aria-label="Back" data-testid="mr-page-back" className="mt-1.5 text-[#0B1340]"><ArrowLeft size={24}/></Link>
         <div className="flex-1 min-w-0">
           <h1 className="font-display font-black text-[26px] leading-tight text-[#0B1340]">My Requests</h1>
           <div className="text-[12px] text-[#6B7280]">Track and manage your service requests</div>
@@ -276,9 +276,9 @@ const SrRow = ({ r }) => {
             <Calendar size={15}/>
             {r.preferred_date
               ? new Date(r.preferred_date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
-              : "Date pending"}
+              : r.scheduled_date ? <>Scheduled <strong>{dmy(r.scheduled_date)}</strong></> : "Date pending"}
             {r.preferred_slot && <span> · {r.preferred_slot}</span>}
-            {r.scheduled_date && r.scheduled_date !== r.preferred_date && (
+            {r.preferred_date && r.scheduled_date && r.scheduled_date !== r.preferred_date && (
               <span> · <strong>{dmy(r.scheduled_date)}</strong></span>
             )}
           </div>
@@ -338,10 +338,9 @@ const BagRow = ({ r }) => {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Bag order</span>
-            <span className="font-mono text-[11px] text-[#7A5A11]"
+            <span className="font-display font-black text-[15px] text-[#0B1340]"
                   data-testid={`mr-bag-no-${r.id}`}>{r.request_no || r.id.slice(0, 8)}</span>
-            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${BAG_STATUS_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status === "awaiting_payment" ? "awaiting payment · not placed yet" : r.status === "payment_failed" ? "payment not completed · not placed" : r.status}</span>
+            <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${BAG_STATUS_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status === "awaiting_payment" ? "awaiting payment · not placed yet" : r.status === "payment_failed" ? "payment not completed · not placed" : r.status}</span>
             {paid && <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20]">Paid</span>}
             {!paid && r.payment_mode === "cod" && r.status !== "fulfilled" && (
               <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F7F6F2] text-[#5C5A55]">COD</span>
@@ -350,7 +349,7 @@ const BagRow = ({ r }) => {
               <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">Unpaid</span>
             )}
           </div>
-          <div className="text-sm mt-1 flex items-center gap-1.5">
+          <div className="text-[15px] font-bold text-[#0B1340] mt-1 flex items-center gap-1.5">
             {r.colour_code && (
               <span className="w-3 h-3 rounded-full border border-black/10"
                     style={{ background: COLOR_SWATCH[r.colour_code] || "#7A7A7A" }}/>

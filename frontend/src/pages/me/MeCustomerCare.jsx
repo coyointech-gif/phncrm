@@ -207,7 +207,7 @@ function TicketCard({ t, onOpen }) {
         {t.replies_count > 0 ? (
           <div className="text-[10px] text-[#DC2626] inline-flex items-center gap-0.5 font-medium">
             <ChatCircleDots size={11} weight="fill"/>
-            {t.replies_count} reply{t.replies_count > 1 ? "s" : ""} from us
+            {t.replies_count} {t.replies_count > 1 ? "replies" : "reply"} from us
           </div>
         ) : !isDone ? (
           <div className="text-[10px] text-[#8A8780] inline-flex items-center gap-0.5">

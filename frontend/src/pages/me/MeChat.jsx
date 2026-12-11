@@ -61,7 +61,10 @@ export default function MeChat() {
         setMsgs(prev => {
           const seen = new Set(prev.map(m => m.id));
           const fresh = r.data.filter(m => !seen.has(m.id));
-          return [...prev, ...fresh];
+          // Drop optimistic bubbles the server has already saved (POST may still be waiting on the AI reply).
+          const savedTexts = new Set(fresh.filter(m => m.sender === "customer").map(m => (m.text || m.body || "").trim()));
+          const kept = prev.filter(m => !(String(m.id).startsWith("opt-") && savedTexts.has((m.text || m.body || "").trim())));
+          return [...kept, ...fresh];
         });
         lastAtRef.current = r.data[r.data.length - 1].created_at;
       }
@@ -279,7 +282,8 @@ function Bubble({ m, trOn }) {
     );
   }
   const mine = m.sender === "customer";
-  const bot  = m.sender === "bot";
+  const sid = String(m.sender_id || "");
+  const bot  = m.sender === "bot" || sid === "ai" || sid.startsWith("auto_ai");
   const copyText = async () => {
     try {
       await navigator.clipboard.writeText(m.text || "");

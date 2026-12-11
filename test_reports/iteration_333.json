@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the redesigned customer pages (Chat /me/chat, Customer Care /me/customer-care, My Requests /me/requests) with customer 9019069059 on a 420x900 viewport, plus a backend regression check of /api/me/tickets. Backend: 4/4 pytest passed (tickets list has tickets, hide_after_days=10 and support_phone='9995656290'; unauthenticated call gets 401/403; multi-turn chat persists each message once and gets a reply; SR and bag lists load). Customer Care: everything requested works. Back goes to /me, the blue notice shows, me-cc-call is a tel:9995656290 link, me-cc-chat goes to /me/chat, the All/Open/In Progress/Closed filters show the right lists, the empty state says 'No tickets here.', ticket detail opens and Back returns to the list, and a submitted grievance appears in the list with updated counts (the TEST ticket was deleted afterwards). My Requests: Active is the default tab. Counts All 94 / Active 68 / Scheduled 19 / Completed 16 / Cancelled 2 match the backend data. Each tab shows only the matching status chips in Title case. The High priority chip and amounts show. SR cards open /me/tracking/{id}. Bag cards show the PIN and copy button. mr-new opens the wizard. Chat: the header (back button, Rigo avatar, AI Assistant chip, Live dot, subtitle), retention 'Got it', disabled send when empty, Enter to send, quick cards hiding while typing and after 4 customer messages, and red customer bubbles with time and double tick all work. Two chat bugs found: (1) AI replies are drawn as staff bubbles, not grey bot bubbles with the Rigo avatar; (2) a sent message shows twice for about 3-4 seconds while the server waits for the AI reply.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/chat/messages", "issue": "Waits about 4.3 s because it generates the AI reply before responding. This causes the frontend duplicate-bubble problem (see integration_issues)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeChat Bubble", "issue": "Rigo AI replies come from the backend as sender='staff' with sender_id='auto_ai:global_ai' (sender_name 'Rigo'), never sender='bot'. Bubble only treats sender==='bot' as the bot, so every AI reply gets the light-blue staff bubble (#EFF6FF), a generic User icon and an uppercase 'RIGO' label, not the grey (#F3F4F6) bubble with the Rigo avatar from the mockup. Fix: const bot = m.sender==='bot' || String(m.sender_id||'').startsWith('auto_ai').", "selector": "[data-testid^='me-chat-msg-']", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Chat send (multi-turn)", "issue": "After sending, the same customer message shows twice for about 3-4 s (seen 2 of 6 samples: 1-3 s after send). Cause: the POST blocks while the AI reply is generated, and in that time the 2.5 s poll() fetches the saved customer message under its real id while the optimistic 'opt-*' bubble is still on screen. When the POST returns, the opt bubble is removed and the count goes back to 1. Fix: in poll(), drop opt-* entries whose text matches a fetched customer message, or pause polling while sending.", "affected_selectors": ["[data-testid^='me-chat-msg-opt-']"]}
+    ],
+    "design_issues": [
+      {"screen": "My Requests", "issues": ["The All tab includes 8 DELETED SRs with a 'Deleted' chip. They belong to no other tab, so All (94) does not equal Active + Completed + Cancelled (86). Consider leaving DELETED out of All.", "Bag order cards still use the old style (tiny uppercase mono label, square status chip) while the SR cards follow the new design.", "Scheduled SR cards with no preferred_date show 'Date pending · 07-11-2026', which reads as contradictory. Show the scheduled date instead.", "The page header back button and the wizard step-back button both use data-testid='mr-back' (only one renders at a time here, but it is ambiguous)."]},
+      {"screen": "Customer Care", "issues": ["The ticket card says '2 replys from us'; it should be 'replies'.", "The ticket detail view still uses the old style (uppercase mono labels, rounded-md) and does not match the redesigned list."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter333_me_redesign.py", "/app/test_reports/pytest/iter333.xml"],
+  "action_items": [
+    "MeChat Bubble: treat sender_id starting with 'auto_ai' (or sender_name matching meta.bot_name with sender 'staff') as the bot, so AI replies get the grey bubble and Rigo avatar",
+    "MeChat send/poll: prevent the temporary duplicate customer bubble while the POST waits for the AI reply",
+    "MeRequests: leave DELETED SRs out of the All tab",
+    "Minor: change 'replys' to 'replies' in Customer Care TicketCard"
+  ],
+  "critical_code_review_comments": [
+    "MeRequests.jsx is about 1420 lines. Split CreateRequestWizard into its own file.",
+    "MeChat quick-card visibility counts all historical customer messages, so returning customers never see the quick cards. This matches the spec but may not be what is intended.",
+    "GrievanceLauncher trigger render-prop works; the onSubmitted reload refreshes the list."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter333_me_redesign.py"],
+  "success_rate": {"backend": "100%", "frontend": "90%"},
+  "seed_data_creation": "Created test grievance TKT-000119 (id 36971f41-be8c-4251-9260-5d4b181d3adf) and deleted it by id, along with its 1 auto reply. Chat messages with the TEST_ prefix were left in place (allowed). No pickups or payments were created.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer token is at /tmp/ctok.json. This customer now has more than 4 customer chat messages, so the me-chat-quick cards no longer render; their links (/me/tracking, /me/dues, /me/hygiene) and the office quick message were checked only in the code, and the office button was not clicked. The tenant support_phone is set, so the toast fallback for me-cc-call was not tested in the UI. Data: 92 SRs (NEW 47, SCHEDULED 19, COMPLETED 16, DELETED 8, CANCELLED 2) and 2 pending COD bag requests, so Pay now was not shown. Not checked: bag requests in Completed or Cancelled (this customer has none)."
+}
