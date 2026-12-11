@@ -1,0 +1,41 @@
+{
+  "summary": "Iter 334: tested Ticket Rating (backend, customer UI and admin UI) and Rigo Live Answers for customer 9019069059. Backend: 9 of 11 pytest passed. Every rating rule works: 400 while open, 422 for 0 or 6 stars or a comment over 500 characters, 404 for an unknown ticket, 200 for closed and resolved tickets, 409 on a second try, 403 when the feature is off, comment trimmed, rating saved and returned by the list and detail calls with rating_enabled, 4 office notifications of kind low_ticket_rating created for a 2-star rating, summary works for superadmin and manager and is refused for customers, settings refused for manager (403) and allowed for superadmin. Rigo quoted the right next pickup (06 Apr 2027, SR2600921), invoice amount (₹380), total due (₹11,153.08 across 11 invoices), wallet (₹1,551.00) and bag order (10 grey bags, pending). The 2 failures share one cause: the outbound PII filter changes 'BR-000002' to 'BR-[redacted]' in the bag reply, and the invoice reply left out the invoice number (an invoice number would also be redacted to 'RSG-INV-2026-[redacted]'). Customer UI: the rating card, stars, word label, comment field shown only after picking stars, submit, read-only 'Your rating' after submit and after reload, no card on open tickets, and the feature-off behaviour all work. One bug: the stars on the ticket list card do not show after going Back until the page is reloaded. Admin UI: panel average and count, low chip, expanded breakdown, by-staff table, recent low list, stars under ticket numbers, superadmin toggle and manager-disabled toggle all work. The toggle knob was covering the 'On' label; I fixed that. Chat UI shows the replies as grey Rigo bubbles with the avatar. The iter333 regression suite passed 4 of 4.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/me/chat/messages (chat_ai_safety._OTP_RE = \\b\\d{5,6}\\b)", "issue": "The outbound redaction blanks out real account facts that Rigo is now meant to quote: BR-000002 becomes 'BR-[redacted]', RSG-INV-2026-000235 becomes 'RSG-INV-2026-[redacted]', ₹11153.08 becomes '₹[redacted].08', and 6-digit pincodes are blanked. The same regex runs on incoming messages (scan_inbound), so a customer who types their invoice number (e.g. 'check my invoice RSG-INV-2026-000235') is flagged as sensitive_data. That freezes AI on the conversation and sets the customer's service_status to inactive. I confirmed the flag by calling scan_inbound directly. I did not send that message live, to avoid deactivating the real customer.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "Rigo reply for 'How much is my latest invoice?'", "issue": "Gave the right amount and date but left out the invoice number RSG-INV-2026-000235. Also, every reply opens with the same 'I've received your question about...' line, which feels repetitive."},
+      {"endpoint": "GET /api/crm/ticket-ratings/summary", "issue": "recent_low is cut to 10 entries, and the UI 'N low' chip uses recent_low.length, so it never shows more than '10 low'. Return a separate low_count."},
+      {"endpoint": "GET /api/me/chat/messages", "issue": "Sorts oldest first with to_list(500). Once a conversation has more than 500 messages, the newest ones are dropped (the conversation had 29 messages, so this did not happen yet)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeCustomerCare list after rating", "issue": "After submitting a rating and pressing Back, the list card does not show the stars me-cc-ticket-rating-{id} until the page is reloaded. onBack only calls setSelected(null) and never calls load() again.", "selector": "[data-testid^='me-cc-ticket-rating-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/crm/tickets TicketRatingsPanel", "issues": ["FIXED by testing agent: the switch knob had no left-0, so when the switch was On it slid past the track and covered the 'O' of the 'On' label. Added left-0."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter334_ticket_rating_rigo.py", "/app/backend/tests/iter334_helpers.py", "/app/backend/tests/iter334_mk.py", "/app/test_reports/pytest/iter334.xml"],
+  "action_items": [
+    "Fix chat_ai_safety: _OTP_RE should not match digits that are part of a reference code (e.g. use (?<![A-Za-z0-9-])\\d{5,6}(?![\\d-]) or similar, or whitelist patterns like SR/BR/RSG-INV/TKT codes and ₹ amounts) in both redact_outbound and scan_inbound, so Rigo can quote invoice and bag numbers and customers are not marked inactive for typing their invoice number.",
+    "MeCustomerCare: call load() again when returning from the ticket detail (or pass onRated back up) so the list stars update straight away.",
+    "Optionally tell Rigo in the prompt to always include the invoice number and request number, and to vary its opening line.",
+    "Optional: add low_count to the ratings summary instead of using recent_low.length."
+  ],
+  "critical_code_review_comments": [
+    "Duplicate GET /me/tickets routes exist in customer_app_routes.py:960 and crm_routes.py:876. The crm one currently wins (the response has hide_after_days and rating_enabled), but this depends on router order. Remove the old one.",
+    "_alert sends a notification to every office user (up to 300) for each 1-2 star rating. Fine for now, but it could be noisy for large tenants.",
+    "suggest_reply: load_knowledge_snippets and the master KB lookup are not wrapped in try (the context lookup is). A DB error there would bubble up into POST /me/chat/messages."
+  ],
+  "updated_files": ["/app/frontend/src/components/TicketRatingsPanel.jsx (added left-0 to the toggle knob)"],
+  "success_rate": {"backend": "82% (9/11; 2 failures from PII redaction of reference numbers or a missing invoice number)", "frontend": "95% (one stale-list bug; toggle overlap fixed)"},
+  "seed_data_creation": "Created 4 TEST_ tickets for the customer (TKT-000120..123), their ratings, AI ticket replies, 8 low_ticket_rating notifications and 14 chat messages. All were deleted by id or by conversation and time window afterwards. Ticket rating is left ON (customer_app_cms.ticket_rating_enabled=true).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin tokens are minted by running tests/iter334_helpers.py with backend/.env loaded (writes /tmp/iter334_tokens.json; no 'admin' role user exists, only superadmin and manager). That script also prints the live Rigo context lines for the customer. iter334_mk.py mk creates and closes a TEST ticket; 'on' or 'off' switches the rating setting. Ticket number sequence is now at 123. There are 0 rated tickets in the DB after cleanup.",
+  "rca of the issue": "Rigo redaction: chat_ai_safety._OTP_RE = r'\\b\\d{5,6}\\b'. The hyphen in 'BR-000002' and 'RSG-INV-2026-000235' is a word boundary, so the 6-digit tail matches as an 'OTP'. Repro: redact_outbound('Bag BR-000002') returns 'Bag BR-[redacted]'; scan_inbound('Please check my invoice RSG-INV-2026-000235') returns {'reason':'sensitive_data','matched':'otp-like code'}. Fix: tighten the regex or exempt known ID prefixes and currency amounts."
+}

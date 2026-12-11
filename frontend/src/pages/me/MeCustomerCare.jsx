@@ -60,7 +60,7 @@ export default function MeCustomerCare() {
     return (
       <MeTicketDetail
         ticketId={selected}
-        onBack={() => setSelected(null)}
+        onBack={() => { setSelected(null); load(); }}
       />
     );
   }

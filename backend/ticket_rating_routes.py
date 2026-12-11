@@ -88,6 +88,7 @@ async def rating_summary(user: dict = Depends(get_current_user)):
         "enabled": await rating_enabled(tid),
         "count": n, "avg": round(sum(r["customer_rating"]["stars"] for r in rows) / n, 2) if n else None,
         "distribution": dist, "by_staff": team,
+        "low_count": sum(1 for r in rows if r["customer_rating"]["stars"] <= 2),
         "recent_low": [{"id": r["id"], "ticket_no": r.get("ticket_no"), "customer_name": r.get("customer_name"),
                         "issue": (r.get("issue") or "")[:120], **r["customer_rating"]}
                        for r in rows if r["customer_rating"]["stars"] <= 2][:10],

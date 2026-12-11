@@ -20,7 +20,7 @@ log = logging.getLogger("rescigo.chat_ai.safety")
 # is empty. Emails, 5-6 digit OTPs, common OTP/password mentions,
 # ridiculously long numbers (bank-account / card).
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_OTP_RE = re.compile(r"\b\d{5,6}\b")
+_OTP_RE = re.compile(r"(?<![A-Za-z0-9\-₹.,/])\d{5,6}(?![\d\-.,/])")
 _LONG_DIGITS_RE = re.compile(r"\b\d{10,}\b")
 _PASSWORD_RE = re.compile(r"\b(password|passwd|pwd|pin|otp|cvv)\b", re.IGNORECASE)
 

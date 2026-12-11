@@ -32,14 +32,14 @@ export default function TicketRatingsPanel({ canToggle }) {
               <StarsRow v={Math.round(d.avg)} size={14}/><b>{d.avg.toFixed(1)}</b><span className="text-[#8A8780]">· {d.count} rating{d.count > 1 ? "s" : ""}</span>
             </span>
           ) : <span className="text-sm text-[#8A8780]">No ratings yet</span>}
-          {d.recent_low.length > 0 && <span className="text-[11px] px-2 py-0.5 rounded bg-[#FEE2E2] text-[#B42318] font-semibold" data-testid="ticket-ratings-low-count">{d.recent_low.length} low</span>}
+          {d.low_count > 0 && <span className="text-[11px] px-2 py-0.5 rounded bg-[#FEE2E2] text-[#B42318] font-semibold" data-testid="ticket-ratings-low-count">{d.low_count} low</span>}
           {open ? <CaretUp size={14}/> : <CaretDown size={14}/>}
         </button>
         <label className="inline-flex items-center gap-2 text-sm text-[#5C5A55]" title={canToggle ? "" : "Only admins can change this"}>
           Customers can rate closed tickets
           <button type="button" role="switch" aria-checked={d.enabled} onClick={toggle} disabled={!canToggle || busy} data-testid="ticket-ratings-toggle"
                   className={`relative w-11 h-6 rounded-full transition-colors disabled:opacity-50 ${d.enabled ? "bg-[#2D5A27]" : "bg-[#D9D5C6]"}`}>
-            <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${d.enabled ? "translate-x-5" : "translate-x-0.5"}`}/>
+            <span className={`absolute left-0 top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${d.enabled ? "translate-x-5" : "translate-x-0.5"}`}/>
           </button>
           <span className="text-xs font-semibold w-6" data-testid="ticket-ratings-state">{d.enabled ? "On" : "Off"}</span>
         </label>
