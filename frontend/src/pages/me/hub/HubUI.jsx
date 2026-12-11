@@ -55,10 +55,17 @@ export const BackLink = ({ to, label, testid = "hub-back" }) => {
   );
 };
 
+/** Crisp 3D picture with an optional soft pink glow drawn in CSS (no baked-in backdrop). */
+export const ArtImage = ({ src, className = "", glow = true, alt = "" }) => (
+  <div className={`${glow ? "art-glow" : ""} ${className.includes("absolute") ? "" : "relative"} pointer-events-none select-none ${className}`}>
+    <img src={src} alt={alt} decoding="async" className="w-full h-full object-contain drop-shadow-[0_10px_14px_rgba(17,24,39,0.12)] animate-[fadeIn_.5s_ease-out]"/>
+  </div>
+);
+
 /** Big two-tone title on the left, 3D picture on the right. */
 export const Hero = ({ t1, t2, sub, img, testid }) => (
   <section className="relative px-5 pt-3 pb-1 min-h-[176px] overflow-hidden" data-testid={testid}>
-    <img src={img} alt="" className="absolute right-2 top-2 w-[42%] max-w-[220px] max-h-[170px] object-contain object-right-top pointer-events-none select-none animate-[fadeIn_.5s_ease-out]"/>
+    <ArtImage src={img} className="absolute right-2 top-1 w-[42%] max-w-[220px] h-[168px]"/>
     <div className="relative w-[60%]">
       <h1 className="font-display font-black text-[27px] leading-[1.08] tracking-tight text-[#0B1340]">
         {t1}<br/><span className="text-[#E11D2E]">{t2}</span>
@@ -80,10 +87,10 @@ export const FeatureStrip = ({ items, tint, testid }) => (
   </div>
 );
 
-export const SectionHead = ({ title, to, testid }) => (
+export const SectionHead = ({ title, to, testid, linkText = "View All" }) => (
   <div className="px-5 mt-6 mb-3 flex items-center">
     <h2 className="font-display font-black text-[20px] text-[#0B1340] flex-1">{title}</h2>
-    {to && <Link to={to} data-testid={testid} className="text-[13px] font-semibold text-[#E11D2E] inline-flex items-center gap-1">View All <ArrowRight size={14} weight="bold"/></Link>}
+    {to && <Link to={to} data-testid={testid} className="text-[13px] font-semibold text-[#E11D2E] inline-flex items-center gap-1">{linkText} <ArrowRight size={14} weight="bold"/></Link>}
   </div>
 );
 
@@ -93,21 +100,22 @@ const TINTS = {
 };
 
 /** Pastel service tile: coloured icon square, arrow chip, title, two-line note. */
-export const ServiceCard = ({ to, icon: Icon, title, desc, tone = "red", testid, onClick }) => {
+export const ServiceCard = ({ to, icon: Icon, title, desc, tone = "red", testid, onClick, bare = false, color }) => {
   const [bg, fg] = TINTS[tone] || TINTS.red;
   const Cmp = to ? Link : "button";
   return (
     <Cmp to={to} onClick={onClick} type={to ? undefined : "button"} data-testid={testid}
          className="relative text-left rounded-[22px] p-3.5 min-h-[150px] active:scale-[0.98] transition-transform shadow-[0_6px_18px_rgba(17,24,39,0.05)]"
          style={{ background: `linear-gradient(160deg, ${bg}, #ffffff)` }}>
-      <span className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-sm" style={{ background: fg }}>
-        <Icon size={22} weight="fill"/>
-      </span>
+      {bare ? <Icon size={40} weight="duotone" style={{ color: color || fg }}/> : (
+        <span className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-sm" style={{ background: fg }}>
+          <Icon size={22} weight="fill"/>
+        </span>)}
       <span className="absolute right-3 top-3 w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm" style={{ color: fg }}>
         <ArrowRight size={15} weight="bold"/>
       </span>
-      <div className="mt-3 font-display font-black text-[15px] leading-tight text-[#0B1340]">{title}</div>
-      <div className="mt-1 text-[12px] leading-snug" style={{ color: fg === "#16A34A" ? "#15803D" : "#4B5563" }}>{desc}</div>
+      <div className="mt-3 font-display font-black text-[15px] leading-tight text-[#0B1340] whitespace-pre-line">{title}</div>
+      <div className="mt-1 text-[12px] leading-snug" style={{ color: "#4B5563" }}>{desc}</div>
     </Cmp>
   );
 };
@@ -141,7 +149,7 @@ export const IconTile = ({ to, icon: Icon, label, color = RED, bg = "#FFFFFF", t
 /** Pink promo banner: title, text, red pill button; optional picture on the right. */
 export const PromoBanner = ({ icon: Icon, title, t2, text, cta, to, img, testid }) => (
   <section className="mx-4 mt-6 relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#FFF1F2] to-[#FFE4E8] p-4 min-h-[128px]" data-testid={testid}>
-    {img && <img src={img} alt="" className="absolute right-2 bottom-2 top-2 w-[38%] h-[calc(100%-16px)] object-contain object-right pointer-events-none"/>}
+    {img && <ArtImage src={img} glow={false} className="absolute right-2 bottom-2 top-2 w-[38%]"/>}
     <div className={`relative ${img ? "w-[60%]" : ""} flex gap-3`}>
       {Icon && <Icon size={40} className="text-[#E11D2E] shrink-0"/>}
       <div>

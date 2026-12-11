@@ -373,3 +373,9 @@ body.me-cart-open [data-testid="me-chat-fab"] { display: none; }
 .leaflet-tile-pane { filter: grayscale(0.9) brightness(1.06) contrast(0.88); }
 .leaflet-container { background: #f2f2f4; }
 .leaflet-tile-pane:has(.rescigo-dark-tiles) { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9); }
+
+/* customer app hub art + motion */
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes wave { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(16deg); } 40% { transform: rotate(-8deg); } 60% { transform: rotate(12deg); } 80% { transform: rotate(-4deg); } }
+.art-glow::before { content: ""; position: absolute; inset: 8% 6% 4% 6%; border-radius: 50%; background: radial-gradient(closest-side, rgba(251, 182, 193, 0.75), rgba(253, 226, 231, 0.45) 62%, rgba(255, 255, 255, 0) 100%); filter: blur(2px); z-index: 0; }
+.art-glow > img { position: relative; z-index: 1; }

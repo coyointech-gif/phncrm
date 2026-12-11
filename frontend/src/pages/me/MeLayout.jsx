@@ -38,7 +38,7 @@ const BOTTOM_TABS = [
 ];
 const HEALTH_ONLY_TABS = new Set(["home", "bookings", "checkout"]);
 // Pages that show the 4 service tabs; value = tab to highlight when the URL isn't the tab itself.
-const HUB_PAGES = { "/me": "health", "/me/health": "health", "/me/hygiene": "hygiene", "/me/rentals": "rentals", "/me/care-store": "store", "/me/pharmacy": "health" };
+const HUB_PAGES = { "/me": "none", "/me/health": "health", "/me/hygiene": "hygiene", "/me/rentals": "rentals", "/me/care-store": "store", "/me/pharmacy": "health" };
 
 const PROFILE_MENU = [
   { key: "menu_profile",  to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },

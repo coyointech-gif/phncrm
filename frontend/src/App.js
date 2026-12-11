@@ -201,6 +201,7 @@ import MeSignup from "./pages/me/MeSignup";
 import MeLayout from "./pages/me/MeLayout";
 import { MeRentals, MeCareStore, MePharmacy, MeBookingsHub } from "./pages/me/hub/MeShopPages";
 import MeCheckout from "./pages/me/hub/MeCheckout";
+import MeHomeHub from "./pages/me/hub/MeHomeHub";
 import MeDashboard from "./pages/me/MeDashboard";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
@@ -287,7 +288,7 @@ const MeHome = () => {
   const { customer } = useCustAuth();
   const healthOnly = (customer?.status || "").toLowerCase() === "health_only";
   return (<>
-    <MeHealthLanding home/>
+    <MeHomeHub healthOnly={healthOnly}/>
     {!healthOnly && <MeDashboard embedded/>}
   </>);
 };
