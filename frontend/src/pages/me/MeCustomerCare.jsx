@@ -12,7 +12,7 @@ import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
   ChatCircleDots, Ticket, Warning, CheckCircle, Clock, X,
-  Info, PaperPlaneTilt, CaretRight, Microphone, ArrowLeft,
+  Info, PaperPlaneTilt, CaretRight, Microphone, ArrowLeft, Headset, ArrowRight, Phone,
 } from "@phosphor-icons/react";
 import { GrievanceLauncher } from "./MeDashboard";
 
@@ -36,22 +36,21 @@ export default function MeCustomerCare() {
   const [tickets, setTickets] = useState([]);
   const [hideAfterDays, setHideAfterDays] = useState(10);
   const [selected, setSelected] = useState(null);      // ticket_id | null
+  const [filter, setFilter] = useState("all");
+  const [phone, setPhone] = useState(null);
 
   const load = async () => {
     try {
       const r = await custApi.get("/me/tickets");
       setTickets(r.data.tickets || []);
       setHideAfterDays(r.data.hide_after_days || 10);
+      setPhone(r.data.support_phone || null);
     } catch (e) {
       toast.error(formatErr(e));
     } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
 
-  const openTickets = useMemo(
-    () => tickets.filter(t => !["closed","resolved"].includes(t.status)),
-    [tickets]
-  );
   const doneTickets = useMemo(
     () => tickets.filter(t => ["closed","resolved"].includes(t.status)),
     [tickets]
@@ -66,70 +65,88 @@ export default function MeCustomerCare() {
     );
   }
 
+  const FILTERS = [["all", "All"], ["open", "Open"], ["in_progress", "In Progress"], ["closed", "Closed"]];
+  const shown = tickets.filter((t) => filter === "all" ? true
+    : filter === "closed" ? ["closed", "resolved"].includes(t.status) : t.status === filter);
   return (
-    <div className="max-w-2xl mx-auto px-4 py-5 space-y-4"
-         data-testid="me-customer-care">
-      <div className="flex items-center justify-between">
+    <div className="font-body px-4 pt-4 pb-6 space-y-4" data-testid="me-customer-care">
+      <div className="flex items-start gap-3">
+        <Link to="/me" aria-label="Back" data-testid="me-cc-back" className="mt-1 text-[#E11D2E]"><ArrowLeft size={24} weight="bold"/></Link>
         <div>
-          <div className="font-heading text-xl">Customer care</div>
-          <div className="text-[11px] text-[#5C5A55] mt-0.5">
-            Your grievances & support tickets
-          </div>
-        </div>
-        <Link to="/me"
-              className="text-[11px] uppercase tracking-[0.14em] text-[#5C5A55] hover:text-[#1A1A1A] inline-flex items-center gap-1">
-          <ArrowLeft size={11}/>Back
-        </Link>
-      </div>
-
-      {/* Iter 117 — auto-delete notice banner */}
-      <div className="rounded-md border border-[#E5E2D9] bg-[#FFFDF5] p-3 flex gap-2 items-start"
-           data-testid="me-cc-notice">
-        <Info size={16} className="text-[#7A5A11] shrink-0 mt-0.5"/>
-        <div className="text-[12px] text-[#5C5A55] leading-relaxed">
-          <strong className="text-[#1A1A1A]">Dear customer,</strong> your closed tickets are
-          automatically removed from this app after <strong>{hideAfterDays} days</strong> for
-          smooth app performance. They remain safely with our support
-          team should you need to reference them later.
+          <h1 className="font-display font-black text-[26px] leading-tight text-[#0B1340]">Customer Care</h1>
+          <div className="text-[13px] text-[#6B7280]">Your grievances & support tickets</div>
         </div>
       </div>
 
-      {/* Iter 118 — mount the actual grievance launcher inline so the
-          drawer opens directly (was linking to /me and never opening). */}
+      <div className="rounded-[20px] bg-[#EFF6FF] p-3.5 flex gap-3 items-start" data-testid="me-cc-notice">
+        <Info size={22} className="text-[#2563EB] shrink-0 mt-0.5"/>
+        <div className="text-[12px] text-[#374151] leading-relaxed">
+          <strong className="text-[#0B1340]">Closed tickets are automatically removed after {hideAfterDays} days</strong> for
+          smooth app performance. They remain safely with our support team should you need to reference them later.
+        </div>
+      </div>
+
       <div data-testid="me-cc-new-grievance">
-        <GrievanceLauncher triggerText="Submit a grievance" onSubmitted={load}/>
+        <GrievanceLauncher onSubmitted={load} trigger={(open) => (
+          <button type="button" onClick={open} data-testid="me-grievance-btn"
+                  className="w-full text-left rounded-[22px] bg-gradient-to-br from-[#F0283A] to-[#D7102A] text-white p-4 flex items-center gap-4 shadow-[0_12px_26px_rgba(225,29,46,0.32)] active:scale-[0.99] transition-transform">
+            <Headset size={38} className="shrink-0"/>
+            <span className="w-px self-stretch bg-white/40"/>
+            <span className="flex-1 min-w-0">
+              <span className="block font-display font-black text-[19px] leading-tight">Submit a Grievance</span>
+              <span className="block text-[12px] text-white/90 mt-0.5">Tell us what went wrong — we'll open a ticket right away.</span>
+            </span>
+            <span className="w-10 h-10 rounded-full bg-white text-[#E11D2E] flex items-center justify-center shrink-0"><ArrowRight size={18} weight="bold"/></span>
+          </button>
+        )}/>
       </div>
 
-      {loading && (
-        <div className="text-center py-10 text-[#8A8780] text-sm">Loading…</div>
-      )}
+      <div>
+        <h2 className="font-display font-black text-[20px] text-[#0B1340]">My Tickets</h2>
+        <div className="mt-2 flex gap-2 overflow-x-auto [scrollbar-width:none]" data-testid="me-cc-filters">
+          {FILTERS.map(([k, l]) => {
+            const n = k === "all" ? tickets.length : k === "closed" ? doneTickets.length : tickets.filter((t) => t.status === k).length;
+            return (
+              <button key={k} type="button" onClick={() => setFilter(k)} data-testid={`me-cc-filter-${k}`}
+                      className={`h-9 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap border transition-colors ${filter === k ? "bg-[#FFE4E6] border-[#FFE4E6] text-[#E11D2E]" : "bg-white border-[#E5E7EB] text-[#0B1340]"}`}>
+                {l}{n > 0 && <span className="ml-1 opacity-70">{n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
-      {!loading && tickets.length === 0 && (
-        <div className="text-center py-10 border border-dashed border-[#E5E2D9] rounded-md">
-          <ChatCircleDots size={28} className="inline-block text-[#8A8780] mb-2 opacity-60"/>
-          <div className="text-sm text-[#5C5A55]">No tickets yet.</div>
-          <div className="text-[11px] text-[#8A8780] mt-1">
-            When you submit a grievance, it will show up here.
-          </div>
+      {loading && <div className="text-center py-10 text-[#8A8780] text-sm">Loading…</div>}
+
+      {!loading && shown.length === 0 && (
+        <div className="text-center py-9 rounded-[22px] border border-[#F3F4F6] bg-white shadow-[0_6px_20px_rgba(17,24,39,0.05)]" data-testid="me-cc-empty">
+          <span className="relative inline-block"><Ticket size={56} className="text-[#6B7280]"/><span className="absolute -top-2 -right-3 text-[#E11D2E] font-black text-lg rotate-12">//</span></span>
+          <div className="mt-2 font-display font-black text-[18px] text-[#0B1340]">{tickets.length ? "No tickets here." : "No tickets yet."}</div>
+          <div className="text-[13px] text-[#6B7280] mt-1">{tickets.length ? "Try another filter." : "When you submit a grievance, it will show up here."}</div>
         </div>
       )}
 
-      {!loading && openTickets.length > 0 && (
-        <Section title="Active" count={openTickets.length}>
-          {openTickets.map(t => (
-            <TicketCard key={t.id} t={t} onOpen={() => setSelected(t.id)}/>
-          ))}
-        </Section>
+      {!loading && shown.length > 0 && (
+        <div className="space-y-2" data-testid="me-cc-list">
+          {shown.map(t => <TicketCard key={t.id} t={t} onOpen={() => setSelected(t.id)}/>)}
+        </div>
       )}
 
-      {!loading && doneTickets.length > 0 && (
-        <Section title="Resolved / closed" count={doneTickets.length}
-                  hint="auto-removes after 10 days from close">
-          {doneTickets.map(t => (
-            <TicketCard key={t.id} t={t} onOpen={() => setSelected(t.id)}/>
-          ))}
-        </Section>
-      )}
+      <div>
+        <h2 className="font-display font-black text-[20px] text-[#0B1340] mb-2">Need more help?</h2>
+        <div className="grid grid-cols-2 gap-2.5">
+          {phone ? (
+            <a href={`tel:${phone}`} data-testid="me-cc-call" className="rounded-[20px] bg-white border border-[#F3F4F6] shadow-[0_6px_18px_rgba(17,24,39,0.05)] p-3 flex items-center gap-2.5">
+              <Phone size={26} className="text-[#E11D2E] shrink-0"/><span className="text-[13px] font-semibold text-[#0B1340] leading-tight">Call Customer Care<br/>(24 × 7)</span></a>
+          ) : (
+            <button type="button" onClick={() => toast.info("Our support number will be added soon — please chat with us.")} data-testid="me-cc-call"
+                    className="text-left rounded-[20px] bg-white border border-[#F3F4F6] shadow-[0_6px_18px_rgba(17,24,39,0.05)] p-3 flex items-center gap-2.5">
+              <Phone size={26} className="text-[#E11D2E] shrink-0"/><span className="text-[13px] font-semibold text-[#0B1340] leading-tight">Call Customer Care<br/>(24 × 7)</span></button>
+          )}
+          <Link to="/me/chat" data-testid="me-cc-chat" className="rounded-[20px] bg-white border border-[#F3F4F6] shadow-[0_6px_18px_rgba(17,24,39,0.05)] p-3 flex items-center gap-2.5">
+            <ChatCircleDots size={28} className="text-[#E11D2E] shrink-0"/><span className="text-[13px] font-semibold text-[#0B1340] leading-tight">Chat with Support<br/>(Live)</span></Link>
+        </div>
+      </div>
     </div>
   );
 }
@@ -156,12 +173,12 @@ function TicketCard({ t, onOpen }) {
   return (
     <button type="button" onClick={onOpen}
             data-testid={`me-cc-ticket-${t.id}`}
-            className={`w-full text-left rounded-md border border-[#E5E2D9] bg-white p-3 hover:border-[#B5D5AC] transition-colors ${
-              hot ? "tkt-blink-row" : ""
+            className={`w-full text-left rounded-[20px] border bg-white p-3.5 shadow-[0_6px_18px_rgba(17,24,39,0.05)] active:scale-[0.99] transition-transform ${
+              hot ? "border-[#FCA5A5] border-l-4 border-l-[#E11D2E]" : "border-[#F3F4F6]"
             }`}>
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="font-mono text-[13px] font-semibold text-[#1A1A1A]">{t.ticket_no}</span>
-        <span className={`px-2 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded font-semibold ${st.bg} ${st.fg}`}>
+        <span className="font-display font-black text-[15px] text-[#0B1340]">{t.ticket_no}</span>
+        <span className={`px-2 py-0.5 text-[11px] rounded-full font-semibold capitalize ${st.bg} ${st.fg}`}>
           {st.label}
         </span>
         {t.priority === "high" && (
@@ -182,7 +199,7 @@ function TicketCard({ t, onOpen }) {
         )}
         <CaretRight size={12} className="ml-auto text-[#8A8780]"/>
       </div>
-      <div className="text-sm text-[#1A1A1A] mt-1 line-clamp-2">{t.issue}</div>
+      <div className="text-[14px] text-[#111827] mt-1 line-clamp-2">{t.issue}</div>
       <div className="flex items-center justify-between mt-1.5">
         <div className="text-[10px] text-[#8A8780]">
           Filed {new Date(t.created_at).toLocaleDateString()}

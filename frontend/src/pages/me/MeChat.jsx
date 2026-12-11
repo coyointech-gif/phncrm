@@ -7,9 +7,9 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import {
-  PaperPlaneRight, ChatCircle, User, Warning, Circle,
-  Copy,
+  PaperPlaneRight, ChatCircle, User, Warning, Copy, ArrowLeft, Sparkle, Truck, Receipt, Headset, CaretRight, Checks,
 } from "@phosphor-icons/react";
+import { Link, useNavigate } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import { TranslateDraftButton, TranslateMessage } from "../../components/crm/ChatAssist";
 import { RigoAvatar } from "../../components/rigo";
@@ -111,8 +111,9 @@ export default function MeChat() {
     requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [msgs]);
 
-  const send = async () => {
-    const t = draft.trim();
+  const nav = useNavigate();
+  const send = async (preset) => {
+    const t = (typeof preset === "string" ? preset : draft).trim();
     if (!t || sending) return;
     setSending(true);
     // Optimistic push
@@ -159,23 +160,21 @@ export default function MeChat() {
          }}
          data-testid="me-chat">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#FEE2E2] shrink-0">
+      <div className="px-4 py-3 border-b border-[#F3F4F6] bg-white shrink-0">
         <div className="flex items-center gap-3">
-          <RigoAvatar size={40} />
+          <button type="button" onClick={() => nav(-1)} aria-label="Back" data-testid="me-chat-back"
+                  className="w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-[#0B1340] active:bg-[#F3F4F6]"><ArrowLeft size={22}/></button>
+          <span className="rounded-full shadow-[0_6px_16px_rgba(17,24,39,0.12)]"><RigoAvatar size={46} /></span>
           <div className="flex-1 min-w-0">
-            <div className="font-heading text-base leading-tight">
-              {meta?.bot_name || "Rigo"}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-display font-black text-[19px] text-[#0B1340] leading-tight">{meta?.bot_name || "Rigo"}</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#4F46E5]"><Sparkle size={11} weight="fill"/>AI Assistant</span>
+              <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0B1340]" data-testid="me-chat-live-dot"
+                    title="Chat auto-refreshes — new replies appear on their own">
+                <span className="w-2 h-2 rounded-full bg-[#22C55E] chat-live-dot"/>Live</span>
             </div>
-            <div className="text-[11px] text-[#DC2626] inline-flex items-center gap-1">
-              <Circle size={7} weight="fill" className={meta?.in_office_hours ? "text-[#DC2626]" : "text-[#8A8780]"}/>
-              {meta?.in_office_hours
-                ? "Office team online"
-                : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
-              <span className="mx-1 opacity-40">·</span>
-              <span data-testid="me-chat-live-dot"
-                    title="Chat auto-refreshes — new replies appear on their own"
-                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#DC2626] chat-live-dot"/>
-              <span className="text-[10px] uppercase tracking-[0.14em] opacity-70">Live</span>
+            <div className="text-[12px] text-[#6B7280] truncate">
+              {meta && !meta.in_office_hours ? `Your Rescigo assistant · office ${meta.office_start}–${meta.office_end}` : "Your Rescigo assistant"}
             </div>
           </div>
         </div>
@@ -196,7 +195,7 @@ export default function MeChat() {
 
       {/* Message list — takes all remaining space above composer */}
       <div ref={scrollRef}
-           className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2"
+           className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3"
            data-testid="me-chat-scroll">
         {msgs.length === 0 && (
           <div className="text-center text-[#8A8780] text-sm mt-8">
@@ -219,10 +218,31 @@ export default function MeChat() {
         <div ref={endRef} data-testid="me-chat-end"/>
       </div>
 
+      {/* Quick actions (design: 2×2 cards above the composer) */}
+      {!draft && msgs.filter(m => m.sender === "customer").length < 4 && (
+        <div className="px-4 pb-2 grid grid-cols-2 gap-2 shrink-0" data-testid="me-chat-quick">
+          {[{ to: "/me/tracking", icon: Truck, l: "Track Pickup", id: "track" },
+            { to: "/me/dues", icon: Receipt, l: "Invoices", id: "invoices" },
+            { to: "/me/hygiene", icon: ChatCircle, l: "Bag Delivery Status", id: "bags", bag: true },
+            { msg: "I would like to talk to the office team", icon: Headset, l: "Talk to Office Team", id: "office" }].map((q) => {
+            const inner = (<>
+              {q.bag ? <span className="w-7 h-7 flex items-center justify-center"><img src="/app-art/bag_red.webp" alt="" className="h-7 object-contain"/></span>
+                : <q.icon size={26} className="text-[#0B1340] shrink-0"/>}
+              <span className="flex-1 text-[13px] font-semibold text-[#0B1340] leading-tight text-left">{q.l}</span>
+              <CaretRight size={14} className="text-[#6B7280] shrink-0"/>
+            </>);
+            const cls = "flex items-center gap-2.5 rounded-2xl bg-white border border-[#F3F4F6] shadow-[0_4px_14px_rgba(17,24,39,0.06)] px-3 h-[56px] active:scale-[0.98] transition-transform";
+            return q.to
+              ? <Link key={q.id} to={q.to} className={cls} data-testid={`me-chat-quick-${q.id}`}>{inner}</Link>
+              : <button key={q.id} type="button" onClick={() => send(q.msg)} className={cls} data-testid={`me-chat-quick-${q.id}`}>{inner}</button>;
+          })}
+        </div>
+      )}
+
       {/* Composer — glued above the message area. shrink-0 stops the
           message list from squishing it; the parent height reserves
           space above the fixed bottom nav. */}
-      <div className="border-t border-[#E5E2D9] px-3 py-2 flex items-end gap-2 bg-white shrink-0"
+      <div className="mx-3 mb-2 rounded-[26px] border border-[#E5E7EB] shadow-[0_6px_20px_rgba(17,24,39,0.07)] pl-4 pr-1.5 py-1.5 flex items-end gap-2 bg-white shrink-0"
            data-testid="me-chat-composer">
         <textarea
           ref={inputRef}
@@ -231,17 +251,17 @@ export default function MeChat() {
           onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
-          placeholder="Type a message… (Enter to send)"
+          placeholder="Type a message…"
           rows={1}
           autoFocus
           data-testid="me-chat-input"
-          className="flex-1 min-h-[46px] max-h-[140px] px-3 py-2.5 border border-[#E5E2D9] rounded-2xl text-sm resize-none focus:border-[#DC2626] outline-none"
+          className="flex-1 min-h-[44px] max-h-[140px] py-2.5 bg-transparent text-[14px] resize-none outline-none placeholder:text-[#9CA3AF]"
         />
         {trOn && <TranslateDraftButton draft={draft} setDraft={setDraft} client={custApi} path="/me/chat/translate" />}
-        <button onClick={send} disabled={sending || !draft.trim()}
+        <button onClick={() => send()} disabled={sending || !draft.trim()}
                 data-testid="me-chat-send"
-                className="h-11 w-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white flex items-center justify-center shrink-0 shadow-md">
-          <PaperPlaneRight size={18} weight="fill"/>
+                className="h-11 w-11 rounded-full bg-gradient-to-b from-[#F0283A] to-[#D7102A] disabled:opacity-60 text-white flex items-center justify-center shrink-0 shadow-[0_6px_14px_rgba(225,29,46,0.35)] active:scale-95 transition-transform">
+          <PaperPlaneRight size={20} weight="regular"/>
         </button>
       </div>
     </div>
@@ -271,19 +291,19 @@ function Bubble({ m, trOn }) {
          data-testid={`me-chat-msg-${m.id}`}>
       {!mine && (
         bot ? (
-          <RigoAvatar size={28} className="mr-2 shrink-0" ring={false}/>
+          <span className="mr-2 shrink-0 self-start rounded-full bg-white shadow-[0_4px_10px_rgba(17,24,39,0.1)]"><RigoAvatar size={32} ring={false}/></span>
         ) : (
           <div className="w-7 h-7 rounded-full flex items-center justify-center mr-2 bg-[#DDE7F1] text-[#1F3A57]">
             <User size={14} weight="fill"/>
           </div>
         )
       )}
-      <div className={`relative max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
+      <div className={`relative max-w-[78%] rounded-[22px] px-4 py-2.5 text-[15px] ${
         mine
-          ? "bg-[#DC2626] text-white rounded-br-none"
+          ? "bg-[#E11D2E] text-white shadow-[0_6px_14px_rgba(225,29,46,0.22)]"
           : bot
-            ? "bg-[#FEE2E2] text-[#7F1D1D] rounded-bl-none border border-[#FEE2E2]"
-            : "bg-[#F1F5FA] text-[#15283B] rounded-bl-none border border-[#DDE7F1]"
+            ? "bg-[#F3F4F6] text-[#111827]"
+            : "bg-[#EFF6FF] text-[#15283B]"
       }`}>
         <button type="button"
                 onClick={copyText}
@@ -296,7 +316,7 @@ function Bubble({ m, trOn }) {
                 }`}>
           <Copy size={12} weight="bold"/>
         </button>
-        {!mine && (
+        {!mine && !bot && (
           <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
             bot ? "text-[#DC2626]" : "text-[#1F3A57]"
           }`}>
@@ -306,8 +326,9 @@ function Bubble({ m, trOn }) {
         <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
         {trOn && !mine && m.text && !String(m.id).startsWith("opt") && <TranslateMessage m={m} targets={["ml"]} client={custApi} path="/me/chat/translate"
           tone={bot ? "text-[#7F1D1D]" : "text-[#1F3A57]"} />}
-        <div className={`text-[9px] mt-0.5 opacity-60 ${mine ? "text-white/70" : "text-[#5C5A55]"}`}>
+        <div className={`text-[11px] mt-1 inline-flex items-center gap-1 ${mine ? "text-white/85" : "text-[#6B7280]"}`}>
           {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          {mine && <Checks size={13} weight="bold"/>}
         </div>
       </div>
     </div>

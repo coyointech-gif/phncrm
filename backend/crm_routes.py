@@ -890,9 +890,11 @@ async def me_list_tickets(cust: dict = Depends(get_current_customer)):
             counts[row["_id"]] = row["count"]
     for t in visible:
         t["replies_count"] = counts.get(t["id"], 0)
+    tenant = await db.tenants.find_one({"id": cust["tenant_id"]}, {"_id": 0, "support_phone": 1}) or {}
     return {
         "hide_after_days": CLIENT_HIDE_AFTER_DAYS,
         "tickets": visible,
+        "support_phone": tenant.get("support_phone") or None,
     }
 
 

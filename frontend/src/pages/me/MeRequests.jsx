@@ -7,7 +7,7 @@ import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
   House, Truck, Package as PackageI, Recycle, ArrowRight, ArrowLeft,
   WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
-  Copy, Check, ArrowsClockwise, ShieldCheck,
+  Copy, Check, ArrowsClockwise, ShieldCheck, CaretRight,
 } from "@phosphor-icons/react";
 import { dmy } from "../../lib/dates";
 
@@ -59,6 +59,7 @@ const BAG_STATUS_STYLE = {
 // SR statuses that count as "history" — anything terminal or explicitly
 // closed. Everything else (NEW / QUOTED / APPROVED / SCHEDULED /
 // IN_PROGRESS + `requires_admin_confirmation`) stays active.
+const TABS = [["all", "All"], ["active", "Active"], ["scheduled", "Scheduled"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
 const SR_HISTORY_STATES = new Set([
   "COMPLETED", "CANCELLED", "REJECTED", "DELETED",
 ]);
@@ -71,7 +72,7 @@ export default function MeRequests() {
   const [srs, setSrs] = useState([]);
   const [bags, setBags] = useState([]);
   const [open, setOpen] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [tab, setTab] = useState("active");
   const [searchParams, setSearchParams] = useSearchParams();
   // Iter 70 — pull-to-refresh state. `pull` is the current drag delta
   // in px (0 = idle); `refreshing` gates concurrent reloads. Mobile
@@ -136,17 +137,22 @@ export default function MeRequests() {
     }
   };
 
-  const { activeSrs, historySrs, activeBags, historyBags } = useMemo(() => {
-    return {
-      activeSrs: srs.filter(r => !SR_HISTORY_STATES.has(r.status)),
-      historySrs: srs.filter(r => SR_HISTORY_STATES.has(r.status)),
-      activeBags: bags.filter(r => !BAG_HISTORY_STATES.has(r.status)),
-      historyBags: bags.filter(r => BAG_HISTORY_STATES.has(r.status)),
-    };
-  }, [srs, bags]);
+  const { activeSrs, activeBags } = useMemo(() => ({
+    activeSrs: srs.filter(r => !SR_HISTORY_STATES.has(r.status)),
+    activeBags: bags.filter(r => !BAG_HISTORY_STATES.has(r.status)),
+  }), [srs, bags]);
 
-  const activeCount = activeSrs.length + activeBags.length;
-  const historyCount = historySrs.length + historyBags.length;
+  const groups = useMemo(() => {
+    const all = [...srs.map(r => ({ kind: "sr", r })), ...bags.map(r => ({ kind: "bag", r }))];
+    const st = (x) => (x.r.status || "");
+    return {
+      all,
+      active: [...activeSrs.map(r => ({ kind: "sr", r })), ...activeBags.map(r => ({ kind: "bag", r }))],
+      scheduled: all.filter(x => x.kind === "sr" && st(x) === "SCHEDULED"),
+      completed: all.filter(x => st(x) === "COMPLETED" || st(x) === "fulfilled"),
+      cancelled: all.filter(x => ["CANCELLED", "REJECTED", "cancelled", "rejected", "payment_failed"].includes(st(x))),
+    };
+  }, [srs, bags, activeSrs, activeBags]);
   const showPtrIndicator = pull > 0 || refreshing;
   const ptrProgress = Math.min(pull / PTR_THRESHOLD, 1);
 
@@ -178,54 +184,40 @@ export default function MeRequests() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Requests</div>
-          <div className="font-heading text-2xl">My requests</div>
+      <div className="flex items-start gap-3">
+        <Link to="/me" aria-label="Back" data-testid="mr-back" className="mt-1.5 text-[#0B1340]"><ArrowLeft size={24}/></Link>
+        <div className="flex-1 min-w-0">
+          <h1 className="font-display font-black text-[26px] leading-tight text-[#0B1340]">My Requests</h1>
+          <div className="text-[12px] text-[#6B7280]">Track and manage your service requests</div>
         </div>
         <button onClick={() => setOpen(true)} data-testid="mr-new"
-                className="h-10 px-3 inline-flex items-center gap-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
-          <Plus size={14}/>New Request
+                className="h-11 px-4 mt-1 inline-flex items-center gap-1.5 bg-[#E11D2E] hover:bg-[#C8102E] text-white rounded-[14px] text-[14px] font-semibold shadow-[0_8px_18px_rgba(225,29,46,0.3)] active:scale-95 transition-transform shrink-0">
+          <Plus size={16} weight="bold"/>New Request
         </button>
       </div>
 
-      {/* ---------- ACTIVE ---------- */}
-      <section data-testid="mr-active-section">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-semibold mb-2 flex items-center gap-1.5">
-          <Clock size={11} weight="fill"/>Active · {activeCount}
-        </div>
-        {activeCount === 0 ? (
-          <div className="bg-white border border-[#E5E2D9] rounded-md p-8 text-center text-sm text-[#8A8780]" data-testid="mr-empty">
-            <PaperPlaneTilt size={26} className="inline-block mb-2 opacity-40"/><br/>
-            No active requests. Tap <strong>New Request</strong> above to book a pickup or order bags.
+      <div className="flex gap-1 overflow-x-auto border-b border-[#F3F4F6] -mx-4 px-4 [scrollbar-width:none]" data-testid="mr-tabs">
+        {TABS.map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} data-testid={`mr-tab-${k}`}
+                  className={`relative h-11 px-3 whitespace-nowrap text-[15px] transition-colors ${tab === k ? "text-[#E11D2E] font-semibold" : "text-[#4B5563]"}`}>
+            {l} <span className="ml-0.5" data-testid={`mr-tab-count-${k}`}>{groups[k].length}</span>
+            {tab === k && <span className="absolute left-1 right-1 bottom-0 h-[3px] rounded-full bg-[#E11D2E]"/>}
+          </button>
+        ))}
+      </div>
+
+      <section data-testid={tab === "active" ? "mr-active-section" : "mr-history-list"}>
+        {groups[tab].length === 0 ? (
+          <div className="bg-white border border-[#F3F4F6] rounded-[22px] p-8 text-center text-sm text-[#6B7280] shadow-[0_6px_18px_rgba(17,24,39,0.05)]" data-testid="mr-empty">
+            <PaperPlaneTilt size={28} className="inline-block mb-2 text-[#E11D2E] opacity-60"/><br/>
+            {tab === "active" ? <>No active requests. Tap <strong>New Request</strong> to book a pickup or order bags.</> : "Nothing here yet."}
           </div>
         ) : (
-          <div className="space-y-2">
-            {activeSrs.map(r => <SrRow key={`sr-${r.id}`} r={r}/>)}
-            {activeBags.map(r => <BagRow key={`br-${r.id}`} r={r}/>)}
+          <div className="space-y-3">
+            {groups[tab].map(x => x.kind === "sr" ? <SrRow key={`sr-${x.r.id}`} r={x.r}/> : <BagRow key={`br-${x.r.id}`} r={x.r}/>)}
           </div>
         )}
       </section>
-
-      {/* ---------- HISTORY (collapsed by default) ---------- */}
-      {historyCount > 0 && (
-        <section data-testid="mr-history-section">
-          <button onClick={() => setShowHistory(s => !s)}
-                  data-testid="mr-history-toggle"
-                  className="w-full flex items-center justify-between px-3 py-2.5 bg-[#F7F6F2] hover:bg-[#EFEDE4] border border-[#E5E2D9] rounded-md text-sm">
-            <span className="inline-flex items-center gap-1.5 text-[#5C5A55]">
-              <PackageI size={12}/>Request history · {historyCount}
-            </span>
-            {showHistory ? <CaretUp size={12} weight="bold"/> : <CaretDown size={12} weight="bold"/>}
-          </button>
-          {showHistory && (
-            <div className="space-y-2 mt-2" data-testid="mr-history-list">
-              {historySrs.map(r => <SrRow key={`sr-${r.id}`} r={r}/>)}
-              {historyBags.map(r => <BagRow key={`br-${r.id}`} r={r}/>)}
-            </div>
-          )}
-        </section>
-      )}
 
       {open && <CreateRequestWizard onClose={() => setOpen(false)} onCreated={() => { setOpen(false); load(); }}/>}
     </div>
@@ -238,6 +230,8 @@ export default function MeRequests() {
 // them directly.
 // -----------------------------------------------------------------
 
+const titleCase = (v) => String(v || "").toLowerCase().replace(/_/g, " ").replace(/\b\w/, (c) => c.toUpperCase());
+
 const SrRow = ({ r }) => {
   // Iter 203 — richer list card: shows package + preferred date +
   // amount + payment pill inline, so the customer sees everything
@@ -246,19 +240,19 @@ const SrRow = ({ r }) => {
   const awaiting = !paid && r.razorpay_order_id;
   return (
     <Link to={`/me/tracking/${r.id}`}
-          className="block bg-white border border-[#E5E2D9] rounded-xl p-3 hover:border-[#DC2626] hover:shadow-md transition-all"
+          className="block bg-white border border-[#F3F4F6] rounded-[22px] p-3.5 shadow-[0_6px_20px_rgba(17,24,39,0.06)] active:scale-[0.99] transition-transform"
           data-testid={`mr-sr-${r.id}`}>
-      <div className="flex items-start gap-3">
-        <div className="w-11 h-11 rounded-lg bg-gradient-to-br from-[#FEE2E2] to-[#FCA5A5] flex items-center justify-center shrink-0">
-          <Truck size={18} color="#7F1D1D" weight="fill"/>
+      <div className="flex items-center gap-3">
+        <div className="w-14 h-14 rounded-2xl bg-[#FFF1F2] flex items-center justify-center shrink-0">
+          <Truck size={28} className="text-[#E11D2E]"/>
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-mono text-[11px] text-[#DC2626] font-bold"
+            <span className="font-display font-black text-[15px] text-[#0B1340]"
                    data-testid={`mr-sr-no-${r.id}`}>{r.request_no}</span>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
+            <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${r.status === "NEW" ? "bg-[#FFE4E6] text-[#E11D2E]" : STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{titleCase(r.status)}</span>
             {r.priority && r.priority !== "NORMAL" && (
-              <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{r.priority}</span>
+              <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${r.priority === "HIGH" ? "bg-[#FEF3C7] text-[#92400E]" : PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{titleCase(r.priority)}</span>
             )}
             {paid && (
               <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] font-semibold inline-flex items-center gap-1"
@@ -277,9 +271,9 @@ const SrRow = ({ r }) => {
               </span>
             )}
           </div>
-          <div className="text-sm font-medium mt-1 truncate text-[#1A1A1A]">{r.package_name || "Package pending"}</div>
-          <div className="text-[11px] text-[#5C5A55] mt-0.5 flex items-center gap-1.5">
-            <Calendar size={10}/>
+          <div className="text-[15px] font-bold mt-1 truncate text-[#0B1340]">{r.package_name || "Package pending"}</div>
+          <div className="text-[13px] text-[#4B5563] mt-0.5 flex items-center gap-1.5">
+            <Calendar size={15}/>
             {r.preferred_date
               ? new Date(r.preferred_date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
               : "Date pending"}
@@ -291,11 +285,11 @@ const SrRow = ({ r }) => {
         </div>
         <div className="text-right shrink-0">
           {(r.payable_total != null || r.quote_amount) && (
-            <div className="font-mono text-sm font-semibold text-[#1A1A1A]">
+            <div className="font-display font-black text-[18px] text-[#0B1340]" data-testid={`mr-sr-amount-${r.id}`}>
               ₹{Number(r.payable_total ?? r.quote_amount).toFixed(0)}
             </div>
           )}
-          <ArrowRight size={14} className="text-[#8A8780] ml-auto mt-1"/>
+          <CaretRight size={18} className="text-[#6B7280] ml-auto mt-2"/>
         </div>
       </div>
     </Link>
@@ -336,11 +330,11 @@ const BagRow = ({ r }) => {
     }
   };
   return (
-    <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
+    <div className="bg-white border border-[#F3F4F6] rounded-[22px] p-3.5 shadow-[0_6px_20px_rgba(17,24,39,0.06)]"
           data-testid={`mr-bag-${r.id}`}>
       <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-md bg-[#F9E4B7] flex items-center justify-center shrink-0">
-          <ShoppingBag size={16} color="#7A5A11" weight="fill"/>
+        <div className="w-14 h-14 rounded-2xl bg-[#FFF7ED] flex items-center justify-center shrink-0">
+          <ShoppingBag size={26} className="text-[#E11D2E]"/>
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">

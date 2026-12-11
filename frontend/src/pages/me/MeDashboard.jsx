@@ -574,7 +574,7 @@ export function BagRequestModal({ onClose, onCreated }) {
 }
 
 
-export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton = false, onSubmitted }) {
+export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton = false, onSubmitted, trigger }) {
   const [open, setOpen] = useState(initialOpen);
   const [mood, setMood] = useState("normal");
   const [tags, setTags] = useState([]);
@@ -628,7 +628,8 @@ export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton
 
   return (
     <>
-      {!hideButton && (
+      {trigger && trigger(() => setOpen(true))}
+      {!hideButton && !trigger && (
         <button data-testid="me-grievance-btn" onClick={() => setOpen(true)}
                 className="w-full rounded-xl border-2 border-dashed border-[#C25D38]/40 bg-[#FFF6F2] hover:bg-[#FEE7DC] p-4 text-left transition-colors">
           <div className="flex items-center gap-3">
