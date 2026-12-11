@@ -276,9 +276,9 @@ export default function PublicRegister() {
           : null;
         // LSGD is trickier — try city/town/village first.
         const lsgdCandidate = g.city || g.neighbourhood;
-        const lsgdRow = districtRow && lsgdCandidate
-          ? findLoc("lsgd", lsgdCandidate, districtRow.id)
-          : null;
+        const hasWards = (row) => row && locations.some(x => x.type === "ward" && x.parent_id === row.id);
+        const lsgdMatch = districtRow && lsgdCandidate ? findLoc("lsgd", lsgdCandidate, districtRow.id) : null;
+        const lsgdRow = hasWards(lsgdMatch) ? lsgdMatch : null;
         setDetails(d => ({
           ...d,
           address: d.address || [g.road, g.neighbourhood].filter(Boolean).join(", "),

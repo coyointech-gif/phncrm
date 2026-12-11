@@ -69,7 +69,7 @@ export default function PublicChatWidget() {
     || !!sessionStorage.getItem("rescigo_staff_token")
   );
   const path = typeof window !== "undefined" ? window.location.pathname : "";
-  const hideByPath = path.startsWith("/me") || path.startsWith("/staff-app")
+  const hideByPath = path.startsWith("/me") || path.startsWith("/register") || path.startsWith("/staff-app")
       || path.startsWith("/dashboard") || path.startsWith("/customers")
       || path.startsWith("/operations") || path.startsWith("/crm")
       || path.startsWith("/finance") || path.startsWith("/settings")

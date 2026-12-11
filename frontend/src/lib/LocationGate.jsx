@@ -234,7 +234,7 @@ export default function LocationGate({
           className="w-full bg-[#F0EEE4] border-b border-[#D9D5C6] text-[#2F2D29]
                      px-4 py-2 flex items-center gap-3 text-sm z-30"
         >
-          <MapPin size={16} weight="duotone" className="text-[#2D5A27] shrink-0" />
+          <MapPin size={16} weight="duotone" className={`${bodyShape === "customer" ? "text-[#E11D2E]" : "text-[#2D5A27]"} shrink-0`} />
           <div className="flex-1 min-w-0">
             <span className="font-medium">{label}</span>{" "}
             works best with your location — for dispatch, safety and SOS.
@@ -243,7 +243,7 @@ export default function LocationGate({
             type="button"
             onClick={enable}
             data-testid="location-gate-enable"
-            className="h-8 px-3 rounded-md bg-[#2D5A27] text-white text-xs font-medium hover:bg-[#3A7033]"
+            className={`h-8 px-3 rounded-md text-white text-xs font-medium ${bodyShape === "customer" ? "bg-[#E11D2E] hover:bg-[#C8102E]" : "bg-[#2D5A27] hover:bg-[#3A7033]"}`}
           >
             Enable location
           </button>

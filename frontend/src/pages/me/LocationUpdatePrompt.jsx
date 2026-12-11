@@ -90,7 +90,7 @@ export default function LocationUpdatePrompt() {
          data-testid="me-loc-prompt">
       <div className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="relative bg-gradient-to-br from-[#2D5A27] to-[#3A7033] text-white p-5">
+        <div className="relative bg-gradient-to-br from-[#E11D2E] to-[#C8102E] text-white p-5">
           <button onClick={skip}
                   data-testid="me-loc-skip"
                   className="absolute top-3 right-3 h-8 w-8 inline-flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30">
@@ -106,22 +106,22 @@ export default function LocationUpdatePrompt() {
         <div className="p-5 space-y-3">
           <ul className="text-xs text-[#5C5A55] space-y-1.5">
             <li className="flex items-start gap-2">
-              <CheckCircle size={12} weight="fill" color="#2D5A27" className="mt-0.5 flex-shrink-0"/>
+              <CheckCircle size={12} weight="fill" color="#E11D2E" className="mt-0.5 flex-shrink-0"/>
               <span>Helps our field team find you faster.</span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle size={12} weight="fill" color="#2D5A27" className="mt-0.5 flex-shrink-0"/>
+              <CheckCircle size={12} weight="fill" color="#E11D2E" className="mt-0.5 flex-shrink-0"/>
               <span>Only used for service delivery — not shared publicly.</span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle size={12} weight="fill" color="#2D5A27" className="mt-0.5 flex-shrink-0"/>
+              <CheckCircle size={12} weight="fill" color="#E11D2E" className="mt-0.5 flex-shrink-0"/>
               <span>You can change it anytime in Profile → Address.</span>
             </li>
           </ul>
           <button onClick={fetchAndSave}
                   disabled={busy}
                   data-testid="me-loc-share"
-                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2">
+                  className="w-full h-12 bg-[#E11D2E] hover:bg-[#C8102E] disabled:opacity-60 text-white rounded-lg text-sm font-semibold inline-flex items-center justify-center gap-2">
             {busy ? (
               <><ArrowsClockwise size={14} className="animate-spin"/>Locating…</>
             ) : (
@@ -130,7 +130,7 @@ export default function LocationUpdatePrompt() {
           </button>
           <button onClick={skip}
                   data-testid="me-loc-skip-2"
-                  className="w-full h-10 text-sm text-[#5C5A55] hover:text-[#2D5A27]">
+                  className="w-full h-10 text-sm text-[#5C5A55] hover:text-[#E11D2E]">
             Skip for now
           </button>
         </div>

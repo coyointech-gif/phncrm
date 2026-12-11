@@ -122,7 +122,7 @@ async def attach_referral_meta(tid: str, customer_doc: dict,
     """
     if ref_code:
         ref = await db.customers.find_one(
-            {"id": ref_code, "tenant_id": tid},
+            {"$or": [{"id": ref_code}, {"customer_code": ref_code}], "tenant_id": tid},
             {"_id": 0, "id": 1, "name": 1, "customer_code": 1},
         )
         if ref:

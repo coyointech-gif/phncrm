@@ -1758,7 +1758,7 @@ async def public_customer_name(cid: str, request: Request):
     tenant_id = request.headers.get("X-Tenant-Id") or os.environ.get(
         "DEFAULT_TENANT_ID", "tenant_rescigo_default")
     c = await db.customers.find_one(
-        {"id": cid, "tenant_id": tenant_id}, {"_id": 0, "name": 1, "id": 1})
+        {"$or": [{"id": cid}, {"customer_code": cid}], "tenant_id": tenant_id}, {"_id": 0, "name": 1, "id": 1})
     if not c:
         raise HTTPException(404, "Not found")
     full = (c.get("name") or "").strip()

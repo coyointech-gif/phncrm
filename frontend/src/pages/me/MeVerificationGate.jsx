@@ -146,7 +146,7 @@ function PendingGate({ moduleLabel }) {
             className="w-full flex items-center justify-center gap-2 rounded-2xl border border-gray-200 bg-white px-4 py-3 text-[13px] font-bold text-[#111827] active:scale-[0.99] transition disabled:opacity-60"
           >
             <ArrowClockwise size={16} weight="bold" className={refreshing ? "animate-spin" : ""} />
-            {refreshing ? "Checking…" : "I’ve been verified — refresh"}
+            {refreshing ? "Checking…" : isRejected ? "Check my status again" : "I’ve been verified — refresh"}
           </button>
           {error && (
             <div className="mt-2 text-[11px] text-[#7A2E18] bg-[#FEF7F6] border border-[#F4C7B9] rounded-lg px-3 py-2 flex items-center gap-2" data-testid="me-verification-error">
