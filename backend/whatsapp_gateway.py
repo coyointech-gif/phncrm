@@ -13,7 +13,7 @@ from sms_gateway import _dec, _fernet, mask_phone
 logger = logging.getLogger("whatsapp_gateway")
 router = APIRouter(prefix="/admin/whatsapp-gateway", tags=["whatsapp-gateway"])
 SUPER = require_roles("superadmin")
-SEND_URL = "https://2factor.in/API/V1/{key}/ADDON_SERVICES/SEND/WHATSAPP"
+SEND_URL = "https://2factor.in/API/V1/{key}/ADDON_SERVICES/SEND/WHATSAPP"  # 2Factor's published path; editable per account
 
 
 async def _cfg(tid: str) -> dict:
@@ -43,10 +43,13 @@ async def _send(tid: str, cfg: dict, phone: str, variables: list) -> str:
     payload.update({f"VAR{i}": str(v)[:500] for i, v in enumerate(variables, 1)})
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=6.0)) as hx:
-            r = await hx.post(SEND_URL.format(key=key), json=payload)
-        data = r.json() if r.content else {}
-    except (httpx.HTTPError, ValueError):
+            r = await hx.post((cfg.get("endpoint") or SEND_URL).replace("{key}", key), json=payload)
+    except httpx.HTTPError:
         raise RuntimeError("2Factor: service unreachable") from None
+    try:
+        data = r.json() if r.content else {}
+    except ValueError:
+        raise RuntimeError(f"2Factor: HTTP {r.status_code} — check the WhatsApp API address with 2Factor") from None
     if not r.is_success or data.get("Status") != "Success":
         raise RuntimeError(f"2Factor: {data.get('Details') or r.status_code}")
     return str(data.get("Details") or "")
@@ -78,6 +81,7 @@ async def _public(tid: str, cfg: dict) -> dict:
     return {"enabled": bool(cfg.get("enabled")), "scope": cfg.get("scope", "important"),
             "use_sms_key": bool(cfg.get("use_sms_key")), "sms_key_available": bool(_dec((sms.get("twofactor") or {}).get("secret_enc"))),
             "sender": cfg.get("sender") or "", "template_name": cfg.get("template_name") or "",
+            "endpoint": cfg.get("endpoint") or SEND_URL, "default_endpoint": SEND_URL,
             "secret_set": bool(sec), "secret_hint": f"••••{sec[-4:]}" if len(sec) > 6 else "",
             "last_test": cfg.get("last_test"), "updated_at": cfg.get("updated_at")}
 
@@ -89,6 +93,8 @@ class WaIn(BaseModel):
     secret: Optional[str] = Field(None, max_length=300)
     sender: Optional[str] = Field(None, max_length=20)
     template_name: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_\-.]{0,100}$")
+    endpoint: Optional[str] = Field(None, max_length=300, pattern=r"^(https://2factor\.in/[A-Za-z0-9_\-./{}]*\{key\}[A-Za-z0-9_\-./]*)?$")
+    clear_secret: Optional[bool] = None
 
 
 @router.get("")
@@ -102,10 +108,12 @@ async def save_wa(body: WaIn, user: dict = Depends(SUPER)):
     tid = user["tenant_id"]
     cfg = await _cfg(tid)
     patch = {"tenant_id": tid, "updated_at": now_iso(), "updated_by": user["id"]}
-    for f in ("scope", "use_sms_key", "sender", "template_name"):
+    for f in ("scope", "use_sms_key", "sender", "template_name", "endpoint"):
         v = getattr(body, f)
         if v is not None:
             patch[f] = v.strip() if isinstance(v, str) else v
+    if body.clear_secret:
+        patch["secret_enc"] = None
     if body.secret and body.secret.strip():
         patch["secret_enc"] = _fernet().encrypt(body.secret.strip().encode()).decode()
     if body.enabled:

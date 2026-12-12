@@ -391,7 +391,8 @@ async def _create_events(src, doc):
     out = [(c, "new")] if c else []
     # Already beyond the first step when created (e.g. office books it as SCHEDULED)
     out += src["events"]({k: None for k in src["fields"]}, _fp(doc, src["fields"]), doc)
-    return [e for e in out if e[0] != "service_rescheduled"]
+    # a new booking already carries its base charge rows; that isn't a customer action
+    return [e for e in out if e[0] != "service_rescheduled" and not str(e[1]).startswith("extra")]
 
 
 async def scan_once(seed: bool = False) -> int:

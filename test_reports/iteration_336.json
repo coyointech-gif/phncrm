@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 336: WhatsApp alerts (2Factor) backend and admin UI, plus the redesigned 3-step service request wizard (420x900). Backend: 17/17 pytest pass with a FAKE key: role checks, GET shape (key never returned), save, 400/422 checks, Fernet-encrypted secret_enc, /test returns ok:false, and the deliver_push hook (important scope: important alerts only; all scope: every alert; disabled: nothing). Admin UI works: wa-gateway-card sits above sms-gateway-card, save, scope, test, on/off toggle and reload persistence; turning it on without a config shows the 400 error in a toast; cust-alerts-wa shows On/Off. Wizard works on all steps: it opens in the page, the top bar and me-nav stay visible, and back and close work. Step 1 shows dues (₹180), the zone with dates, Home/Drop and alternative drop locations, and the footer sits above the nav without being covered. Step 2 shows category chips (D-BMW selected), the package card (allowance, bag info toggle) and select; Continue stays off until a package is picked; the no-packages case was checked. Step 3: priority +₹200 / +₹280 with the admin date note, multi-date (3 selected, Confirm hidden, 'Pay & Book · 3 dates', total ₹1140), bill rows, wallet rule (₹0 blocks booking, ₹1500 allows it) and the hint. Confirm Booking created SR2601577 (POST 200) and returned to the list. No pop-ups and no chat bubble on /me/requests. Active tab is the default. The notifications page still works. Two HIGH issues found: the 2Factor WhatsApp endpoint path looks wrong, and every new booking gets a false 'Action required' alert.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "whatsapp_gateway._send (SEND_URL https://2factor.in/API/V1/{key}/ADDON_SERVICES/SEND/WHATSAPP)", "issue": "The URL looks unverified or wrong. With a fake key 2Factor answers with an HTML 404 page. Its real routes (/SMS/.../AUTOGEN and /ADDON_SERVICES/SEND/TSMS) answer JSON {Status:Error, Details:'Invalid API Key'} for the same fake key. So the WhatsApp route probably doesn't exist at that path, and real sends will likely fail. Because the HTML can't be parsed, the code reports it as '2Factor: service unreachable', which hides the real cause (a 404). Confirm the WhatsApp API URL and payload from the user's 2Factor account or 2Factor support (it's not in the public Postman docs). Also, when the reply isn't JSON, show the HTTP status (e.g. '2Factor: HTTP 404') instead of 'unreachable'.", "priority": "HIGH"},
+      {"endpoint": "customer_alerts._create_events / _sr_events (watcher)", "issue": "Every new SR gets a false 'Action required' alert. The SR is created with extra_charge_ids=[<₹0 'Regular Service Charge' row>]. On creation the watcher compares against an empty snapshot, sees 1 > 0 extra charges and fires action_required, which is flagged important. Reproduced: booking SR2601577 produced both request_submitted and action_required ('Please take the required action to proceed...'). With WhatsApp on (important scope), every booking would send a misleading 'Action required' WhatsApp message. Fix: skip the extra-charge event inside _create_events, or only count charges with amount > 0 that are added after creation.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/crm/customer-alerts/settings", "issue": "The WhatsApp stats aggregate (and the existing push aggregate and device counts) have no tenant_id filter, so they count every tenant's data."},
+      {"endpoint": "PUT /api/admin/whatsapp-gateway", "issue": "There is no way to clear a saved key or switch back from use_sms_key. Also, when use_sms_key is on and the SMS key is later removed, sending fails silently until someone checks the alerts."},
+      {"endpoint": "send_alert_whatsapp", "issue": "Runs inline in deliver_push with a 15s timeout and only on attempt 0. A WhatsApp failure is never retried (stays failed). Acceptable, but worth knowing."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Wizard step 3 Payment Summary", "issue": "'Previous Dues ₹180' is listed in the bill, but Total Payable (₹380) leaves it out. Users may be confused. Either include it, or label the total 'This booking' and show dues separately. A second red 'Amount due' banner below the buttons repeats the same dues.", "affected_selectors": ["mr-bill-dues", "mr-bill-total", "mr-due-banner"]}
+    ],
+    "design_issues": [
+      {"screen": "WhatsAppGatewayCard", "issues": ["The on/off toggle also saves any unsaved form edits (save({...form, enabled})), which may surprise users.", "'Send test' uses the saved config, not unsaved edits, and there is no hint saying so."]},
+      {"screen": "Wizard step 1", "issues": ["The dues card and zone card appear about 1s after the step, so the layout jumps. /me/summary and /me/zone-snapshot are each fetched twice when the wizard opens."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter336_whatsapp_gateway.py", "/app/backend/tests/iter336_wa_db_helper.py", "/app/test_reports/pytest/iter336_wa.xml"],
+  "action_items": [
+    "HIGH: Confirm the correct 2Factor WhatsApp send endpoint and payload. The current ADDON_SERVICES/SEND/WHATSAPP path returns an HTML 404. When the reply isn't JSON, show the HTTP status in the error.",
+    "HIGH: Stop the false 'action_required' alert on SR creation, caused by the ₹0 Regular Service Charge in extra_charge_ids (customer_alerts._create_events).",
+    "Minor: Add a tenant_id filter to the aggregates in /crm/customer-alerts/settings.",
+    "Minor: Make it clear whether Total Payable includes previous dues in wizard step 3."
+  ],
+  "critical_code_review_comments": [
+    "MeRequests.jsx is 1098 lines; split the CreateRequestWizard steps into separate files.",
+    "whatsapp_gateway: the customer phone check (_to) returns an empty string for numbers under 10 digits, and the alert is marked failed with 'Customer has no valid phone number'. That's OK, but those failures show in the wa_failed stats.",
+    "The secret is encrypted with the Fernet key from sms_gateway and is never returned (only the masked hint). Good."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter336_whatsapp_gateway.py", "/app/backend/tests/iter336_wa_db_helper.py"],
+  "success_rate": {"backend": "100% of tests (17/17); 2 HIGH logic/integration issues found by inspection and reproduction", "frontend": "~97% (all specified flows pass; 1 bill-clarity issue)"},
+  "seed_data_creation": "None kept. Temporary changes, all restored: db.whatsapp_gateway doc for tenant_rescigo_default (did not exist before, deleted); customer 59a94cea phone set to 9000000001 during the hook test and restored to 123456789; wallet_balance set to 1500 and then $unset (the field did not exist before); test alerts deleted by id; SR2601577 (id 59d6dbc6-b3f9-4535-8a45-ea2f39de6eda) soft-deleted (status DELETED) and its 2 alerts deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Superadmin, admin and manager tokens can be minted with core.create_access_token(id, email, role, tenant_id). The admin user reactdms@gmail.com returns 401 'Account disabled' in preview. The pytest needs /tmp/superadmin.json, /tmp/admin.json and /tmp/manager.json ({token,user}) and /root/ctok2.json. The hook test calls deliver_push directly through tests/iter336_wa_db_helper.py, which temporarily changes the test customer's phone. Delete the db.whatsapp_gateway doc afterwards. On step 3 the wizard has no mr-footer (buttons are inline), which is expected.",
+  "rca of the issue": "False action_required: the service request create path attaches the ₹0 'Regular Service Charge' extra_charge row (db.extra_charges type regular_service) to extra_charge_ids. customer_alerts._create_events runs _sr_events(old={fields: None}, new), and _sr_events treats len(new.extra_charge_ids) > len(old or []) as 'extra charges added' -> action_required (important). WhatsApp 404: SEND_URL is not a 2Factor route (the HTML 404 response differs from the JSON 'Invalid API Key' that real routes give for the same fake key)."
+}

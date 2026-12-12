@@ -121,15 +121,16 @@ def _admin(user: dict = Depends(get_current_user)) -> dict:
 async def get_settings(user: dict = Depends(_admin)):
     s = await push_settings()
     since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-    agg = await db.customer_alerts.aggregate([{"$match": {"created_at": {"$gte": since}}},
+    tid = user["tenant_id"]
+    agg = await db.customer_alerts.aggregate([{"$match": {"tenant_id": tid, "created_at": {"$gte": since}}},
                                               {"$group": {"_id": "$push.status", "n": {"$sum": 1}}}]).to_list(10)
     by = {r["_id"] or "pending": r["n"] for r in agg}
-    wa = await db.customer_alerts.aggregate([{"$match": {"created_at": {"$gte": since}, "whatsapp": {"$exists": True}}},
+    wa = await db.customer_alerts.aggregate([{"$match": {"tenant_id": tid, "created_at": {"$gte": since}, "whatsapp": {"$exists": True}}},
                                              {"$group": {"_id": "$whatsapp.status", "n": {"$sum": 1}}}]).to_list(5)
     wcfg = await db.whatsapp_gateway.find_one({"tenant_id": user["tenant_id"]}, {"_id": 0, "enabled": 1}) or {}
     return {"provider": s.get("provider") or "auto", "active_mode": await push_mode(), "firebase_ready": firebase_ready(),
-            "devices": {"browser": await db.webpush_subscriptions.count_documents({}),
-                        "firebase": await db.fcm_tokens.count_documents({})},
+            "devices": {"browser": await db.webpush_subscriptions.count_documents({"tenant_id": tid}),
+                        "firebase": await db.fcm_tokens.count_documents({"tenant_id": tid})},
             "last_24h": {"total": sum(by.values()), **by},
             "whatsapp": {"enabled": bool(wcfg.get("enabled")), **{f"wa_{r['_id']}": r["n"] for r in wa}}}
 

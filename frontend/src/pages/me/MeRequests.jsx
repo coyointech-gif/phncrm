@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { DueBanner } from "../../components/CustomerDue";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
@@ -973,10 +972,10 @@ function CreateRequestWizard({ onClose, onCreated }) {
               <Row icon={PackageI} label={`Package Amount (${bill.package.name})`} value={`₹${bill.package_price.toFixed(0)}`}/>
               <Row icon={Clock} label={`Priority Charge (${titleCase(bill.priority || f.priority)})`} value={`₹${prioCharge.toFixed(0)}`} testid="mr-bill-row-priority"/>
               {otherCharges.map((ch) => <Row key={ch.id} icon={CurrencyInr} label={ch.description} value={`₹${ch.amount.toFixed(0)}`} testid={`mr-bill-row-${ch.type}`}/>)}
-              <Row icon={Receipt} label="Previous Dues" value={dueAmt > 0 ? <Link to="/me/dues" className="text-[#E11D2E] font-semibold inline-flex items-center gap-0.5" data-testid="mr-bill-dues">₹{dueAmt.toLocaleString("en-IN")} · View <CaretRight size={12}/></Link> : "₹0"}/>
+              <Row icon={Receipt} label="Previous Dues (paid separately)" value={dueAmt > 0 ? <Link to="/me/dues" className="text-[#E11D2E] font-semibold inline-flex items-center gap-0.5" data-testid="mr-bill-dues">₹{dueAmt.toLocaleString("en-IN")} · View <CaretRight size={12}/></Link> : "₹0"}/>
               <Row icon={Wallet} label="Wallet Balance" value={<span className="text-[#16A34A] font-semibold" data-testid="mr-bill-wallet">₹{(walletBalance || 0).toLocaleString("en-IN")}</span>}/>
               <div className="border-t border-[#F3F4F6] pt-2 flex items-center">
-                <span className="flex-1 font-display font-bold text-[16px]">Total Payable{multiDateMode && multiDates.length > 1 ? ` × ${multiDates.length}` : ""}</span>
+                <span className="flex-1 font-display font-bold text-[16px]">Total for this booking{multiDateMode && multiDates.length > 1 ? ` × ${multiDates.length}` : ""}</span>
                 <span className="font-display font-black text-[22px] text-[#E11D2E]" data-testid="mr-bill-total">₹{((bill.total || 0) * (multiDateMode ? Math.max(multiDates.length, 1) : 1)).toFixed(0)}</span>
               </div>
               <div className="text-[11px] text-[#7A2E18] bg-[#FFF1F2] rounded-lg p-2 leading-snug" data-testid="mr-confirm-excess-note">Extra quantity beyond the package allowance is charged separately on the final bill after collection.</div>
@@ -1000,7 +999,6 @@ function CreateRequestWizard({ onClose, onCreated }) {
             </button>
           </div>
           <div className="text-[12px] text-[#6B7280] flex items-center justify-center gap-1.5" data-testid="mr-confirm-hint"><WarningCircle size={14} weight="fill" className="text-[#F59E0B]"/>Service confirmation is subject to slot availability.</div>
-          <DueBanner client={custApi} url="/me/dues" testid="mr-due-banner"/>
         </div>
       )}
 
