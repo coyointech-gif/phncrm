@@ -128,9 +128,10 @@ function Tile({ to, Icon, color, title, blurb, red = false }) {
 // Doctor list /me/health/doctors
 // =====================================================================
 export function DoctorList() {
+  const [sp] = useSearchParams();
   const [doctors, setDoctors] = useState([]);
   const [q, setQ] = useState("");
-  const [mode, setMode] = useState("");
+  const [mode, setMode] = useState(sp.get("mode") || "");
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
@@ -152,7 +153,7 @@ export function DoctorList() {
                   placeholder="Search by name or specialty"
                   className="h-9 w-full pl-7 pr-3 border border-[#E5E2D9] rounded text-sm"/>
         </div>
-        <select value={mode} onChange={e => setMode(e.target.value)}
+        <select value={mode} onChange={e => setMode(e.target.value)} data-testid="doctor-mode-filter"
                  className="h-9 border border-[#E5E2D9] rounded px-2 text-sm">
           <option value="">All modes</option>
           <option value="teleconsult">Teleconsult</option>

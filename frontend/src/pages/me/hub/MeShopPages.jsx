@@ -114,7 +114,9 @@ function MyPrescriptions({ refresh }) {
             <div className="text-[11px] text-[#6B7280]">{rx.rx_no} · {new Date(rx.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{rx.order_no ? ` · ${rx.order_no}` : ""}</div>
             {rx.reply_note && <div className="text-[11px] text-[#14532D] mt-0.5 line-clamp-2">Pharmacy: {rx.reply_note}{rx.quote_amount != null ? ` · ₹${rx.quote_amount}` : ""}</div>}
           </div>
-          <RxStatus s={rx.status}/>
+          {["draft", "submitted", "quoted", "rejected"].includes(rx.status) && !rx.order_id
+            ? <Link to={`/me/care/prescription/${rx.id}`} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${rx.status === "quoted" ? "bg-[#DC2626] text-white" : "border border-[#DC2626] text-[#DC2626]"}`} data-testid={`pharmacy-rx-open-${rx.id}`}>{rx.status === "quoted" ? "Review & pay" : "Order"}</Link>
+            : <RxStatus s={rx.status}/>}
         </div>
       ))}
     </div>

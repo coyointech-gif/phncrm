@@ -433,6 +433,8 @@ async def cust_place_order(body: OrderIn, request: Request,
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
+    from care_routes import money_split
+    order_doc["money"] = await money_split(cust["tenant_id"], partner, order_doc["total"])
     await db.partner_orders.insert_one(order_doc)
     order_doc.pop("_id", None)
     if rx:

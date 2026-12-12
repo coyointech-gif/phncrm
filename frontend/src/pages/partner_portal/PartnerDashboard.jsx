@@ -144,6 +144,18 @@ export default function PartnerDashboard() {
                   <FirstAid size={11}/> Health module
                 </Link>
               )}
+              {p.subcategory === "doctor" && (
+                <Link to="/service-partner/care" data-testid="link-care"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium bg-[#DC2626] text-white">
+                  <FirstAid size={11}/> Practice · OP & teleconsult
+                </Link>
+              )}
+              {p.subcategory === "pharmacy" && (
+                <Link to="/service-partner/rx-quotes" data-testid="link-rx-quotes"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium bg-[#DC2626] text-white">
+                  <FirstAid size={11}/> Prescription orders
+                </Link>
+              )}
               {["hospital","builder","insurance"].includes(p.kind) && (
                 <Link to="/service-partner/wave4" data-testid="link-wave4"
                       className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium border border-[#E5E2D9] text-[#5C5A55] hover:border-[#2D5A27]">

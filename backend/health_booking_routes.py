@@ -819,6 +819,9 @@ async def cust_book_doctor(body: DoctorBookingIn,
         "updated_at": now_iso(),
     }
     await db.health_bookings.insert_one(doc)
+    if body.mode == "clinic":
+        from care_routes import assign_token
+        doc.setdefault("details", {})["token_no"] = await assign_token(doc)
     doc.pop("_id", None)
     await audit(cust["tenant_id"], cust["id"], "doctor.book", bid,
                 meta={"partner_id": p["id"], "mode": body.mode})

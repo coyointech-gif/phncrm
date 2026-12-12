@@ -20,7 +20,7 @@ partner_router = APIRouter(prefix="/service-partners/me/prescriptions", tags=["p
 OPS = require_roles("superadmin", "admin", "manager")
 ALLOWED = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf"}
 MAX_BYTES = 10 * 1024 * 1024
-STATUSES = ["submitted", "reviewing", "quoted", "ordered", "fulfilled", "rejected", "cancelled"]
+STATUSES = ["draft", "submitted", "reviewing", "quoted", "ordered", "fulfilled", "rejected", "cancelled"]
 DEFAULTS = {"enabled": True, "required_for_rx_items": False}
 
 

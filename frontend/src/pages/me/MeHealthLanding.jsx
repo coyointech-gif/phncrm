@@ -6,6 +6,7 @@ import {
   Stethoscope, TestTube, Truck, Pill, Wheelchair, Heart, ShieldCheck, Clock, House, Moped, Headset,
   CalendarBlank, Flask, Package, FirstAidKit, ShieldPlus,
 } from "@phosphor-icons/react";
+import { CareHero } from "../../components/care/CareHero";
 import { BackLink, Hero, FeatureStrip, SectionHead, ServiceCard, PromoBanner, ListLink, ART } from "./hub/HubUI";
 
 /** /me/health (and the Home screen) — Health Services hub. */
@@ -54,6 +55,7 @@ export default function MeHealthLanding({ home = false }) {
           { icon: ShieldCheck, label: "Verified\nDoctors" }, { icon: Clock, label: "Quick\nBooking" },
           { icon: House, label: "Home\nServices" }, { icon: Moped, label: "Medicine\nDelivery" }, { icon: Headset, label: "24×7\nSupport" }]}/>
 
+        <CareHero/>
         <SectionHead title="Explore Health Services"/>
         <div className="px-4 grid grid-cols-2 min-[400px]:grid-cols-3 gap-3" data-testid="health-services-grid">
           {SERVICES.map(s => (

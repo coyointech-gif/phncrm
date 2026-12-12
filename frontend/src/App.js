@@ -231,6 +231,16 @@ import MeWallet from "./pages/me/MeWallet";
 import MeHygieneHub from "./pages/me/MeHygieneHub";
 import MeVerificationGate from "./pages/me/MeVerificationGate";
 import MeHealthLanding from "./pages/me/MeHealthLanding";
+import MeConsultNow from "./pages/me/care/MeConsultNow";
+import MeCallRoom from "./pages/me/care/MeCallRoom";
+import MeToken from "./pages/me/care/MeToken";
+import MeConsults from "./pages/me/care/MeConsults";
+import MeERx from "./pages/me/care/MeERx";
+import MeRxOrder from "./pages/me/care/MeRxOrder";
+import PartnerCare from "./pages/partner_portal/PartnerCare";
+import PartnerConsult from "./pages/partner_portal/PartnerConsult";
+import PartnerRxQuotes from "./pages/partner_portal/PartnerRxQuotes";
+import OpDisplay from "./pages/public/OpDisplay";
 import MeDailyCareHub from "./pages/me/MeDailyCareHub";
 import MeSettings from "./pages/me/MeSettings";
 import CustomerWalletManagement from "./pages/customers/CustomerWalletManagement";
@@ -417,6 +427,12 @@ function App() {
                 <Route path="notifications" element={<MeNotifications />} />
                 <Route path="coming-soon/:key" element={<MeComingSoon />} />
                 <Route path="health" element={<MeHealthLanding />} />
+                <Route path="care/now" element={<MeConsultNow />} />
+                <Route path="care/call/:bid" element={<MeCallRoom />} />
+                <Route path="care/token/:bid" element={<MeToken />} />
+                <Route path="care/consults" element={<MeConsults />} />
+                <Route path="care/rx/:eid" element={<MeERx />} />
+                <Route path="care/prescription/:rid" element={<MeRxOrder />} />
                 <Route path="health/doctors" element={<DoctorList />} />
                 <Route path="health/doctors/:pid" element={<DoctorDetail />} />
                 <Route path="health/labs" element={<LabPartners />} />
@@ -593,6 +609,10 @@ function App() {
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
             <Route path="/service-partner/health" element={<PartnerHealth/>}/>
+            <Route path="/service-partner/care" element={<PartnerCare/>}/>
+            <Route path="/service-partner/care/consult/:bid" element={<PartnerConsult/>}/>
+            <Route path="/service-partner/rx-quotes" element={<PartnerRxQuotes/>}/>
+            <Route path="/op/:slug" element={<OpDisplay/>}/>
             <Route path="/service-partner/wave4" element={<PartnerWave4/>}/>
 
             {/* Courier mobile portal — separate auth (magic-link → JWT) */}
