@@ -16,6 +16,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import HomeBannerManager from "../../components/admin/HomeBannerManager";
+import CustomerAlertsSettings from "../../components/admin/CustomerAlertsSettings";
 
 // Superadmin switch: what quick health sign-up customers can open before completing their profile.
 const QuickSignupAccess = ({ value, canEdit, onChange }) => (
@@ -185,6 +186,7 @@ export default function CustomerAppCms() {
               </>
             ) : (
               <>
+              <CustomerAlertsSettings canEdit={["superadmin", "admin"].includes(user?.role)}/>
               <HomeBannerManager/>
               <QuickSignupAccess value={cfg.quick_signup_browse_all} canEdit={user?.role === "superadmin"}
                 onChange={(v) => { setCfg((c) => ({ ...c, quick_signup_browse_all: v })); setDirty(true); }}/>

@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
+import { BackButton } from "../../components/BackButton";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -130,9 +131,7 @@ export function MeServicePartners() {
 
   return (
     <div className="px-4 pt-3 pb-6 space-y-4" data-testid="me-service-partners">
-      <Link to="/me/services" className="inline-flex items-center gap-2 text-[15px] text-[#374151]" data-testid="partners-back">
-        <ArrowLeft size={16} /> Back to all services
-      </Link>
+      <BackButton testid="partners-back"/>
       <header className="flex items-center gap-4">
         <div className="w-16 h-16 rounded-[20px] bg-[#FFF1F1] text-[#DC2626] grid place-items-center shrink-0"><Icon size={30} weight="duotone" /></div>
         <div className="min-w-0">
@@ -248,9 +247,7 @@ export function MePartnerDetail({ CheckoutModal }) {
 
   return (
     <div className={`px-4 pt-3 space-y-4 ${count ? "pb-32" : "pb-6"}`} data-testid="me-partner-detail">
-      <Link to={`/me/services/${p.subcategory}`} className="inline-flex items-center gap-2 text-[15px] text-[#374151]" data-testid="partner-back">
-        <ArrowLeft size={16} /> Back to {pretty(p.subcategory).toLowerCase()} partners
-      </Link>
+      <BackButton testid="partner-back"/>
       <header className={`${cardCls} p-4`} data-testid="partner-header">
         <div className="flex gap-3">
           <div className="w-16 h-16 rounded-2xl bg-[#0B2B66] text-white grid place-items-center shrink-0"><Storefront size={30} weight="duotone" /></div>

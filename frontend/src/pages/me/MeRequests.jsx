@@ -153,6 +153,20 @@ export default function MeRequests() {
       cancelled: all.filter(x => ["CANCELLED", "REJECTED", "cancelled", "rejected", "payment_failed"].includes(st(x))),
     };
   }, [srs, bags, activeSrs, activeBags]);
+  // Opened from a notification: show the record and highlight it.
+  const focusId = searchParams.get("focus");
+  useEffect(() => {
+    if (!focusId || !(srs.length || bags.length)) return;
+    if (!groups.active.some((x) => x.r.id === focusId)) setTab("all");
+    const t = setTimeout(() => {
+      const el = document.querySelector(`[data-testid="mr-bag-${focusId}"],[data-testid="mr-sr-${focusId}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("ring-2", "ring-[#E11D2E]");
+      setTimeout(() => el.classList.remove("ring-2", "ring-[#E11D2E]"), 3000);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [focusId, srs.length, bags.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const showPtrIndicator = pull > 0 || refreshing;
   const ptrProgress = Math.min(pull / PTR_THRESHOLD, 1);
 

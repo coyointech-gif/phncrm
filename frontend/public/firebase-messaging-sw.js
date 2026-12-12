@@ -24,7 +24,31 @@ self.addEventListener("message", (event) => {
   }
 });
 
+function showAlert(d) {
+  return self.registration.showNotification(d.title || "Rescigo Health", {
+    body: d.body || "",
+    icon: "/brand/pwa-192.png",
+    badge: "/brand/favicon-32.png",
+    tag: `rescigo-alert-${d.alert_id || Date.now()}`,
+    vibrate: [150, 80, 150],
+    data: { url: d.url || d.open_url || "/me/notifications" },
+  });
+}
+
+// Standard browser push (used when Firebase isn't set up).
+self.addEventListener("push", (event) => {
+  if (self.__initialised) return;  // Firebase handles its own messages
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data && event.data.text() }; }
+  if (d.notification) d = { ...(d.data || {}), title: d.notification.title, body: d.notification.body };
+  event.waitUntil(showAlert(d));
+});
+
 function handleBackgroundMessage(payload) {
+  if (payload?.data?.kind === "alert") {
+    return showAlert({ ...payload.data, title: payload?.notification?.title || payload.data.title,
+                       body: payload?.notification?.body || payload.data.body });
+  }
   const title = payload?.notification?.title || payload?.data?.title || "Rigo says";
   const body  = payload?.notification?.body  || payload?.data?.body  || "Time for your medicine";
   const url   = payload?.data?.open_url || "/me/health/pills";

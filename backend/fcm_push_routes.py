@@ -76,7 +76,7 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
     try:
         from firebase_admin import messaging
         from public_urls import PRODUCTION_BASE_URL
-        is_chat = (data or {}).get("type") == "chat"
+        is_chat = (data or {}).get("type") == "chat" or (data or {}).get("kind") == "alert"
         link = (data or {}).get("open_url") or (data or {}).get("url") or "/me/health/pills"
         if not link.startswith("https://"):
             base = (os.environ.get("PUBLIC_APP_URL") or PRODUCTION_BASE_URL).rstrip("/")
@@ -104,7 +104,8 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
                 notification=messaging.WebpushNotification(
                     title=title, body=body, icon="/brand/pwa-192.png",
                     badge="/brand/favicon-32.png",
-                    tag=f"rescigo-chat-{(data or {}).get('conversation_id', '')}" if is_chat else "rescigo-alarm",
+                    tag=(f"rescigo-alert-{data.get('alert_id')}" if (data or {}).get("kind") == "alert"
+                         else f"rescigo-chat-{(data or {}).get('conversation_id', '')}" if is_chat else "rescigo-alarm"),
                     renotify=True if is_chat else None,
                     require_interaction=not is_chat,
                     vibrate=[150, 80, 150] if is_chat else [200, 100, 200, 100, 400],

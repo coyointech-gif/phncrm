@@ -78,6 +78,8 @@ from customer_app_cms_routes import router as customer_app_cms_router  # noqa: E
 from ad_banner_routes import router as ad_banner_router  # noqa: E402
 from alarm_sound_routes import router as alarm_sound_router  # noqa: E402
 from fcm_push_routes import router as fcm_push_router, start_scheduler as start_fcm_scheduler  # noqa: E402
+from customer_alerts_routes import router as customer_alerts_router  # noqa: E402
+from customer_alerts import start_watcher as start_customer_alerts  # noqa: E402
 from staff_app_routes import router as staff_app_router  # noqa: E402
 from mobile_auth_routes import router as mobile_auth_router  # noqa: E402
 from workforce_routes import router as workforce_router  # noqa: E402
@@ -313,6 +315,7 @@ api_router.include_router(customer_app_cms_router)
 api_router.include_router(ad_banner_router)
 api_router.include_router(alarm_sound_router)
 api_router.include_router(fcm_push_router)
+api_router.include_router(customer_alerts_router)
 api_router.include_router(staff_app_router)
 api_router.include_router(workforce_router)
 api_router.include_router(gov_router)
@@ -518,6 +521,10 @@ async def startup_event():
         logger.warning(f"Management report indexes not created: {e}")
     # Kick off the FCM reminder scheduler (safe no-op if service account is
     # missing).
+    try:
+        start_customer_alerts()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Customer alerts watcher not started: {e}")
     try:
         start_fcm_scheduler()
     except Exception as e:

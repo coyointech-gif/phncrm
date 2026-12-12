@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
+import { BackButton } from "../../components/BackButton";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
@@ -188,9 +189,7 @@ function OldServicePartners() {
 
   return (
     <div className="space-y-5" data-testid="me-service-partners">
-      <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
-        <ArrowLeft size={11}/> Back to all services
-      </Link>
+      <BackButton testid="services-back" className="text-xs"/>
 
       <header className="flex items-start gap-3">
         <div className="w-11 h-11 rounded-lg grid place-items-center text-white"
@@ -322,9 +321,7 @@ function OldPartnerDetail() {
 
   return (
     <div className="space-y-5" data-testid="me-partner-detail">
-      <Link to={`/me/services/${p.subcategory}`} className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
-        <ArrowLeft size={11}/> Back to {prettyLabel(p.subcategory)} partners
-      </Link>
+      <BackButton testid="service-partner-back" className="text-xs"/>
 
       <header className="bg-white rounded-xl border border-[#E5E2D9] p-6 relative overflow-hidden">
         <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full opacity-5" style={{ background: accent }}/>

@@ -203,7 +203,8 @@ import { MeRentals, MeCareStore, MePharmacy, MeBookingsHub } from "./pages/me/hu
 import MeCheckout from "./pages/me/hub/MeCheckout";
 import MeHomeHub from "./pages/me/hub/MeHomeHub";
 import MeBagPurchase from "./pages/me/hub/MeBagPurchase";
-import MeDashboard from "./pages/me/MeDashboard";
+import MeHomeAccount from "./pages/me/MeHomeAccount";
+import MeNotifications from "./pages/me/MeNotifications";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
@@ -290,7 +291,7 @@ const MeHome = () => {
   const healthOnly = (customer?.status || "").toLowerCase() === "health_only";
   return (<>
     <MeHomeHub healthOnly={healthOnly}/>
-    {!healthOnly && <MeDashboard embedded/>}
+    {!healthOnly && <MeHomeAccount/>}
   </>);
 };
 const MeBookingsHubRoute = () => {
@@ -411,6 +412,7 @@ function App() {
                 <Route path="hygiene/bags" element={<VerifiedCustomerOnly moduleLabel="Hygiene"><MeBagPurchase /></VerifiedCustomerOnly>} />
                 <Route path="care" element={<MeDailyCareHub />} />
                 <Route path="settings" element={<MeSettings />} />
+                <Route path="notifications" element={<MeNotifications />} />
                 <Route path="health" element={<MeHealthLanding />} />
                 <Route path="health/doctors" element={<DoctorList />} />
                 <Route path="health/doctors/:pid" element={<DoctorDetail />} />

@@ -16,6 +16,9 @@ import PaymentDuePopup from "./PaymentDuePopup";
 import ProfileReminderPopup from "./ProfileReminderPopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
 import LocationGate from "../../lib/LocationGate";
+import AlertPopup from "./AlertPopup";
+import { PushPromptSheet } from "./AlertsPushPrompt";
+import { ALERTS_REFRESH } from "../../lib/alertsPush";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -23,7 +26,7 @@ import LocationGate from "../../lib/LocationGate";
  * Top   : Alerts · Profile-menu trigger
  */
 
-const HEALTH_ONLY_PATHS = ["/me/health", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat",
+const HEALTH_ONLY_PATHS = ["/me/health", "/me/notifications", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat",
   "/me/pharmacy", "/me/rentals", "/me/checkout", "/me/my-bookings", "/me/orders",
   "/me/services/pharmacy", "/me/services/equipment_rental", "/me/services/partner"];
 const healthOnlyAllowed = (path) => path === "/me" || path === "/me/" || HEALTH_ONLY_PATHS.some((p) => path.startsWith(p));
@@ -145,16 +148,17 @@ export default function MeLayout() {
     catch { window.scrollTo(0, 0); }
   }, [location.pathname]);
 
-  // Pull unread alert count (chat/notifications). Non-critical; hush errors.
+  // Unread notification count for the bell.
   useEffect(() => {
     if (!customer) return;
     const load = () =>
-      custApi.get("/me/chat/notify-poll")
+      custApi.get("/me/alerts/unread-count")
         .then(r => setAlertCount(Number(r.data?.unread || 0)))
         .catch(() => {});
     load();
-    const iv = setInterval(load, 45000);
-    return () => clearInterval(iv);
+    const iv = setInterval(load, 30000);
+    window.addEventListener(ALERTS_REFRESH, load);
+    return () => { clearInterval(iv); window.removeEventListener(ALERTS_REFRESH, load); };
   }, [customer]);
 
   if (!ready) return null;
@@ -205,14 +209,14 @@ export default function MeLayout() {
             </div>
           </Link>
           <Link
-            to="/me/customer-care"
+            to="/me/notifications"
             data-testid="me-alerts-btn"
             className="relative w-10 h-10 rounded-full bg-white flex items-center justify-center active:scale-95 transition-transform"
             aria-label="Alerts"
           >
             <Bell size={22} className="text-[#0B1340]"/>
             {alertCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+              <span data-testid="me-alerts-count" className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
                 {alertCount > 9 ? "9+" : alertCount}
               </span>
             )}
@@ -238,6 +242,8 @@ export default function MeLayout() {
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
         <PaymentDuePopup/>
+        <AlertPopup/>
+        <PushPromptSheet/>
         {healthOnly && <ProfileReminderPopup/>}
 
         {/* Iter 177 — location update prompt (shows once per session

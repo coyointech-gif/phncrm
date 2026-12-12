@@ -78,6 +78,10 @@ async function initFirebase() {
 
   // Foreground messages — forward payload to SW for consistent handling
   onMessage(_messaging, (payload) => {
+    if (payload?.data?.kind === "alert") {  // app is open: the in-app pop-up shows it
+      window.dispatchEvent(new CustomEvent("me:alerts-refresh"));
+      return;
+    }
     try {
       _swReg?.showNotification(
         payload?.notification?.title || "Rigo says",
