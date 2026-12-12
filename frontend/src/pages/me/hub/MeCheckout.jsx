@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ShoppingCartSimple, Minus, Plus, Trash, Storefront, ArrowRight, Package } from "@phosphor-icons/react";
@@ -7,6 +7,7 @@ import { useCustAuth } from "../../../lib/customerAuth";
 import { openRazorpay } from "../../../lib/razorpay";
 import { cart, useCart } from "../../../lib/cart";
 import { SavedPlacesBar } from "../../../components/SavedPlaces";
+import RxUploadSheet, { RxThumb } from "../../../components/RxUploadSheet";
 
 const lineAmount = (p, qty, days) => {
   if (p.type !== "rental") return (p.price ?? 0) * qty;
@@ -28,6 +29,16 @@ export default function MeCheckout() {
   const [days, setDays] = useState(1);
   const [payment, setPayment] = useState("online");
   const [busy, setBusy] = useState(false);
+  const [rxCfg, setRxCfg] = useState({ enabled: false, required_for_rx_items: false });
+  const [myRx, setMyRx] = useState([]);
+  const [rxId, setRxId] = useState(null);
+  const [rxSheet, setRxSheet] = useState(false);
+  useEffect(() => {
+    custApi.get("/me/prescriptions/settings").then((r) => {
+      setRxCfg(r.data);
+      if (r.data.enabled) custApi.get("/me/prescriptions").then((x) => setMyRx((x.data.prescriptions || []).filter((p) => !["cancelled", "rejected"].includes(p.status)).slice(0, 6))).catch(() => {});
+    }).catch(() => {});
+  }, []);
 
   const groups = Object.values(lines.reduce((acc, l) => {
     const k = l.product.partner_id;
@@ -38,8 +49,13 @@ export default function MeCheckout() {
   const sub = lines.reduce((s, l) => s + lineAmount(l.product, l.qty, days), 0);
   const deposit = lines.reduce((s, l) => s + (l.product.type === "rental" ? (l.product.deposit || 0) * l.qty : 0), 0);
 
+  const isPharma = (p) => p.subcategory === "pharmacy" || p.product_category === "prescription";
+  const rxItems = lines.filter((l) => l.product.product_category === "prescription");
+  const showRx = rxCfg.enabled && lines.some((l) => isPharma(l.product));
+  const rxMissing = rxCfg.enabled && rxCfg.required_for_rx_items && rxItems.length > 0 && !rxId;
   const place = async () => {
     if (!addr.address?.trim() || addr.address.trim().length < 4) return toast.error("Add a delivery address");
+    if (rxMissing) return toast.error("Your cart has prescription medicines — attach your prescription first");
     setBusy(true);
     const placed = [];
     try {
@@ -49,6 +65,7 @@ export default function MeCheckout() {
           items: g.lines.map((l) => ({ product_id: l.product.id, qty: l.qty, rental_days: l.product.type === "rental" ? days : null })),
           delivery_address: addr.address.trim(), delivery_phone: phone.trim() || null,
           customer_notes: notes.trim() || null, payment_method: payment,
+          prescription_id: rxId && g.lines.some((l) => isPharma(l.product)) ? rxId : null,
         });
         placed.push(r.data);
         cart.removePartner(g.id);
@@ -116,6 +133,28 @@ export default function MeCheckout() {
           </section>
         ))}
       </div>
+
+      {showRx && (
+        <section className={`mx-4 mt-4 rounded-[22px] border p-4 ${rxMissing ? "border-[#FECACA] bg-[#FFF5F5]" : "border-[#F3F4F6] bg-white"}`} data-testid="checkout-rx">
+          <div className="flex items-center">
+            <div className="flex-1 text-[14px] font-bold text-[#0B1340]">Prescription{rxItems.length > 0 && rxCfg.required_for_rx_items ? <span className="text-[#E11D2E]"> · required</span> : <span className="text-[#6B7280] font-normal"> · optional</span>}</div>
+            <button type="button" onClick={() => setRxSheet(true)} className="text-[13px] font-semibold text-[#E11D2E]" data-testid="checkout-rx-upload">+ Upload new</button>
+          </div>
+          {rxItems.length > 0 && <div className="text-[12px] text-[#7A2E18] mt-0.5">{rxItems.map((l) => l.product.name).join(", ")} need{rxItems.length === 1 ? "s" : ""} a doctor's prescription.</div>}
+          <div className="mt-2 flex gap-2 overflow-x-auto" data-testid="checkout-rx-list">
+            {myRx.map((rx) => (
+              <button key={rx.id} type="button" onClick={() => setRxId(rxId === rx.id ? null : rx.id)} data-testid={`checkout-rx-${rx.id}`}
+                      className={`shrink-0 w-[150px] text-left rounded-xl border-2 p-2 flex gap-2 ${rxId === rx.id ? "border-[#E11D2E] bg-[#FFF1F2]" : "border-[#E5E7EB] bg-white"}`}>
+                <RxThumb rx={rx} className="w-10 h-10 rounded-lg shrink-0"/>
+                <span className="min-w-0"><span className="block text-[12px] font-semibold truncate">{rx.patient_name}</span>
+                  <span className="block text-[10.5px] text-[#6B7280] truncate">{rx.doctor_name} · {rx.rx_no}</span></span>
+              </button>
+            ))}
+            {!myRx.length && <div className="text-[12px] text-[#6B7280]">No prescriptions yet — upload a photo or take one with the camera.</div>}
+          </div>
+        </section>
+      )}
+      {rxSheet && <RxUploadSheet mode="order" onClose={() => setRxSheet(false)} onDone={(rx) => { setRxSheet(false); setMyRx((a) => [rx, ...a]); setRxId(rx.id); }}/>}
 
       <section className="mx-4 mt-4 rounded-[22px] bg-white border border-[#F3F4F6] shadow-[0_6px_20px_rgba(17,24,39,0.06)] p-4 space-y-3">
         <div className="text-[14px] font-bold text-[#0B1340]">Delivery</div>

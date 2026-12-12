@@ -13,9 +13,10 @@ import { toast } from "sonner";
 import {
   Heartbeat, ListChecks, Users, ShieldCheck, Lightning,
   Plus, MagnifyingGlass, ArrowClockwise, X, Bandaids,
-  Stethoscope, Truck, CalendarCheck, CurrencyInr,
+  Stethoscope, Truck, CalendarCheck, CurrencyInr, Prescription,
 } from "@phosphor-icons/react";
 import { HealthBookingsTab } from "./HealthBookingsTab";
+import PrescriptionsTab from "./PrescriptionsTab";
 import { PaymentCell, RecordPaymentDialog } from "../../components/payments/PaymentInfo";
 import { ExportPaymentsButton } from "../../components/payments/ExportPayments";
 import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
@@ -26,6 +27,7 @@ const TABS = [
   { key: "partners",  label: "Providers",     icon: Stethoscope },
   { key: "hsr",       label: "Service Requests", icon: Bandaids },
   { key: "bookings",  label: "Health Bookings", icon: CalendarCheck },
+  { key: "rx",        label: "Prescriptions", icon: Prescription },
   { key: "instabook", label: "InstaBook",     icon: Lightning },
   { key: "trust",     label: "Trust & Verification", icon: ShieldCheck },
 ];
@@ -106,6 +108,7 @@ export default function HealthServicesCommand() {
         {tab === "partners"  && <PartnersTab/>}
         {tab === "hsr"       && <HsrTab/>}
         {tab === "bookings"  && <HealthBookingsTab/>}
+        {tab === "rx"        && <PrescriptionsTab/>}
         {tab === "instabook" && <InstabookTab/>}
         {tab === "trust"     && <TrustTab/>}
       </div>

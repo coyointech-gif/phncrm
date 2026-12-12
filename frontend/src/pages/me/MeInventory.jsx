@@ -111,7 +111,7 @@ export function HomeInventory() {
               </div>
             ))}
           </div>
-          <Link to="/me/services" data-testid="inv-shop"
+          <Link to="/me/hygiene/bags" data-testid="inv-shop"
                 className="mt-3 h-10 w-full inline-flex items-center justify-center bg-white text-[#DC2626] rounded-xl text-sm font-bold gap-1.5">
             <ShoppingBag size={14} weight="fill"/> Buy more · Rescigo shop
           </Link>

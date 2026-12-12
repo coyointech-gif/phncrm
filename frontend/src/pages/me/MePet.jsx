@@ -219,7 +219,7 @@ export function PetHome() {
           <Tile Icon={ShieldCheck} label="Insurance" color="#0891B2" bg="#CFFAFE"
                 to="/me/profile#health-profile"/>
           <Tile Icon={PawPrint} label="Meals" color="#B45309" bg="#FEF3C7"
-                to="/me/services"/>
+                to="/me/care-store"/>
           <Tile Icon={Users} label="Vet SOS" color="#DC2626" bg="#FEE2E2"
                 to="/me/health/emergency"/>
         </div>

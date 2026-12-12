@@ -91,6 +91,7 @@ class OrderIn(BaseModel):
     delivery_phone: Optional[str] = None
     customer_notes: Optional[str] = None
     payment_method: str = "cod"           # cod | online
+    prescription_id: Optional[str] = None  # uploaded Rx attached to this order
 
 
 class StatusIn(BaseModel):
@@ -360,7 +361,7 @@ async def cust_place_order(body: OrderIn, request: Request,
     if body.payment_method not in ("cod", "online"):
         raise HTTPException(400, "payment_method must be 'cod' or 'online'")
     # Build line items
-    line_items, subtotal, deposit_total = [], 0.0, 0.0
+    line_items, subtotal, deposit_total, has_rx_item = [], 0.0, 0.0, False
     for it in body.items:
         prod = await db.partner_products.find_one(
             {"id": it.product_id, "partner_id": body.partner_id,
@@ -372,12 +373,23 @@ async def cust_place_order(body: OrderIn, request: Request,
         if prod.get("stock") is not None and prod["stock"] < it.qty:
             raise HTTPException(409,
                 f"{prod['name']} — only {prod['stock']} left in stock")
+        has_rx_item = has_rx_item or prod.get("product_category") == "prescription"
         amt, snap = _price_line(prod, it)
         if prod["type"] == "rental":
             deposit_total += float(prod.get("deposit") or 0) * it.qty
         line_items.append(snap)
         subtotal += amt
 
+    from prescription_routes import rx_settings
+    rxs = await rx_settings(cust["tenant_id"])
+    rx = None
+    if body.prescription_id and rxs["enabled"]:
+        rx = await db.prescriptions.find_one({"id": body.prescription_id, "customer_id": cust["id"],
+                                              "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0})
+        if not rx:
+            raise HTTPException(404, "Prescription not found — upload it again")
+    if has_rx_item and rxs["enabled"] and rxs["required_for_rx_items"] and not rx:
+        raise HTTPException(400, "This order has prescription medicines — please upload your prescription first")
     order_no = await _next_order_no(cust["tenant_id"])
     oid = new_id()
     total = subtotal + deposit_total
@@ -407,11 +419,18 @@ async def cust_place_order(body: OrderIn, request: Request,
             "note": "Order placed",
         }],
         "has_rental": any(li["type"] == "rental" for li in line_items),
+        "prescription": rx and {"id": rx["id"], "rx_no": rx["rx_no"], "patient_name": rx["patient_name"],
+                                "patient_age": rx.get("patient_age"), "doctor_name": rx["doctor_name"], "files": len(rx.get("files") or [])},
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
     await db.partner_orders.insert_one(order_doc)
     order_doc.pop("_id", None)
+    if rx:
+        await db.prescriptions.update_one({"id": rx["id"]}, {
+            "$set": {"status": "ordered", "mode": "order", "order_id": oid, "order_no": order_no,
+                     "partner_id": body.partner_id, "partner_name": partner["name"], "updated_at": now_iso()},
+            "$push": {"history": {"status": "ordered", "at": now_iso(), "by": "customer", "note": order_no}}})
     # Decrement stock for tracked SKUs
     for li in line_items:
         await db.partner_products.update_one(

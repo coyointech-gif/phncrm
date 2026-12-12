@@ -5,8 +5,9 @@ import { menuIcon } from "../../lib/menuIcons";
 import { BackButton } from "../../components/BackButton";
 
 /** Shown when a menu is set to "Coming soon" in the Customer App CMS. */
-export default function MeComingSoon() {
-  const { key } = useParams();
+export default function MeComingSoon({ menuKey }) {
+  const params = useParams();
+  const key = menuKey || params.key;
   const cms = useCustomerCms();
   const m = [...(cms.menus?.top || []), ...(cms.menus?.bottom || [])].find((x) => x.key === key);
   const Icon = menuIcon(m?.icon);

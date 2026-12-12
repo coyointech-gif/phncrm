@@ -102,7 +102,7 @@ const TINTS = {
 };
 
 /** Pastel service tile: coloured icon square, arrow chip, title, two-line note. */
-export const ServiceCard = ({ to, icon: Icon, title, desc, tone = "red", testid, onClick, bare = false, color }) => {
+export const ServiceCard = ({ to, icon: Icon, title, desc, tone = "red", testid, onClick, bare = false, color, soon = false }) => {
   const [bg, fg] = TINTS[tone] || TINTS.red;
   const Cmp = to ? Link : "button";
   return (
@@ -113,6 +113,7 @@ export const ServiceCard = ({ to, icon: Icon, title, desc, tone = "red", testid,
         <span className="w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-sm" style={{ background: fg }}>
           <Icon size={22} weight="fill"/>
         </span>)}
+      {soon && <span className="absolute left-3 top-3 px-2 py-0.5 rounded-full bg-[#F59E0B] text-white text-[10px] font-bold" data-testid={`${testid}-soon`}>Soon</span>}
       <span className="absolute right-3 top-3 w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm" style={{ color: fg }}>
         <ArrowRight size={15} weight="bold"/>
       </span>
@@ -139,17 +140,19 @@ export const PictureTile = ({ to, img, label, tone = "red", testid }) => {
 };
 
 /** Small square tile: icon on top, label below. */
-export const IconTile = ({ to, icon: Icon, label, color = RED, bg = "#FFFFFF", testid }) => (
-  <Link to={to} data-testid={testid}
+const LinkOrButton = ({ to, onClick, ...rest }) => (to ? <Link to={to} {...rest}/> : <button type="button" onClick={onClick} {...rest}/>);
+
+export const IconTile = ({ to, onClick, icon: Icon, label, color = RED, bg = "#FFFFFF", testid }) => (
+  <LinkOrButton to={to} onClick={onClick} data-testid={testid}
         className="rounded-[18px] min-h-[92px] p-2 flex flex-col items-center justify-center gap-1.5 text-center active:scale-[0.96] transition-transform shadow-[0_4px_14px_rgba(17,24,39,0.06)] border border-[#F3F4F6]"
         style={{ background: bg }}>
     <Icon size={30} weight="duotone" style={{ color }}/>
     <span className="text-[10px] min-[400px]:text-[11px] font-semibold leading-tight text-[#0B1340] whitespace-pre-line">{label}</span>
-  </Link>
+  </LinkOrButton>
 );
 
 /** Pink promo banner: title, text, red pill button; optional picture on the right. */
-export const PromoBanner = ({ icon: Icon, title, t2, text, cta, to, img, testid }) => (
+export const PromoBanner = ({ icon: Icon, title, t2, text, cta, to, onClick, img, testid }) => (
   <section className="mx-4 mt-6 relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#FFF1F2] to-[#FFE4E8] p-4 min-h-[128px]" data-testid={testid}>
     {img && <ArtImage src={img} glow={false} className="absolute right-2 bottom-2 top-2 w-[38%]"/>}
     <div className={`relative ${img ? "w-[60%]" : ""} flex gap-3`}>
@@ -157,9 +160,9 @@ export const PromoBanner = ({ icon: Icon, title, t2, text, cta, to, img, testid 
       <div>
         <div className="font-display font-black text-[18px] leading-tight text-[#0B1340]">{title}{t2 && <> <span className="text-[#E11D2E]">{t2}</span></>}</div>
         <div className="mt-1 text-[12px] leading-snug text-[#4B5563]">{text}</div>
-        <Link to={to} data-testid={`${testid}-cta`}
+        <LinkOrButton to={to} onClick={onClick} data-testid={`${testid}-cta`}
               className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#E11D2E] text-white text-[13px] font-semibold shadow-[0_6px_14px_rgba(225,29,46,0.3)] active:scale-95 transition-transform">
-          {cta} <ArrowRight size={14} weight="bold"/></Link>
+          {cta} <ArrowRight size={14} weight="bold"/></LinkOrButton>
       </div>
     </div>
   </section>

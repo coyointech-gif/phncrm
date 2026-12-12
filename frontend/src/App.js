@@ -199,7 +199,8 @@ import Franchise from "./pages/franchise/Franchise";
 import MeLogin from "./pages/me/MeLogin";
 import MeSignup from "./pages/me/MeSignup";
 import MeLayout from "./pages/me/MeLayout";
-import { MeRentals, MeCareStore, MePharmacy, MeBookingsHub } from "./pages/me/hub/MeShopPages";
+import { MeRentals, MeCareStore, MePharmacy } from "./pages/me/hub/MeShopPages";
+import MeBookingsHub from "./pages/me/hub/MeBookingsHub";
 import MeCheckout from "./pages/me/hub/MeCheckout";
 import MeHomeHub from "./pages/me/hub/MeHomeHub";
 import MeBagPurchase from "./pages/me/hub/MeBagPurchase";
@@ -208,13 +209,12 @@ import MeNotifications from "./pages/me/MeNotifications";
 import MeComingSoon from "./pages/me/MeComingSoon";
 import { AmbulanceLanding, AmbulanceBookMap } from "./pages/me/health/MeAmbulance";
 import { LabPartners, LabTests, LabCart } from "./pages/me/health/MeLab";
-import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
 import MeRequests from "./pages/me/MeRequests";
 import MeAffiliate from "./pages/me/MeAffiliate";
-import { MeServicesHub, MeServicePartners, MePartnerDetail } from "./pages/me/MeServices";
+import { MeServicePartners, MePartnerDetail } from "./pages/me/MeServices";
 import {
   MeHealthHub, DoctorList, DoctorDetail, MyHealthBookings,
   VaccineReminders, PillReminders,
@@ -397,7 +397,7 @@ function App() {
                     all deal with waste-management workflows that need
                     a verified account. Health / Wallet / Profile /
                     Chat / marketplace remain open. */}
-                <Route path="bookings" element={<VerifiedCustomerOnly moduleLabel="Hygiene Bookings"><MeBookings /></VerifiedCustomerOnly>} />
+                <Route path="bookings" element={<Navigate to="/me/my-bookings?tab=hygiene" replace />} />
                 <Route path="requests" element={<VerifiedCustomerOnly moduleLabel="Pickup Requests"><MeRequests /></VerifiedCustomerOnly>} />
                 <Route path="tracking" element={<VerifiedCustomerOnly moduleLabel="Pickup Tracking"><MeTrackingList /></VerifiedCustomerOnly>} />
                 <Route path="tracking/:id" element={<VerifiedCustomerOnly moduleLabel="Pickup Tracking"><MeTracking /></VerifiedCustomerOnly>} />
@@ -407,7 +407,7 @@ function App() {
                 <Route path="profile" element={<MeProfile />} />
                 <Route path="chat" element={<MeChat />} />
                 <Route path="customer-care" element={<MeCustomerCare />} />
-                <Route path="services" element={<MeServicesHub />} />
+                <Route path="services" element={<Navigate to="/me" replace />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
                 <Route path="hygiene" element={<VerifiedCustomerOnly moduleLabel="Hygiene"><MeHygieneHub /></VerifiedCustomerOnly>} />

@@ -153,6 +153,12 @@ export default function PartnerOrders() {
                   <DetRow Icon={Phone} k="Phone" v={selected.delivery_phone || selected.customer_phone}/>
                   <DetRow Icon={MapPin} k="Deliver to" v={selected.delivery_address}/>
                   {selected.customer_notes && <DetRow Icon={Receipt} k="Notes" v={selected.customer_notes}/>}
+                  {selected.prescription && <DetRow Icon={Receipt} k={`Prescription ${selected.prescription.rx_no}`}
+                    v={<span>{selected.prescription.patient_name} · Dr {selected.prescription.doctor_name.replace(/^dr\.?\s*/i, "")}{" "}
+                      {Array.from({ length: selected.prescription.files || 0 }).map((_, i) => (
+                        <button key={i} type="button" className="underline text-[#DC2626] ml-1" data-testid={`partner-rx-file-${i}`}
+                                onClick={async () => { try { const r = await partnerApi.get(`/service-partners/me/prescriptions/${selected.prescription.id}/file/${i}`, { responseType: "blob" }); window.open(URL.createObjectURL(r.data), "_blank"); } catch (e) { toast.error(fmtPartnerErr(e)); } }}>
+                          page {i + 1}</button>))}</span>}/>}
                 </div>
 
                 <div>

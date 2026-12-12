@@ -10,6 +10,8 @@ import { useCustAuth } from "../../../lib/customerAuth";
 import { useSavedPlaces, AddPlaceSheet } from "../../../components/SavedPlaces";
 import { placeIcon } from "../../../components/PlaceMapEditor";
 import { SectionHead, ServiceCard, ActionRow, ArtImage, bannerImg } from "./HubUI";
+import { useCustomerCms } from "../../../lib/useCustomerCms";
+import { soonMenuFor } from "../../../lib/menuIcons";
 
 const inr = (n) => `₹${Math.round(Number(n || 0)).toLocaleString("en-IN")}`;
 
@@ -124,6 +126,7 @@ function HeroCarousel() {
 /** Home screen: greeting + saved location, wallet & dues, banner carousel, featured services, quick actions. */
 export default function MeHomeHub({ healthOnly }) {
   const { customer } = useCustAuth();
+  const cms = useCustomerCms();
   const [sum, setSum] = useState(null);
   useEffect(() => { custApi.get("/me/summary").then((r) => setSum(r.data)).catch(() => setSum({})); }, []);
   const first = (customer?.name || "there").trim().split(/\s+/)[0];
@@ -170,7 +173,7 @@ export default function MeHomeHub({ healthOnly }) {
 
       <SectionHead title="Featured Services" to="/me/health" testid="home-view-all" linkText="View All Services"/>
       <div className={`px-4 grid grid-cols-2 ${featured.length % 3 === 0 ? "min-[400px]:grid-cols-3" : ""} gap-2.5`} data-testid="home-featured">
-        {featured.map((f) => <ServiceCard key={f.testid} {...f} bare/>)}
+        {featured.map((f) => <ServiceCard key={f.testid} {...f} bare soon={!!soonMenuFor(cms.menus, f.to.split("?")[0])}/>)}
       </div>
 
       <SectionHead title="Quick Actions"/>

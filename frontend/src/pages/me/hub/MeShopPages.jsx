@@ -6,8 +6,11 @@ import {
   Bone, Drop, Wind, Bandaids, Flask, CloudArrowUp, ShoppingCartSimple, MapPin, Lifebuoy, CircleNotch,
 } from "@phosphor-icons/react";
 import { custApi } from "../../../lib/customerApi";
+import { BackButton } from "../../../components/BackButton";
+import RxUploadSheet, { RxThumb } from "../../../components/RxUploadSheet";
+import { RxStatus } from "../../../components/RxStatus";
 import {
-  BackLink, Hero, FeatureStrip, SectionHead, PictureTile, IconTile, PromoBanner, ActionRow, ListLink,
+  Hero, FeatureStrip, SectionHead, PictureTile, IconTile, PromoBanner, ActionRow, ListLink,
   SearchBar, ProductCard, ART,
 } from "./HubUI";
 
@@ -45,7 +48,7 @@ export function MeRentals() {
   const shop = useShop("equipment_rental", "rental");
   return (
     <div className="font-body pb-6" data-testid="me-rentals">
-      <BackLink to="/me" label="Rentals" testid="rentals-back"/>
+      <div className="px-4 pt-2"><BackButton testid="rentals-back"/></div>
       <Hero testid="rentals-hero" t1="Medical Equipment" t2="Rentals Made Easy" img={ART("hero_rentals")}
             sub="Rent hospital-grade equipment at affordable rates with home delivery, setup and support."/>
       <FeatureStrip testid="rentals-features" items={[
@@ -76,7 +79,7 @@ export function MeCareStore() {
     [Heartbeat, "Medical\nEquipment", "#EA580C", "#FFF7ED"], [DotsThree, "More\nCategories", "#7C3AED", "#F5F3FF"]];
   return (
     <div className="font-body pb-6" data-testid="me-care-store">
-      <BackLink to="/me" label="Care Store" testid="store-back"/>
+      <div className="px-4 pt-2"><BackButton testid="store-back"/></div>
       <Hero testid="store-hero" t1="Medical & Hygiene" t2="Supplies Store" img={ART("hero_store")} sub="Biohazard bags, PPE, disposables, medical devices and more."/>
       <SearchBar testid="store-search" placeholder="Search for biohazard bags, gloves, masks…" onSearch={shop.setQ}/>
       <div className="px-4 mt-4 grid grid-cols-3 min-[400px]:grid-cols-6 gap-2" data-testid="store-categories">
@@ -96,8 +99,35 @@ export function MeCareStore() {
   );
 }
 
+function MyPrescriptions({ refresh }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => { custApi.get("/me/prescriptions").then((r) => setRows(r.data.prescriptions || [])).catch(() => setRows([])); }, [refresh]);
+  if (!rows.length) return null;
+  return (<>
+    <SectionHead title="My Prescriptions"/>
+    <div className="px-4 space-y-2" data-testid="pharmacy-my-rx">
+      {rows.slice(0, 5).map((rx) => (
+        <div key={rx.id} className="rounded-[18px] bg-white border border-[#F1EFEC] shadow-[0_4px_14px_rgba(17,24,39,0.05)] p-2.5 flex items-center gap-3" data-testid={`pharmacy-rx-${rx.id}`}>
+          <RxThumb rx={rx} className="w-14 h-14 rounded-xl shrink-0"/>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13px] font-semibold text-[#0B1340] truncate">{rx.patient_name} · {rx.doctor_name}</div>
+            <div className="text-[11px] text-[#6B7280]">{rx.rx_no} · {new Date(rx.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{rx.order_no ? ` · ${rx.order_no}` : ""}</div>
+            {rx.reply_note && <div className="text-[11px] text-[#14532D] mt-0.5 line-clamp-2">Pharmacy: {rx.reply_note}{rx.quote_amount != null ? ` · ₹${rx.quote_amount}` : ""}</div>}
+          </div>
+          <RxStatus s={rx.status}/>
+        </div>
+      ))}
+    </div>
+  </>);
+}
+
 export function MePharmacy() {
   const shop = useShop("pharmacy", "sale");
+  const [rxOn, setRxOn] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { custApi.get("/me/prescriptions/settings").then((r) => setRxOn(!!r.data.enabled)).catch(() => setRxOn(false)); }, []);
+  const openRx = rxOn ? () => setSheet(true) : undefined;
   const cats = [
     [Pill, "Prescription\nMedicines", "#E11D2E"], [FirstAid, "OTC\nMedicines", "#0D9488"], [Bone, "Pain &\nJoint Care", "#2563EB"],
     [Heartbeat, "Diabetes\nCare", "#E11D2E"], [Drop, "BP &\nHeart", "#2563EB"], [Wind, "Respiratory\nCare", "#DB2777"],
@@ -105,7 +135,7 @@ export function MePharmacy() {
     [DotsThree, "More\nCategories", "#E11D2E"]];
   return (
     <div className="font-body pb-6" data-testid="me-pharmacy">
-      <BackLink to="/me/health" label="Go back to All Health Services" testid="pharmacy-back"/>
+      <div className="px-4 pt-2"><BackButton testid="pharmacy-back"/></div>
       <Hero testid="pharmacy-hero" t1="Rescigo" t2="Pharmacy" img={ART("hero_pharmacy")}
             sub="Order genuine medicines, health essentials and wellness products, with convenience and trust."/>
       <FeatureStrip tint testid="pharmacy-features" items={[
@@ -122,33 +152,18 @@ export function MePharmacy() {
         </div>
         {shop.rows?.length > 0 && (<><SectionHead title="Popular Medicines" to={PHARMA}/><ProductRail rows={shop.rows} q="" testid="pharmacy-products"/></>)}
       </>)}
-      <PromoBanner testid="pharmacy-refill" title="Refill Your Medicines" t2="Easily" text="Upload your prescription and get your medicines delivered at home."
-                   cta="Upload Prescription" to={PHARMA} img={ART("banner_refill")}/>
+      {rxOn && <PromoBanner testid="pharmacy-refill" title="Refill Your Medicines" t2="Easily" text="Upload your prescription and get your medicines delivered at home."
+                   cta="Upload Prescription" onClick={openRx} img={ART("banner_refill")}/>}
       <SectionHead title="Quick Actions"/>
       <div className="px-4 grid grid-cols-5 gap-2" data-testid="pharmacy-quick">
-        <IconTile to={PHARMA} icon={CloudArrowUp} label={"Upload\nPrescription"} testid="pharmacy-qa-upload"/>
+        {rxOn && <IconTile onClick={openRx} icon={CloudArrowUp} label={"Upload\nPrescription"} testid="pharmacy-qa-upload"/>}
         <IconTile to="/me/orders" icon={ArrowsClockwise} label={"Refill\nMedicines"} testid="pharmacy-qa-refill"/>
         <IconTile to="/me/orders" icon={ShoppingCartSimple} label={"Order\nAgain"} testid="pharmacy-qa-again"/>
         <IconTile to="/me/orders" icon={MapPin} label={"Track\nOrder"} testid="pharmacy-qa-track"/>
         <IconTile to="/me/chat" icon={Lifebuoy} label={"Need\nHelp?"} testid="pharmacy-qa-help"/>
       </div>
-    </div>
-  );
-}
-
-/** Bottom-nav "Bookings": one place for every kind of booking. */
-export function MeBookingsHub({ healthOnly }) {
-  return (
-    <div className="font-body pb-6" data-testid="me-bookings-hub">
-      <div className="px-5 pt-5"><h1 className="font-display font-black text-[26px] text-[#0B1340]">My <span className="text-[#E11D2E]">Bookings</span></h1>
-        <p className="text-[13px] text-[#4B5563]">Appointments, pickups, rentals and orders.</p></div>
-      <div className="px-4 mt-4 space-y-2.5">
-        <ListLink to="/me/health/bookings" icon={CalendarCheck} title="Health Appointments" note="Doctors, labs and ambulance" testid="bk-health"/>
-        {!healthOnly && <ListLink to="/me/bookings" icon={Truck} title="Hygiene Pickups" note="Waste collection bookings" tone="green" testid="bk-hygiene"/>}
-        {!healthOnly && <ListLink to="/me/requests" icon={FileText} title="Service Requests" note="Pickup requests & certificates" tone="purple" testid="bk-requests"/>}
-        <ListLink to="/me/orders" icon={Package} title="Orders & Rentals" note="Medicines, supplies and equipment" tone="orange" testid="bk-orders"/>
-      </div>
-      <div className="px-5 mt-6 text-[12px] text-[#6B7280]">Need something new? <Link to="/me" className="text-[#E11D2E] font-semibold">Browse services</Link></div>
+      {rxOn && <MyPrescriptions refresh={tick}/>}
+      {sheet && <RxUploadSheet onClose={() => setSheet(false)} onDone={() => { setSheet(false); setTick((t) => t + 1); }}/>}
     </div>
   );
 }

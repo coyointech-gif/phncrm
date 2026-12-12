@@ -12,3 +12,7 @@ export const MENU_ICONS = {
 };
 export const menuIcon = (name) => MENU_ICONS[name] || SquaresFour;
 export const soonPath = (key) => `/me/coming-soon/${key}`;
+
+// The menu set to "Coming soon" that owns this path (e.g. /me/rentals), if any.
+export const soonMenuFor = (menus, path) => [...(menus?.top || []), ...(menus?.bottom || [])].find(
+  (m) => m.state === "soon" && m.to && m.to !== "/me" && (path === m.to || path.startsWith(`${m.to}/`)));

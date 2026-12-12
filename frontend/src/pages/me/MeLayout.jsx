@@ -31,6 +31,8 @@ import ProfileReminderPopup from "./ProfileReminderPopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
 import LocationGate from "../../lib/LocationGate";
 import AlertPopup from "./AlertPopup";
+import MeComingSoon from "./MeComingSoon";
+import { soonMenuFor } from "../../lib/menuIcons";
 import { PushPromptSheet } from "./AlertsPushPrompt";
 import { ALERTS_REFRESH } from "../../lib/alertsPush";
 
@@ -111,6 +113,7 @@ export default function MeLayout() {
 
   const healthOnlyTabs = (customer?.status || "").toLowerCase() === "health_only" && cms.ready && !cms.quick_signup_browse_all;
   // Fixed order so Home always sits in the middle.
+  const soonMenu = soonMenuFor(cms.menus, location.pathname);
   const visibleTabs = applyMenus(BOTTOM_TABS, cms.menus?.bottom).slice(0, 5).filter(t => (!t.cms || cms.isPageVisible(t.cms)) && (!healthOnlyTabs || HEALTH_ONLY_TABS.has(t.key)));
   // Iter 220 — mark tabs that require a verified account so we can
   // render a lock badge on the bottom-nav for pending / rejected users.
@@ -249,7 +252,7 @@ export default function MeLayout() {
           <div className="min-w-0">
             {hubKey && hubTabs.length > 1 && <ServiceTabs tabs={hubTabs} forceActive={hubKey}/>}
             {healthOnly && (location.pathname === "/me/health" || location.pathname === "/me") && <CompleteProfileBanner compact/>}
-            <Outlet />
+            {soonMenu ? <MeComingSoon menuKey={soonMenu.key}/> : <Outlet />}
           </div>
         </main>
 

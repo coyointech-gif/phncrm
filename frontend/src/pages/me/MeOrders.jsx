@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi } from "../../lib/customerApi";
+import { printOrderInvoice } from "../../lib/orderInvoice";
 import { openRazorpay } from "../../lib/razorpay";
 import {
   ShoppingBag, Clock, CheckCircle, Truck, Package, XCircle,
@@ -91,7 +92,7 @@ export default function MeOrders() {
           </div>
           <h1 className="font-heading text-2xl text-[#1A1A1A]">Order history</h1>
         </div>
-        <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
+        <Link to="/me/pharmacy" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
           <ShoppingBag size={11}/> Browse services
         </Link>
       </header>
@@ -133,9 +134,9 @@ export default function MeOrders() {
               ? "No biohazard-store orders yet."
               : "You haven't placed any orders yet."}
           </div>
-          <Link to={category === "biohazard" ? "/me/services/biohazard" : "/me/services"}
+          <Link to={category === "biohazard" ? "/me/care-store" : "/me/pharmacy"}
                 className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#DC2626] text-white text-xs font-medium">
-            {category === "biohazard" ? "Browse biohazard store" : "Browse services"} <ArrowRight size={11} weight="bold"/>
+            {category === "biohazard" ? "Browse Care Store" : "Browse pharmacy"} <ArrowRight size={11} weight="bold"/>
           </Link>
         </div>
       ) : (
@@ -259,6 +260,18 @@ function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
             </div>
           )}
         </div>
+
+        {o.prescription && (
+          <div className="text-xs border-t border-[#F0ECE3] pt-3" data-testid="order-rx">
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55] mb-1">Prescription · {o.prescription.rx_no}</div>
+            <div>Patient: <b>{o.prescription.patient_name}</b>{o.prescription.patient_age ? `, ${o.prescription.patient_age} yrs` : ""}</div>
+            <div>Doctor: <b>{o.prescription.doctor_name}</b></div>
+          </div>
+        )}
+        <button type="button" onClick={() => printOrderInvoice(o)} data-testid="order-invoice"
+                className="w-full h-10 rounded border border-[#E5E2D9] text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#F7F6F2]">
+          <Receipt size={13}/> {o.partner_subcategory === "pharmacy" || o.prescription ? "Pharmacy invoice" : "Invoice"} · print / save PDF
+        </button>
 
         {delivery && delivery.status !== "pending" && delivery.status !== "delivered" && (
           <div className="bg-[#FEE2E2] border border-[#DC2626]/20 rounded-md p-3.5 space-y-2.5"
