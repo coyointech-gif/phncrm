@@ -205,6 +205,7 @@ import MeHomeHub from "./pages/me/hub/MeHomeHub";
 import MeBagPurchase from "./pages/me/hub/MeBagPurchase";
 import MeHomeAccount from "./pages/me/MeHomeAccount";
 import MeNotifications from "./pages/me/MeNotifications";
+import MeComingSoon from "./pages/me/MeComingSoon";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
@@ -413,6 +414,7 @@ function App() {
                 <Route path="care" element={<MeDailyCareHub />} />
                 <Route path="settings" element={<MeSettings />} />
                 <Route path="notifications" element={<MeNotifications />} />
+                <Route path="coming-soon/:key" element={<MeComingSoon />} />
                 <Route path="health" element={<MeHealthLanding />} />
                 <Route path="health/doctors" element={<DoctorList />} />
                 <Route path="health/doctors/:pid" element={<DoctorDetail />} />

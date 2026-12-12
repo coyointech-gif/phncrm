@@ -32,12 +32,12 @@ async function _fetch() {
         });
       });
       const unavailable_overlays = r.data?.unavailable_overlays || {};
-      _cache = { pages, features, unavailable_overlays, quick_signup_browse_all: !!r.data?.quick_signup_browse_all, ready: true };
+      _cache = { pages, features, unavailable_overlays, menus: r.data?.menus || null, quick_signup_browse_all: !!r.data?.quick_signup_browse_all, ready: true };
       return _cache;
     })
     .catch(() => {
       // Fail-open — if the CMS endpoint is unreachable, show everything.
-      _cache = { pages: null, features: null, unavailable_overlays: {}, ready: true };
+      _cache = { pages: null, features: null, unavailable_overlays: {}, menus: null, ready: true };
       return _cache;
     });
   return _pending;

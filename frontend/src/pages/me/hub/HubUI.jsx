@@ -35,7 +35,8 @@ export function ServiceTabs({ tabs, forceActive }) {
             {({ isActive }) => {
               const on = forceActive ? forceActive === t.key : isActive;
               return (<>
-                <t.icon size={24} weight={on ? "fill" : "regular"}/>
+                <span className="relative"><t.icon size={24} weight={on ? "fill" : "regular"}/>
+                  {t.soon && <span className="absolute -top-2 -right-6 px-1.5 rounded-full bg-[#F59E0B] text-white text-[9px] font-bold ring-2 ring-white" data-testid={`hub-tab-soon-${t.key}`}>Soon</span>}</span>
                 <span className="text-[11px] font-semibold leading-tight">{t.label}</span>
               </>);
             }}

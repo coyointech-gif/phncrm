@@ -19,7 +19,9 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+import re
+from typing import Literal
+from pydantic import BaseModel, Field
 
 from core import db, get_current_customer, get_current_user
 
@@ -104,6 +106,44 @@ DEFAULT_FEATURES: dict[str, list[dict]] = {
 }
 
 
+# Top service tabs + bottom menu. state: on | off | soon ("Coming soon" badge + page).
+MENU_ICONS = {"heartbeat", "recycle", "wheelchair", "cart", "hand-heart", "gift", "house", "calendar", "storefront",
+              "pill", "first-aid", "stethoscope", "baby", "paw", "truck", "wallet", "chat", "star", "sparkle", "grid"}
+DEFAULT_MENUS: dict[str, list[dict]] = {
+    "top": [
+        {"key": "health",  "label": "Health Services",  "to": "/me/health",     "icon": "heartbeat"},
+        {"key": "hygiene", "label": "Hygiene Services", "to": "/me/hygiene",    "icon": "recycle"},
+        {"key": "rentals", "label": "Rentals",          "to": "/me/rentals",    "icon": "wheelchair"},
+        {"key": "store",   "label": "Care Store",       "to": "/me/care-store", "icon": "cart"},
+    ],
+    "bottom": [
+        {"key": "care",     "label": "Daily Care", "to": "/me/care",        "icon": "hand-heart"},
+        {"key": "rewards",  "label": "Rewards",    "to": "/me/affiliate",   "icon": "gift"},
+        {"key": "home",     "label": "Home",       "to": "/me",             "icon": "house", "protected": True},
+        {"key": "bookings", "label": "Bookings",   "to": "/me/my-bookings", "icon": "calendar"},
+        {"key": "checkout", "label": "Checkout",   "to": "/me/checkout",    "icon": "cart"},
+    ],
+}
+MENU_MAX_ON = 5
+
+
+def _default_menus() -> dict:
+    return {place: [{**m, "state": "on", "order": i, "builtin": True, "soon_note": ""} for i, m in enumerate(items)]
+            for place, items in DEFAULT_MENUS.items()}
+
+
+def _merge_menus(stored: Optional[dict]) -> dict:
+    """Stored menus + any built-in menu added in a later release (appended, on)."""
+    out = _default_menus() if not stored else {k: list(v) for k, v in stored.items()}
+    for place, items in DEFAULT_MENUS.items():
+        out.setdefault(place, [])
+        known = {m["key"] for m in out[place]}
+        for m in items:
+            if m["key"] not in known:
+                out[place].append({**m, "state": "on", "order": len(out[place]), "builtin": True, "soon_note": ""})
+    return out
+
+
 DEFAULT_UNAVAILABLE_OVERLAY = {
     "enabled": False,
     "title": "This feature is currently not available in your location",
@@ -123,6 +163,7 @@ def _default_config(tenant_id: str) -> dict:
         "unavailable_overlays": {
             pk: dict(DEFAULT_UNAVAILABLE_OVERLAY) for pk in UNAVAILABLE_OVERLAY_PAGES
         },
+        "menus": _default_menus(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -152,6 +193,7 @@ def _merge_defaults(existing: dict) -> dict:
             "title":    (cur.get("title")    or DEFAULT_UNAVAILABLE_OVERLAY["title"]).strip(),
             "subtitle": (cur.get("subtitle") or DEFAULT_UNAVAILABLE_OVERLAY["subtitle"]).strip(),
         }
+    existing["menus"] = _merge_menus(existing.get("menus"))
     return existing
 
 
@@ -286,6 +328,54 @@ async def crm_reset_cms(user: dict = Depends(get_current_user)) -> dict:
     return doc
 
 
+class MenuItem(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    label: str = Field(min_length=1, max_length=20)
+    to: str = Field("", max_length=120)
+    icon: str = "grid"
+    state: Literal["on", "off", "soon"] = "on"
+    soon_note: str = Field("", max_length=200)
+
+
+class MenusIn(BaseModel):
+    top: list[MenuItem] = Field(max_length=12)
+    bottom: list[MenuItem] = Field(max_length=12)
+
+
+@router.put("/crm/cms/customer-app/menus")
+async def crm_save_menus(body: MenusIn, user: dict = Depends(get_current_user)) -> dict:
+    _require_admin(user)
+    existing = (await _load(user["tenant_id"]))["menus"]
+    out: dict[str, list[dict]] = {}
+    for place in ("top", "bottom"):
+        prev = {m["key"]: m for m in existing.get(place, [])}
+        rows, seen = [], set()
+        for i, m in enumerate(getattr(body, place)):
+            if m.key in seen:
+                raise HTTPException(400, f"Two menus use the key '{m.key}'")
+            seen.add(m.key)
+            old = prev.get(m.key) or {}
+            builtin = bool(old.get("builtin"))
+            to = old.get("to") if builtin else m.to.strip()
+            if not builtin and m.state != "soon" and not re.fullmatch(r"/me(/[A-Za-z0-9_\-/?=&]*)?", to or ""):
+                raise HTTPException(400, f"'{m.label}' needs an app page link starting with /me, or set it to Coming soon")
+            if m.icon not in MENU_ICONS:
+                raise HTTPException(400, f"Unknown icon '{m.icon}'")
+            state = "on" if old.get("protected") else m.state
+            rows.append({"key": m.key, "label": m.label.strip(), "to": to or "", "icon": m.icon, "state": state,
+                         "soon_note": m.soon_note.strip(), "order": i, "builtin": builtin,
+                         **({"protected": True} if old.get("protected") else {})})
+        for k, old in prev.items():  # built-ins can be switched off, never deleted
+            if old.get("builtin") and k not in seen:
+                rows.append({**old, "state": "off" if not old.get("protected") else "on", "order": len(rows)})
+        if sum(1 for r in rows if r["state"] != "off") > MENU_MAX_ON:
+            raise HTTPException(400, f"The {place} menu can show at most {MENU_MAX_ON} items — switch one off first")
+        out[place] = rows
+    await db.customer_app_cms.update_one({"tenant_id": user["tenant_id"]}, {"$set": {
+        "menus": out, "updated_at": datetime.now(timezone.utc).isoformat(), "updated_by": user.get("id")}}, upsert=True)
+    return {"saved": True, "menus": out}
+
+
 # ─── Customer-facing endpoint ────────────────────────────────
 @router.get("/me/cms/customer-app")
 async def me_get_cms(cust: dict = Depends(get_current_customer)) -> dict:
@@ -314,5 +404,8 @@ async def me_get_cms(cust: dict = Depends(get_current_customer)) -> dict:
             }
             for pk, v in (doc.get("unavailable_overlays") or {}).items()
         },
+        "menus": {place: [{k: m.get(k) for k in ("key", "label", "to", "icon", "state", "soon_note", "builtin")}
+                          for m in sorted(items, key=lambda x: x.get("order", 0)) if m.get("state") != "off"]
+                  for place, items in doc["menus"].items()},
         "updated_at": doc.get("updated_at"),
     }

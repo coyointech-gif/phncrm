@@ -10,6 +10,20 @@ import { ServiceTabs, HUB_TABS } from "./hub/HubUI";
 import { useCart } from "../../lib/cart";
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
+import { menuIcon, soonPath } from "../../lib/menuIcons";
+
+// Apply CMS menus (order, label, icon, On / Coming soon; Off is already removed) over the built-in list.
+const applyMenus = (builtins, cmsRows) => {
+  if (!cmsRows) return builtins;
+  const byKey = Object.fromEntries(builtins.map((b) => [b.key, b]));
+  return cmsRows.map((m) => {
+    const b = byKey[m.key];
+    if (!b && !m.to && m.state !== "soon") return null;
+    const base = b || { key: m.key, to: m.to };
+    return { ...base, label: m.label || base.label, icon: m.icon ? menuIcon(m.icon) : base.icon,
+             soon: m.state === "soon", to: m.state === "soon" ? soonPath(m.key) : base.to, end: m.state === "soon" ? false : base.end };
+  }).filter(Boolean);
+};
 import { CompleteProfileBanner } from "./MeVerificationGate";
 import MeReminderAlarm from "./MeReminderAlarm";
 import PaymentDuePopup from "./PaymentDuePopup";
@@ -26,7 +40,7 @@ import { ALERTS_REFRESH } from "../../lib/alertsPush";
  * Top   : Alerts · Profile-menu trigger
  */
 
-const HEALTH_ONLY_PATHS = ["/me/health", "/me/notifications", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat",
+const HEALTH_ONLY_PATHS = ["/me/health", "/me/notifications", "/me/coming-soon", "/me/profile", "/me/settings", "/me/customer-care", "/me/chat",
   "/me/pharmacy", "/me/rentals", "/me/checkout", "/me/my-bookings", "/me/orders",
   "/me/services/pharmacy", "/me/services/equipment_rental", "/me/services/partner"];
 const healthOnlyAllowed = (path) => path === "/me" || path === "/me/" || HEALTH_ONLY_PATHS.some((p) => path.startsWith(p));
@@ -97,7 +111,7 @@ export default function MeLayout() {
 
   const healthOnlyTabs = (customer?.status || "").toLowerCase() === "health_only" && cms.ready && !cms.quick_signup_browse_all;
   // Fixed order so Home always sits in the middle.
-  const visibleTabs = BOTTOM_TABS.filter(t => (!t.cms || cms.isPageVisible(t.cms)) && (!healthOnlyTabs || HEALTH_ONLY_TABS.has(t.key)));
+  const visibleTabs = applyMenus(BOTTOM_TABS, cms.menus?.bottom).slice(0, 5).filter(t => (!t.cms || cms.isPageVisible(t.cms)) && (!healthOnlyTabs || HEALTH_ONLY_TABS.has(t.key)));
   // Iter 220 — mark tabs that require a verified account so we can
   // render a lock badge on the bottom-nav for pending / rejected users.
   const custStatus = (customer?.status || "").toLowerCase();
@@ -167,7 +181,7 @@ export default function MeLayout() {
     return <Navigate to="/me" replace />;
   }
   const hubKey = HUB_PAGES[location.pathname.replace(/\/$/, "") || "/me"];
-  const hubTabs = HUB_TABS.filter((t) => (t.key === "health" ? cms.isPageVisible("health")
+  const hubTabs = applyMenus(HUB_TABS, cms.menus?.top).slice(0, 5).filter((t) => t.soon || (t.key === "health" ? cms.isPageVisible("health")
     : t.key === "hygiene" ? cms.isPageVisible("hygiene") && !healthOnlyLocked
     : t.key === "store" ? !healthOnlyLocked : true));
 
@@ -277,7 +291,7 @@ export default function MeLayout() {
           <div className="grid items-center rounded-[26px] bg-white shadow-[0_8px_30px_rgba(17,24,39,0.12)] border border-[#F3F4F6] px-1 h-[70px]"
                style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(0, 1fr))` }}>
             {visibleTabs.map((t) => (
-              <NavLink key={t.to} to={t.to} end={t.end}
+              <NavLink key={t.key} to={t.to} end={t.end}
                        data-testid={`me-tab-${t.label.toLowerCase().replace(/\s+/g, "-")}`}
                        className="flex justify-center">
                 {({ isActive }) => {
@@ -291,6 +305,7 @@ export default function MeLayout() {
                   ) : (
                     <span className={`relative flex flex-col items-center gap-1 transition-colors ${on ? "text-[#E11D2E]" : "text-[#0B1340]"}`}>
                       <t.icon size={25} weight={on ? "fill" : "regular"}/>
+                      {t.soon && <span className="absolute -top-2 left-[calc(50%+4px)] px-1.5 rounded-full bg-[#F59E0B] text-white text-[9px] font-bold ring-2 ring-white" data-testid={`me-tab-soon-${t.key}`}>Soon</span>}
                       {t.key === "checkout" && cartCount > 0 && (
                         <span className="absolute -top-1.5 left-[calc(50%+6px)] min-w-[18px] h-[18px] px-1 rounded-full bg-[#E11D2E] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white"
                               data-testid="me-cart-count">{cartCount > 9 ? "9+" : cartCount}</span>
