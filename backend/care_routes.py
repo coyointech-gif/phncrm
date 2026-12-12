@@ -494,7 +494,7 @@ async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(get_current_pa
         {"$set": {"status": "confirmed", "partner_id": p["id"], "partner_name": p["name"], "details.accepted_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": {"status": "confirmed", "at": now_iso(), "note": f"Accepted by {p['name']}"}}}, return_document=True)
     if not r:
-        raise HTTPException(409, "Another doctor already took this consult")
+        raise HTTPException(409, "This consult is no longer available to you")
     await notify_customer(tenant_id=p["tenant_id"], customer_id=r["customer_id"], event="consult_accepted", dedupe_key=f"cacc:{bid}",
                           link=f"/me/care/call/{bid}", ref_type="health_booking", ref_id=bid, ref_no=p["name"])
     return {"ok": True, "booking_id": bid}
@@ -828,7 +828,8 @@ async def admin_care_settings_save(body: dict, user: dict = Depends(require_role
             if not 0 <= clean["gst_rate"] <= 28:
                 raise HTTPException(400, "GST rate must be between 0 and 28")
         if "commission" in clean:
-            clean["commission"] = {k: float(v) for k, v in dict(clean["commission"]).items() if k in ("pharmacy", "lab", "doctor")}
+            cur_c = (await care_settings(user["tenant_id"]))["commission"]
+            clean["commission"] = {**cur_c, **{k: float(v) for k, v in dict(clean["commission"]).items() if k in ("pharmacy", "lab", "doctor")}}
             if any(not 0 <= v <= 100 for v in clean["commission"].values()):
                 raise HTTPException(400, "Commission must be between 0 and 100")
         for k in ("instant_specialties", "blocked_tele_categories"):

@@ -1,0 +1,34 @@
+{
+  "summary": "Retest of the iteration 341 fixes for Rescigo Care Phase 1. Backend: new file /app/backend/tests/test_care_phase1_retest.py (15 tests) plus the earlier test_care_phase1.py (26 tests). 40 of 41 passed. Confirmed working: non-numeric settings values (instant_wait_min, gst_rate, commission, followup_days=None) return 400, and valid values still save. Clinic cash collections count as owed_by_partner when doctor commission is 10% (50 + 9 GST); the partner settlement labels these rows 'clinic'. A rental-partner order placed through POST /me/orders gets 0% commission and 0 GST. Accepting a consult while offline returns 400; accepting one from another specialty returns 409 and the booking stays 'searching'. A doctor profile from another tenant does not change the online counts in meta or on the board. Mark paid without dates saves period 'all:all' and the payout shows in the settlements list. A quote on a pickup Rx ignores delivery_fee (100, not 120). The full flow works: instant consult, accept, e-Rx with follow-up date, send for pickup, quote, accept COD (commission 5, GST 0.9). A patient cancel sets cancel_reason. One new failure: saving only part of the commission dict wipes the other rates. Frontend: every requested UI fix is confirmed. Doctor incoming card shows the patient name. Rx pad food select is 118px and shows 'After food' in full. Follow-up opens a shadcn Calendar popover (no native date input); picking 2027-01-10 and Finish & sign works, and followup_date is saved in e_prescriptions. On /me/care/now a patient cancel shows 'You cancelled this consult'. The /me/care/consults Past tab shows 'Cardiology · consult now', not 'Finding a doctor'. The chat FAB and alert popups are absent on /me/care/*. The /op/:slug TV page has no Ask Rigo widget.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/crm/care/settings", "issue": "A partial commission body such as {\"commission\":{\"doctor\":10}} replaces the whole commission dict, so pharmacy and lab are lost. money_split then defaults them to 0%. The admin UI is not affected because it sends the full dict, but any API caller is. Fix: merge with cur['commission'] (clean['commission'] = {**cur['commission'], **parsed})."},
+      {"endpoint": "POST /api/service-partners/me/care/instant/{bid}/accept", "issue": "A wrong specialty or wrong tenant gets 409 with the message 'Another doctor already took this consult', which is misleading. The status code matches what was asked."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/service-partner/care/consult/:bid rx-pad", "issues": ["The follow-up Calendar popover stays open after a date is picked; it should close on select.", "The dose input (col-span-1) is too narrow and truncates '1-0-1' to '1-0-'.", "selected={new Date('YYYY-MM-DD')} parses as UTC, so the highlighted day can be off by one in time zones behind UTC. Build a local date instead."]},
+      {"screen": "/service-partner/care (partner portal)", "issues": ["The Ask Rigo public chat widget shows on the partner portal for doctors. It is hidden for staff tokens but not for partner tokens."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_care_phase1_retest.py", "/app/backend/tests/test_care_phase1.py", "/app/backend/tests/ui_fixture_care_retest.py", "/app/test_reports/pytest/pytest_care_retest.xml"],
+  "action_items": [
+    "Merge the commission dict on settings save instead of replacing it",
+    "Optional: close the follow-up popover on select; widen the dose input; hide Ask Rigo on /service-partner/*; give a clearer 409/403 message for a specialty or tenant mismatch on accept"
+  ],
+  "critical_code_review_comments": [
+    "care_routes.py is 973 lines; consider splitting it into queue, instant, Rx and ops modules",
+    "admin_care_settings_save takes a raw dict body; a Pydantic model would remove the manual casting",
+    "clinic_sessions on the board counts op_queue_state without a tenant filter (count_documents({'date','status'})), so it is not tenant-scoped"
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase1_retest.py", "/app/backend/tests/ui_fixture_care_retest.py"],
+  "success_rate": {"backend": "97.5% (40/41)", "frontend": "100%"},
+  "seed_data_creation": "Only temporary TEST_ data, all removed by id: bookings, a product and order for the rental partner, a fake doctor_profile, payouts with ref TEST_allref, and e-Rx/prescriptions. Settings were restored to instant_wait_min 5, commission pharmacy 5 / lab 5 / doctor 0, gst 18, and the doctor was left online.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest -p no:xdist /app/backend/tests/test_care_phase1.py /app/backend/tests/test_care_phase1_retest.py. For UI data run python /app/backend/tests/ui_fixture_care_retest.py; it writes live and cancelled booking ids to /tmp/fx342.json, and the 'cleanup' argument removes them. Tokens: localStorage rescigo_partner_token (doctor) and rescigo_cust_token plus rescigo_cust_user (customer). MeConsultNow takes ?b=<booking id>. Rental partner id: d3239bdf-b23e-44ce-b6ca-13fb47fadb31 (it has no products, so the test inserts a TEST product). WebRTC media was not verified."
+}

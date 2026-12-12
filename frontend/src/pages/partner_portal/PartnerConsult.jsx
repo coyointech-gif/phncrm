@@ -20,7 +20,7 @@ function MedRow({ m, i, set, del }) {
   };
   return (
     <div className="grid grid-cols-12 gap-1 items-start relative" data-testid={`rx-med-${i}`}>
-      <div className="col-span-4 relative">
+      <div className="col-span-3 relative">
         <input value={m.name} onChange={(e) => search(e.target.value)} placeholder="Medicine" className="w-full p-1.5 border rounded text-xs" data-testid={`rx-med-name-${i}`} />
         {opts.length > 0 && (
           <div className="absolute z-10 bg-white border rounded shadow w-full max-h-40 overflow-y-auto">
@@ -30,7 +30,7 @@ function MedRow({ m, i, set, del }) {
         )}
       </div>
       <input value={m.strength} onChange={(e) => set(i, { ...m, strength: e.target.value })} placeholder="40mg" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-strength-${i}`} />
-      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
+      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
       <select value={m.food} onChange={(e) => set(i, { ...m, food: e.target.value })} className="col-span-3 p-1.5 border rounded text-xs" data-testid={`rx-med-food-${i}`}>
         <option value="after">After food</option><option value="before">Before food</option>
       </select>
@@ -44,6 +44,7 @@ function RxPad({ bid, onDone }) {
   const [f, setF] = useState({ complaints: "", findings: "", diagnosis: "", advice: "", followup_date: "", tests: "" });
   const [meds, setMeds] = useState([{ ...BLANK }]);
   const [busy, setBusy] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
   const set = (i, m) => setMeds((l) => l.map((x, j) => (j === i ? m : x)));
   const sign = async () => {
     setBusy(true);
@@ -67,11 +68,11 @@ function RxPad({ bid, onDone }) {
       <input value={f.tests} onChange={(e) => setF({ ...f, tests: e.target.value })} placeholder="Lab tests (comma separated)" className="w-full p-2 border rounded-lg text-sm" data-testid="rx-tests" />
       {T("advice", "Advice")}
       <div className="text-xs flex items-center gap-2">Follow-up
-        <Popover>
+        <Popover open={calOpen} onOpenChange={setCalOpen}>
           <PopoverTrigger asChild><button type="button" className="p-1.5 border rounded text-xs min-w-[120px] text-left" data-testid="rx-followup">{f.followup_date || "Pick a date"}</button></PopoverTrigger>
           <PopoverContent className="w-auto p-0" align="start">
-            <Calendar mode="single" selected={f.followup_date ? new Date(f.followup_date) : undefined} disabled={(d) => d < new Date(new Date().toDateString())}
-                      onSelect={(d) => d && setF({ ...f, followup_date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })} />
+            <Calendar mode="single" selected={f.followup_date ? new Date(...f.followup_date.split("-").map((x, n) => (n === 1 ? +x - 1 : +x))) : undefined} disabled={(d) => d < new Date(new Date().toDateString())}
+                      onSelect={(d) => d && (setCalOpen(false), setF({ ...f, followup_date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }))} />
           </PopoverContent>
         </Popover>
         {f.followup_date && <button type="button" className="text-[#999]" onClick={() => setF({ ...f, followup_date: "" })} data-testid="rx-followup-clear">Clear</button>}
