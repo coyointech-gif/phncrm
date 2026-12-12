@@ -984,7 +984,7 @@ def _km(a_lat, a_lng, b_lat, b_lng) -> float:
 
 
 @customer_router.get("/health/ambulance/nearby")
-async def cust_amb_nearby(lat: float, lng: float, vehicle_class: Optional[str] = None,
+async def cust_amb_nearby(lat: float, lng: float, vehicle_class: Optional[str] = None, radius_km: float = 60,
                           cust: dict = Depends(get_current_customer)):
     """Every active ambulance near the customer: live GPS when fresh (≤15 min), else the provider's base."""
     partners = {p["id"]: p for p in await db.service_partners.find(
@@ -994,9 +994,11 @@ async def cust_amb_nearby(lat: float, lng: float, vehicle_class: Optional[str] =
     if vehicle_class:
         vq["vehicle_class"] = vehicle_class
     fresh = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
-    busy = {b.get("details", {}).get("vehicle", {}).get("registration_no") for b in await db.health_bookings.find(
-        {"tenant_id": cust["tenant_id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
-        {"_id": 0, "details.vehicle.registration_no": 1}).to_list(500)}
+    busy = set()
+    for b in await db.health_bookings.find({"tenant_id": cust["tenant_id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
+                                           {"_id": 0, "details.vehicle": 1}).to_list(500):
+        bv = (b.get("details") or {}).get("vehicle") or {}
+        busy.update(x for x in (bv.get("id"), bv.get("registration_no")) if x)
     out, parked = [], {}
     for v in await db.ambulance_vehicles.find(vq, {"_id": 0}).to_list(500):
         p = partners[v["partner_id"]]
@@ -1011,9 +1013,11 @@ async def cust_amb_nearby(lat: float, lng: float, vehicle_class: Optional[str] =
             if n:
                 vlat, vlng = vlat + 0.0014 * math.cos(n * 2.1), vlng + 0.0014 * math.sin(n * 2.1)
         km = _km(lat, lng, vlat, vlng) * 1.3  # road factor
+        if km > radius_km:
+            continue
         out.append({"vehicle_id": v["id"], "partner_id": p["id"], "partner_name": p["name"], "vehicle_class": v.get("vehicle_class"),
                     "registration_no": v.get("registration_no"), "equipped": v.get("equipped", []),
-                    "lat": vlat, "lng": vlng, "live": live, "busy": v.get("registration_no") in busy,
+                    "lat": vlat, "lng": vlng, "live": live, "busy": v["id"] in busy or (v.get("registration_no") or "-") in busy,
                     "distance_km": round(km, 1), "eta_min": max(3, round(km / 35 * 60) + 2),
                     "base_fare": float(v.get("base_fare") or 0) or 500.0, "per_km_rate": float(v.get("per_km_rate") or 0) or 30.0})
     out.sort(key=lambda x: (x["busy"], x["distance_km"]))
@@ -1103,19 +1107,28 @@ async def cust_book_amb(body: AmbulanceBookingIn,
         raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
     if body.request_type == "scheduled" and not body.scheduled_at:
         raise HTTPException(400, "scheduled_at required for scheduled bookings")
-    if body.request_type == "scheduled" and body.scheduled_at < (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat():
-        raise HTTPException(400, "The scheduled time is in the past")
+    if body.request_type == "scheduled":
+        try:
+            at = datetime.fromisoformat(body.scheduled_at.replace("Z", "+00:00"))
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise HTTPException(400, "scheduled_at must be an ISO date-time") from None
+        if at < datetime.now(timezone.utc) - timedelta(minutes=5):
+            raise HTTPException(400, "The scheduled time is in the past")
     # Snapshot the picked vehicle (or any free one of the class); never a vehicle already on a trip
-    on_trip = {b.get("details", {}).get("vehicle", {}).get("registration_no") for b in await db.health_bookings.find(
-        {"partner_id": p["id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
-        {"_id": 0, "details.vehicle.registration_no": 1}).to_list(500)}
+    on_trip = set()
+    for b in await db.health_bookings.find({"partner_id": p["id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
+                                           {"_id": 0, "details.vehicle": 1}).to_list(500):
+        bv = (b.get("details") or {}).get("vehicle") or {}
+        on_trip.update(x for x in (bv.get("id"), bv.get("registration_no")) if x)
     vq = {"partner_id": p["id"], "vehicle_class": body.vehicle_class, "is_active": True}
     if body.vehicle_id:
         vq["id"] = body.vehicle_id
     cands = await db.ambulance_vehicles.find(vq, {"_id": 0}).to_list(50)
-    veh = next((v for v in cands if v.get("registration_no") not in on_trip), None)
+    veh = next((v for v in cands if v.get("id") not in on_trip and (not v.get("registration_no") or v["registration_no"] not in on_trip)), None)
     if cands and not veh:
-        raise HTTPException(409, "That ambulance just got busy — pick another one on the map")
+        raise HTTPException(409, "That ambulance just got busy — pick another one on the map" if body.vehicle_id
+                            else f"No free {body.vehicle_class} ambulance right now — try another type")
     if not veh:
         raise HTTPException(400, f"No active '{body.vehicle_class}' vehicle available")
     base = float(veh.get("base_fare") or 0) or 500.0

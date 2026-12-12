@@ -138,7 +138,7 @@ class TestQuoteBook:
 
     def test_book_with_purpose_category(self):
         r = requests.post(f"{API}/me/health/ambulance/book", headers=H, timeout=60, json={
-            "partner_id": AMB, "request_type": "scheduled", "vehicle_class": "BLS", "pickup_address": "TEST_ Pettah",
+            "partner_id": AMB, "request_type": "scheduled", "vehicle_class": "ALS", "pickup_address": "TEST_ Pettah",
             "pickup_lat": PICK[0], "pickup_lng": PICK[1], "drop_address": "TEST_ drop", "drop_lat": DROP[0], "drop_lng": DROP[1],
             "scheduled_at": "2026-12-30T10:00:00Z", "purpose": "patient_discharge", "category": "scheduled",
             "patient_name": "TEST_Patient", "payment_method": "cash"})
@@ -151,7 +151,7 @@ class TestQuoteBook:
 
     def test_book_bad_purpose_nulled(self):
         r = requests.post(f"{API}/me/health/ambulance/book", headers=H, timeout=60, json={
-            "partner_id": AMB, "request_type": "scheduled", "vehicle_class": "BLS", "pickup_address": "TEST_ Pettah",
+            "partner_id": AMB, "request_type": "scheduled", "vehicle_class": "ALS", "pickup_address": "TEST_ Pettah",
             "scheduled_at": "2026-12-30T10:00:00Z", "purpose": "joyride", "category": "transfer", "payment_method": "cash"})
         assert r.status_code == 200, r.text
         b = r.json(); created_bookings.append(b["id"])

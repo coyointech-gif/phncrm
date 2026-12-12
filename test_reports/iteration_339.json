@@ -1,0 +1,38 @@
+{
+  "summary": "Retest of the 10 fixes from iteration_338 plus a quick regression, on the backend and in the customer UI at 390x844. All 10 fixes work. Backend: new file test_iter339 has 12/12 passing; the iter338 regression has 17/17 passing after 2 tests were changed from BLS to ALS. (1) Typing a drop address without coordinates no longer crashes the page, and reloading with that stale coordinate-less draft in sessionStorage also loads fine, with no pageerrors. (2) 'Pay later' on a Patient Transfer booking sends payment_method 'cash' and returns 200 (RSG-AMB-2026-00026). (3) The quote uses the chosen vehicle's tariff: a TEST vehicle at 1111 + 11/km was quoted exactly. Booking snapshots that vehicle in details.vehicle.id, base_fare and the GET. A second booking of the same vehicle gets 409 'That ambulance just got busy', and after cancelling, nearby shows it free again. The pre-existing busy BLS vehicle also gets 409. (4) The drop sheet shows the linked hospital first (amb-attached-<KIMS id>). Picking it sends drop_hospital_id, and an EmDispatch incident is created at that hospital with priority GREEN for a scheduled booking (not forced to RED). /api/me/hospitals/nearby no longer contains ambulance providers (the list is empty in this tenant). (5) With GPS blocked, amb-use-gps falls back to the /me profile address ('test', 10.0/76.3) and shows the toast; the address sheet does not open. (6) LAB_GROUPS: Breast Cancer Screening, Contrast CT Scan and Paper Test get no group; HbA1c -> Diabetes, LFT -> Liver, Thyroid Profile (T3, T4, TSH) -> Thyroid. (7) Transfer and Hospital bookings are sent as request_type 'scheduled' (status 'requested', empty time = now + 15 min). The Scheduled category shows the 'Pick the date and time' toast when no time is set. Emergency hides amb-when and the pay picker, shows the pay-after note and is auto-confirmed. A past scheduled_at gets 400 and a missing scheduled_at gets 400. amb-when has a local-time min. (8) Lab date chips start at the browser's local today, and past slots are hidden today ('No more slots' shown at 18:00). (9) me-chat-fab is hidden on /me/health/labs and still shows on /me. (10) Wallet payment with a 0 balance returns 400: the toasts are 'Ambulance booked' and 'Insufficient wallet balance ... — you can pay later from My bookings', then the app goes to /me/health/bookings. Regression passed: landing categories -> BOOK CTA -> booking page; fare 1500 + 6.83 x 20 = 1637; ETA and drop time; class cards '1 nearby'/'None free nearby'; lab tests -> Add -> cart -> walk-in -> Pay later -> RSG-LAB-2026-00008 (350) -> My bookings.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/health/ambulance/book", "issue": "When no vehicle_id is sent and every vehicle of the class is busy, the error is the 409 'That ambulance just got busy — pick another one on the map'. Better: 'No free <class> ambulance right now'."},
+      {"endpoint": "POST /api/me/health/ambulance/book", "issue": "The past-time check on scheduled_at compares ISO strings. It is correct for the UI's '...Z' value, but a non-UTC offset (e.g. +05:30) compares wrongly. Parse it with datetime.fromisoformat before comparing. The busy check also uses registration_no, so vehicles with no registration_no would block each other; use vehicle.id."},
+      {"endpoint": "GET /api/me/health/ambulance/nearby", "issue": "There is no distance cap. From the saved address fallback (10.0, 76.3), 'Nearest Ambulance 231.8 km away' is shown and can be booked."},
+      {"endpoint": "GET /api/me/ambulance/{pid}/hospitals", "issue": "When the provider has no attached hospitals, the whole hospital directory is returned sorted by name. The UI shows the first 8 as 'Linked hospital', which may be far away and are not really linked."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AmbulanceBookMap.book", "issue": "The catch block with 'Booking saved, but the payment didn't finish' never runs, because payHealthBooking catches its own errors and returns false. The user still gets a clear toast and is sent to My bookings, so it works, but the code there is dead. Check the return value instead.", "selector": "[data-testid=amb-pay-book]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "My health bookings", "issues": ["Amounts show one decimal, e.g. '₹1,636.6'. Round them or show 2 decimals."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter339_amb_vehicle_pick_sched.py", "/app/backend/tests/test_iter338_amb_nearby_lab_groups.py", "/app/test_reports/pytest/pytest_iter339.xml"],
+  "action_items": [
+    "Optional: clearer 409 message when the client sends no vehicle_id",
+    "Optional: parse scheduled_at as a datetime and check busy by vehicle id",
+    "Optional: radius cap for nearby ambulances; attached-hospitals fallback sorted by distance",
+    "Optional: use payHealthBooking's return value for the 'booking saved' toast"
+  ],
+  "critical_code_review_comments": [
+    "health_booking_routes.py is 1386 lines; split it into doctor/lab/ambulance modules",
+    "Booking a vehicle has no atomic lock (a find and then an insert), so two customers can book the same vehicle at the same moment"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter339_amb_vehicle_pick_sched.py (new)", "/app/backend/tests/test_iter338_amb_nearby_lab_groups.py (BLS->ALS in 2 booking tests: the only BLS vehicle is busy, so 409 is now correct)"],
+  "success_rate": {"backend": "100% (29/29)", "frontend": "100% of the 10 retested fixes"},
+  "seed_data_creation": "A temporary TEST_ ALS vehicle was inserted and deleted by the fixture. The UI created RSG-AMB-2026-00026/27/28 and RSG-LAB-2026-00008; all are cancelled, and the EmDispatch incident created by 00026 is deleted. The pytest bookings were cancelled and their incidents deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The customer token is in /root/ctok2.json. /me profile lat/lng is 10.0/76.3 (address 'test') and there are no saved_places. Lifeline vehicles: BLS KL-01-A-1234 is busy (pre-existing confirmed bookings 00002/00013 that are not ours), ALS ccd37c7f (1500 + 20/km), ICU 84c5e8ee (3000 + 30/km). The only linked hospital is KIMS 63ea4a78. nearby hospitals is empty in this tenant. The headless browser timezone is UTC. The lab cart is per browser context, so add tests in the same script. Home collection needs an address, so use lab-visit-walk_in. Wallet balance is 0."
+}

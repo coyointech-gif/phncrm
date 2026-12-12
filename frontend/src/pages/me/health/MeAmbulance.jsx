@@ -32,6 +32,8 @@ const CLASSES = [
 const DRAFT = "rescigo:amb-draft";
 const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { return {}; } };
 const saveDraft = (d) => sessionStorage.setItem(DRAFT, JSON.stringify(d));
+const dist = (a, b) => { const R = 6371, r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const card = "bg-white rounded-[20px] border border-[#F1EFEC] shadow-[0_6px_22px_rgba(17,24,39,0.06)]";
 
@@ -241,8 +243,11 @@ export function AmbulanceBookMap() {
   }, [vehicles]);
   useEffect(() => {
     if (!sel?.partner_id) return;
-    custApi.get(`/me/ambulance/${sel.partner_id}/hospitals`).then((r) => setAttached((r.data.hospitals || []).filter((h) => h.lat != null))).catch(() => setAttached([]));
-  }, [sel?.partner_id]);
+    custApi.get(`/me/ambulance/${sel.partner_id}/hospitals`).then((r) => {
+      const rows = (r.data.hospitals || []).filter((h) => h.lat != null).map((h) => ({ ...h, km: me ? Math.round(dist(me, [h.lat, h.lng]) * 13) / 10 : null }));
+      setAttached(rows.filter((h) => h.km == null || h.km <= 40).sort((a, b) => (a.km ?? 0) - (b.km ?? 0)));
+    }).catch(() => setAttached([]));
+  }, [sel?.partner_id, me?.[0]]);
   useEffect(() => {
     if (!sel || !me) { setQuote(null); return; }
     const t = setTimeout(() => custApi.post("/me/health/ambulance/quote", {
@@ -276,8 +281,8 @@ export function AmbulanceBookMap() {
       });
       toast.success(`Ambulance booked · ${r.data.no}`);
       if (!emergency && (payMethod === "wallet" || payMethod === "razorpay")) {
-        try { await payHealthBooking(r.data, payMethod); }
-        catch { toast.error("Booking saved, but the payment didn't finish — pay from My bookings"); }
+        const ok = await payHealthBooking(r.data, payMethod).catch(() => false);
+        if (!ok) toast.message("Booking saved — you can finish the payment from My bookings");
       }
       sessionStorage.removeItem(DRAFT);
       nav("/me/health/bookings");
@@ -369,7 +374,8 @@ export function AmbulanceBookMap() {
                       className="w-full flex items-center gap-3 p-3 rounded-xl border border-[#FECACA] bg-[#FFF5F5] text-left">
                 <Hospital size={22} weight="fill" className="text-[#E11D2E] shrink-0"/>
                 <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold text-[#111827] truncate">{h.name}</span>
-                  <span className="block text-[11px] text-[#6B7280] truncate">Linked hospital · alerted when you book{h.has_trauma_care ? " · trauma care" : ""}</span></span>
+                  <span className="block text-[11px] text-[#6B7280] truncate">Partner hospital · alerted when you book{h.has_trauma_care ? " · trauma care" : ""}</span></span>
+                {h.km != null && <span className="text-[11px] text-[#6B7280] shrink-0">{h.km} km</span>}
               </button>
             ))}
             {hospitals.length === 0 && !attached.length && <div className="text-[12px] text-[#6B7280]">No hospitals found near the pickup — enter the address below.</div>}

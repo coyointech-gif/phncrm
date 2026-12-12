@@ -239,8 +239,8 @@ export function LabCart() {
       toast.success(`Lab test booked · ${r.data.no}`);
       clear();
       if (pay === "wallet" || pay === "razorpay") {
-        try { await payHealthBooking(r.data, pay); }
-        catch { toast.error("Booking saved, but the payment didn't finish — pay from My bookings"); }
+        const ok = await payHealthBooking(r.data, pay).catch(() => false);
+        if (!ok) toast.message("Booking saved — you can finish the payment from My bookings");
       }
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }

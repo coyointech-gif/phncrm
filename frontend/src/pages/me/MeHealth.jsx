@@ -1042,7 +1042,7 @@ function BookingRow({ b, reload }) {
           <div className="text-[11px] text-[#5C5A55] truncate">{subtitle}</div>
         </div>
         <div className="text-right flex-none">
-          <div className="text-sm font-mono">₹{Number(b.amount || 0).toLocaleString("en-IN")}</div>
+          <div className="text-sm font-mono">₹{Number(b.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
           <BookingPayPill b={b}/>
         </div>
       </button>
