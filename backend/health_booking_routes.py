@@ -56,11 +56,33 @@ BOOKING_STATUSES = [
 ]
 
 # Ambulance categories
-AMB_CLASSES = {"BLS", "ALS", "ICU", "private"}
+AMB_CLASSES = {"BLS", "ALS", "ICU", "NEONATAL", "private"}
+AMB_PURPOSES = {"emergency_assistance", "hospital_transfer", "opd_visit", "patient_discharge", "other"}
 AMB_REQUEST_TYPES = {"emergency", "scheduled"}
 
 # Lab sample types
 LAB_SAMPLES = {"blood", "urine", "stool", "swab", "imaging", "other"}
+
+# Test groups for the customer category chips, matched on name / code / description.
+LAB_GROUPS = [
+    ("Full Body Checkup", r"full\s*body|master\s*health|executive|wellness|package|profile\s*plus"),
+    ("Diabetes", r"hba1c|glucose|sugar|diabet|insulin|fbs|ppbs|rbs"),
+    ("Liver", r"liver|lft|sgot|sgpt|bilirubin|hepat|alt\b|ast\b"),
+    ("Kidney", r"kidney|kft|rft|renal|creatinine|urea|egfr|uric"),
+    ("Thyroid", r"thyroid|tsh|t3|t4"),
+    ("Heart", r"lipid|cholesterol|cardiac|troponin|ecg|heart|hdl|ldl|triglycer"),
+    ("Blood", r"cbc|blood\s*count|haemo|hemo|esr|platelet|hb\b|blood\s*group"),
+    ("Vitamins", r"vitamin|vit\s*[bd]|b12|iron|ferritin|calcium"),
+    ("Infection", r"dengue|malaria|typhoid|widal|covid|hiv|hbsag|crp|culture"),
+    ("Urine & Stool", r"urine|stool|routine\s*exam"),
+    ("Women's Health", r"pregnan|beta\s*hcg|pcod|hormone|fsh|lh\b|prolactin|pap"),
+]
+
+
+def lab_groups(text: str) -> list:
+    t = (text or "").lower()
+    return [g for g, rx in LAB_GROUPS if re.search(rx, t)]
+
 
 # Weekdays (Mon=0 … Sun=6 to match Python's datetime.weekday())
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -189,6 +211,8 @@ class AmbulanceBookingIn(BaseModel):
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
     drop_hospital_id: Optional[str] = None    # attach to a hospital → EmDispatch
+    purpose: Optional[str] = None             # emergency_assistance / hospital_transfer / opd_visit / …
+    category: Optional[str] = Field(None, max_length=40)  # landing category tapped
     scheduled_at: Optional[str] = None       # ISO; null for emergency
     patient_name: Optional[str] = None
     patient_age: Optional[int] = None
@@ -544,7 +568,7 @@ async def partner_push_vehicle_location(bid: str, body: VehicleLocationIn,
     Partner staff drivers push this every 5-15s from the field-app."""
     b = await db.health_bookings.find_one(
         {"id": bid, "partner_id": ctx["partner"]["id"], "type": "ambulance"},
-        {"_id": 0, "id": 1, "status": 1},
+        {"_id": 0, "id": 1, "status": 1, "details.vehicle.registration_no": 1},
     )
     if not b:
         raise HTTPException(404, "Ambulance booking not found")
@@ -557,6 +581,20 @@ async def partner_push_vehicle_location(bid: str, body: VehicleLocationIn,
         {"$set": {"vehicle_location": ping, "updated_at": now_iso()},
          "$push": {"vehicle_track": {"$each": [ping], "$slice": -30}}},
     )
+    reg = ((b.get("details") or {}).get("vehicle") or {}).get("registration_no")
+    if reg:  # keep the vehicle's live position for the customer "nearby" map
+        await db.ambulance_vehicles.update_one({"partner_id": ctx["partner"]["id"], "registration_no": reg},
+                                               {"$set": {"last_location": ping}})
+    return {"ok": True, "ping": ping}
+
+
+@partner_router.post("/ambulance/vehicles/{vid}/location")
+async def partner_vehicle_location(vid: str, body: VehicleLocationIn, ctx: dict = Depends(get_current_partner)):
+    """Idle GPS ping so free vehicles appear live on the customer map."""
+    ping = {"lat": float(body.lat), "lng": float(body.lng), "heading": body.heading, "ts": now_iso()}
+    r = await db.ambulance_vehicles.update_one({"id": vid, "partner_id": ctx["partner"]["id"]}, {"$set": {"last_location": ping}})
+    if not r.matched_count:
+        raise HTTPException(404, "Vehicle not found")
     return {"ok": True, "ping": ping}
 
 
@@ -824,7 +862,17 @@ async def cust_list_lab_tests(pid: str,
     if q:
         qdoc["name"] = {"$regex": re.escape(q), "$options": "i"}
     tests = await db.lab_tests.find(qdoc, {"_id": 0}).sort("name", 1).to_list(2000)
-    return {"tests": tests}
+    counts: dict = {}
+    async for b in db.health_bookings.find({"partner_id": pid, "type": "lab", "status": {"$ne": "cancelled"}},
+                                           {"_id": 0, "details.tests.id": 1}).limit(5000):
+        for t in (b.get("details") or {}).get("tests") or []:
+            counts[t.get("id")] = counts.get(t.get("id"), 0) + 1
+    top = {k for k, _ in sorted(counts.items(), key=lambda x: -x[1])[:3] if counts[k] > 0}
+    for t in tests:
+        t["groups"] = lab_groups(f"{t.get('name', '')} {t.get('code') or ''} {t.get('description') or ''}")
+        t["booked_count"] = counts.get(t["id"], 0)
+        t["most_booked"] = t["id"] in top
+    return {"tests": tests, "groups": [g for g, _ in LAB_GROUPS if any(g in t["groups"] for t in tests)]}
 
 
 @customer_router.post("/health/lab/book")
@@ -925,6 +973,51 @@ async def cust_list_amb_partners(vehicle_class: Optional[str] = None,
     return {"partners": out}
 
 
+def _km(a_lat, a_lng, b_lat, b_lng) -> float:
+    import math
+    p1, p2 = math.radians(a_lat), math.radians(b_lat)
+    dp, dl = p2 - p1, math.radians(b_lng - a_lng)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(h))
+
+
+@customer_router.get("/health/ambulance/nearby")
+async def cust_amb_nearby(lat: float, lng: float, vehicle_class: Optional[str] = None,
+                          cust: dict = Depends(get_current_customer)):
+    """Every active ambulance near the customer: live GPS when fresh (≤15 min), else the provider's base."""
+    partners = {p["id"]: p for p in await db.service_partners.find(
+        {"tenant_id": cust["tenant_id"], "is_active": True, "subcategory": "ambulance"},
+        {"_id": 0, "id": 1, "name": 1, "lat": 1, "lng": 1, "phone": 1}).to_list(500)}
+    vq = {"partner_id": {"$in": list(partners)}, "is_active": True}
+    if vehicle_class:
+        vq["vehicle_class"] = vehicle_class
+    fresh = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    busy = {b.get("details", {}).get("vehicle", {}).get("registration_no") for b in await db.health_bookings.find(
+        {"tenant_id": cust["tenant_id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
+        {"_id": 0, "details.vehicle.registration_no": 1}).to_list(500)}
+    out, parked = [], {}
+    for v in await db.ambulance_vehicles.find(vq, {"_id": 0}).to_list(500):
+        p = partners[v["partner_id"]]
+        loc = v.get("last_location") or {}
+        live = bool(loc.get("ts") and loc["ts"] >= fresh)
+        vlat, vlng = (loc["lat"], loc["lng"]) if live else (p.get("lat"), p.get("lng"))
+        if vlat is None or vlng is None:
+            continue
+        if not live:  # vehicles parked at the same base: fan them out ~150 m so each pin is tappable
+            import math
+            n = parked[p["id"]] = parked.get(p["id"], -1) + 1
+            if n:
+                vlat, vlng = vlat + 0.0014 * math.cos(n * 2.1), vlng + 0.0014 * math.sin(n * 2.1)
+        km = _km(lat, lng, vlat, vlng) * 1.3  # road factor
+        out.append({"vehicle_id": v["id"], "partner_id": p["id"], "partner_name": p["name"], "vehicle_class": v.get("vehicle_class"),
+                    "registration_no": v.get("registration_no"), "equipped": v.get("equipped", []),
+                    "lat": vlat, "lng": vlng, "live": live, "busy": v.get("registration_no") in busy,
+                    "distance_km": round(km, 1), "eta_min": max(3, round(km / 35 * 60) + 2),
+                    "base_fare": float(v.get("base_fare") or 0) or 500.0, "per_km_rate": float(v.get("per_km_rate") or 0) or 30.0})
+    out.sort(key=lambda x: (x["busy"], x["distance_km"]))
+    return {"vehicles": out[:30]}
+
+
 @customer_router.post("/health/ambulance/quote")
 async def cust_amb_quote(body: AmbulanceQuoteIn,
                             cust: dict = Depends(get_current_customer)):
@@ -961,6 +1054,9 @@ async def cust_amb_quote(body: AmbulanceQuoteIn,
 
     trip_km = float(trip["distance_km"]) if trip else 0.0
     distance_charge = round(trip_km * per_km_rate, 2)
+    path = None
+    if trip and body.drop_lat is not None:
+        path = await _route_path(body.pickup_lat, body.pickup_lng, body.drop_lat, body.drop_lng)
     total = round(base_fare + distance_charge, 2)
 
     return {
@@ -978,7 +1074,21 @@ async def cust_amb_quote(body: AmbulanceQuoteIn,
         "total": total,
         "currency": "INR",
         "source": (trip or dead or {}).get("source") or "osrm",
+        "path": path,
     }
+
+
+async def _route_path(a_lat, a_lng, b_lat, b_lng):
+    """Road line [[lat,lng],…] for the map; None when routing is unavailable."""
+    import httpx
+    from routing_service import OSRM_BASE
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as hx:
+            r = await hx.get(f"{OSRM_BASE}/route/v1/driving/{a_lng},{a_lat};{b_lng},{b_lat}?overview=simplified&geometries=geojson")
+        coords = r.json()["routes"][0]["geometry"]["coordinates"]
+        return [[c[1], c[0]] for c in coords][:400]
+    except Exception:  # noqa: BLE001
+        return None
 
 
 @customer_router.post("/health/ambulance/book")
@@ -1053,6 +1163,8 @@ async def cust_book_amb(body: AmbulanceBookingIn,
             "notes": body.notes,
             "chief_complaint": body.chief_complaint,
             "drop_hospital_id": body.drop_hospital_id,
+            "purpose": body.purpose if body.purpose in AMB_PURPOSES else None,
+            "category": body.category,
             "base_fare": base,
             "per_km_rate": per_km,
             "payment_method": body.payment_method or "cash",

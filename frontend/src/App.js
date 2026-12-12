@@ -206,6 +206,8 @@ import MeBagPurchase from "./pages/me/hub/MeBagPurchase";
 import MeHomeAccount from "./pages/me/MeHomeAccount";
 import MeNotifications from "./pages/me/MeNotifications";
 import MeComingSoon from "./pages/me/MeComingSoon";
+import { AmbulanceLanding, AmbulanceBookMap } from "./pages/me/health/MeAmbulance";
+import { LabPartners, LabTests, LabCart } from "./pages/me/health/MeLab";
 import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
@@ -214,8 +216,7 @@ import MeRequests from "./pages/me/MeRequests";
 import MeAffiliate from "./pages/me/MeAffiliate";
 import { MeServicesHub, MeServicePartners, MePartnerDetail } from "./pages/me/MeServices";
 import {
-  MeHealthHub, DoctorList, DoctorDetail, LabList, LabDetail,
-  AmbulanceList, AmbulanceBook, MyHealthBookings,
+  MeHealthHub, DoctorList, DoctorDetail, MyHealthBookings,
   VaccineReminders, PillReminders,
 } from "./pages/me/MeHealth";
 import { VitalsTracker, BabyTracker, EmergencyContacts } from "./pages/me/MeCare";
@@ -418,10 +419,12 @@ function App() {
                 <Route path="health" element={<MeHealthLanding />} />
                 <Route path="health/doctors" element={<DoctorList />} />
                 <Route path="health/doctors/:pid" element={<DoctorDetail />} />
-                <Route path="health/labs" element={<LabList />} />
-                <Route path="health/labs/:pid" element={<LabDetail />} />
-                <Route path="health/ambulance" element={<AmbulanceList />} />
-                <Route path="health/ambulance/:pid" element={<AmbulanceBook />} />
+                <Route path="health/labs" element={<LabPartners />} />
+                <Route path="health/labs/:pid" element={<LabTests />} />
+                <Route path="health/labs/:pid/cart" element={<LabCart />} />
+                <Route path="health/ambulance" element={<AmbulanceLanding />} />
+                <Route path="health/ambulance/book" element={<AmbulanceBookMap />} />
+                <Route path="health/ambulance/:pid" element={<AmbulanceBookMap />} />
                 <Route path="health/bookings" element={<MyHealthBookings />} />
                 <Route path="health/vaccines" element={<VaccineReminders />} />
                 <Route path="health/pills" element={<PillReminders />} />

@@ -564,7 +564,7 @@ function AmbVehicleEditor({ vehicle, onClose, onSaved }) {
           <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Vehicle class</label>
           <select value={f.vehicle_class} onChange={e => setF({ ...f, vehicle_class: e.target.value })}
                    className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm" data-testid="amb-class">
-            {["BLS", "ALS", "ICU", "private"].map(s => <option key={s} value={s}>{s}</option>)}
+            {["BLS", "ALS", "ICU", "NEONATAL", "private"].map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
         <Field label="Driver name" v={f.driver_name} onChange={v => setF({ ...f, driver_name: v })}/>

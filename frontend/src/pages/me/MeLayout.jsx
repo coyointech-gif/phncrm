@@ -265,7 +265,7 @@ export default function MeLayout() {
         <LocationUpdatePrompt/>
 
         {/* ── Floating chat FAB (hidden on /chat, auto-hides while scrolling) ── */}
-        {!["/me/chat", "/me/requests", "/me/checkout", "/me/hygiene/bags", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
+        {!["/me/chat", "/me/requests", "/me/health/labs/", "/me/health/ambulance", "/me/checkout", "/me/hygiene/bags", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
           <Link
             to="/me/chat"
             data-testid="me-chat-fab"
