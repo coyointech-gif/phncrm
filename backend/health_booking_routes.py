@@ -66,16 +66,16 @@ LAB_SAMPLES = {"blood", "urine", "stool", "swab", "imaging", "other"}
 # Test groups for the customer category chips, matched on name / code / description.
 LAB_GROUPS = [
     ("Full Body Checkup", r"full\s*body|master\s*health|executive|wellness|package|profile\s*plus"),
-    ("Diabetes", r"hba1c|glucose|sugar|diabet|insulin|fbs|ppbs|rbs"),
-    ("Liver", r"liver|lft|sgot|sgpt|bilirubin|hepat|alt\b|ast\b"),
-    ("Kidney", r"kidney|kft|rft|renal|creatinine|urea|egfr|uric"),
-    ("Thyroid", r"thyroid|tsh|t3|t4"),
+    ("Diabetes", r"hba1c|glucose|sugar|diabet|insulin|\bfbs\b|\bppbs\b|\brbs\b"),
+    ("Liver", r"liver|\blft\b|sgot|sgpt|bilirubin|hepat|\balt\b|\bast\b"),
+    ("Kidney", r"kidney|\bkft\b|\brft\b|renal|creatinine|\burea\b|egfr|uric"),
+    ("Thyroid", r"thyroid|\btsh\b|\bt3\b|\bt4\b"),
     ("Heart", r"lipid|cholesterol|cardiac|troponin|ecg|heart|hdl|ldl|triglycer"),
     ("Blood", r"cbc|blood\s*count|haemo|hemo|esr|platelet|hb\b|blood\s*group"),
-    ("Vitamins", r"vitamin|vit\s*[bd]|b12|iron|ferritin|calcium"),
+    ("Vitamins", r"vitamin|\bvit\s*[bd]|\bb12\b|\biron\b|ferritin|calcium"),
     ("Infection", r"dengue|malaria|typhoid|widal|covid|hiv|hbsag|crp|culture"),
     ("Urine & Stool", r"urine|stool|routine\s*exam"),
-    ("Women's Health", r"pregnan|beta\s*hcg|pcod|hormone|fsh|lh\b|prolactin|pap"),
+    ("Women's Health", r"pregnan|beta\s*hcg|pcod|\bfsh\b|\blh\b|prolactin|\bpap\b|mammo"),
 ]
 
 
@@ -211,6 +211,7 @@ class AmbulanceBookingIn(BaseModel):
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
     drop_hospital_id: Optional[str] = None    # attach to a hospital → EmDispatch
+    vehicle_id: Optional[str] = None          # the vehicle the customer picked on the map
     purpose: Optional[str] = None             # emergency_assistance / hospital_transfer / opd_visit / …
     category: Optional[str] = Field(None, max_length=40)  # landing category tapped
     scheduled_at: Optional[str] = None       # ISO; null for emergency
@@ -231,6 +232,7 @@ class BookingStatusIn(BaseModel):
 class AmbulanceQuoteIn(BaseModel):
     partner_id: str
     vehicle_class: str = "BLS"
+    vehicle_id: Optional[str] = None
     pickup_lat: float
     pickup_lng: float
     drop_lat: Optional[float] = None
@@ -1030,10 +1032,10 @@ async def cust_amb_quote(body: AmbulanceQuoteIn,
     p = await _get_partner_or_404(body.partner_id, cust["tenant_id"], {"ambulance"})
     if body.vehicle_class not in AMB_CLASSES:
         raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
-    veh = await db.ambulance_vehicles.find_one(
-        {"partner_id": p["id"], "vehicle_class": body.vehicle_class,
-         "is_active": True}, {"_id": 0},
-    )
+    vq = {"partner_id": p["id"], "vehicle_class": body.vehicle_class, "is_active": True}
+    if body.vehicle_id:
+        vq["id"] = body.vehicle_id
+    veh = await db.ambulance_vehicles.find_one(vq, {"_id": 0})
     base_fare = float((veh or {}).get("base_fare") or 0)
     per_km_rate = float((veh or {}).get("per_km_rate") or 0)
     if base_fare <= 0:
@@ -1101,11 +1103,19 @@ async def cust_book_amb(body: AmbulanceBookingIn,
         raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
     if body.request_type == "scheduled" and not body.scheduled_at:
         raise HTTPException(400, "scheduled_at required for scheduled bookings")
-    # Snapshot an available vehicle of matching class
-    veh = await db.ambulance_vehicles.find_one(
-        {"partner_id": p["id"], "vehicle_class": body.vehicle_class,
-         "is_active": True}, {"_id": 0},
-    )
+    if body.request_type == "scheduled" and body.scheduled_at < (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat():
+        raise HTTPException(400, "The scheduled time is in the past")
+    # Snapshot the picked vehicle (or any free one of the class); never a vehicle already on a trip
+    on_trip = {b.get("details", {}).get("vehicle", {}).get("registration_no") for b in await db.health_bookings.find(
+        {"partner_id": p["id"], "type": "ambulance", "status": {"$in": ["confirmed", "in_progress"]}},
+        {"_id": 0, "details.vehicle.registration_no": 1}).to_list(500)}
+    vq = {"partner_id": p["id"], "vehicle_class": body.vehicle_class, "is_active": True}
+    if body.vehicle_id:
+        vq["id"] = body.vehicle_id
+    cands = await db.ambulance_vehicles.find(vq, {"_id": 0}).to_list(50)
+    veh = next((v for v in cands if v.get("registration_no") not in on_trip), None)
+    if cands and not veh:
+        raise HTTPException(409, "That ambulance just got busy — pick another one on the map")
     if not veh:
         raise HTTPException(400, f"No active '{body.vehicle_class}' vehicle available")
     base = float(veh.get("base_fare") or 0) or 500.0
@@ -1145,6 +1155,7 @@ async def cust_book_amb(body: AmbulanceBookingIn,
             "request_type": body.request_type,
             "vehicle_class": body.vehicle_class,
             "vehicle": {
+                "id": veh.get("id"),
                 "registration_no": veh.get("registration_no"),
                 "driver_name": veh.get("driver_name"),
                 "driver_phone": veh.get("driver_phone"),

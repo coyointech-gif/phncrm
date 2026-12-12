@@ -1,0 +1,54 @@
+{
+  "summary": "Tested the ambulance landing page, the ambulance map booking page and the lab tests -> cart -> booking flow, on the backend and at 420x900 in the customer UI. Backend: 17 pytest tests, 16 pass. The one failure is a minor test-group regex issue. Tested and working: the nearby-vehicles API (shape, sort, fan-out, class filter, auth), the partner vehicle ping (sets live; stale ping is not live; another partner's vehicle gives 404; a customer token gives 401), the quote path from OSRM (22 points), booking purpose/category stored and unknown purpose set to null, NEONATAL accepted, and lab tests groups/booked_count/most_booked. Customer UI working: landing categories, purpose radios and the sessionStorage draft; booking map markers ('Nearest Ambulance', tapping another marks it 'Selected ambulance' and updates the ETA); a fresh live ping makes that vehicle the nearest; class cards show 'N nearby'/'None free nearby' and the page auto-switches to a free class (BLS -> ALS -> ICU as vehicles got busy); NEONATAL shows amb-none-nearby and disables the button; fare = base + km x rate (1500 + 5.82 x 20 = 1616); ETA and drop time; the scheduled date/time is required; the patient sheet; an emergency booking with no payment goes to /me/health/bookings; a scheduled booking with wallet gets created and the wallet error toast shows; the old /ambulance/<pid> link works. Lab: list, card, detail header, search, chips, Most booked tags, Add/'Added ✓' toggle, cart bar sitting above the bottom nav, the other-lab confirm prompt, the cart (remove, home/walk-in fee, dates, past slots hidden), and booking with Pay later (amount 1050 = 950 + 100 fee) which clears the cart. Bugs found: 1 CRITICAL (page crash), 1 HIGH (Pay later 422), and several medium/minor ones listed below.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/me/health/ambulance/book", "issue": "payment_method pattern is ^(wallet|razorpay|cash)$, but the UI PayMethodPicker sends 'later'. Choosing 'Pay later' on a non-emergency ambulance booking gives 422 and the toast shows the raw text \"String should match pattern '^(wallet|razorpay|cash)$'\". Reproduced in the UI.", "priority": "HIGH"},
+      {"endpoint": "POST /api/me/health/ambulance/quote + /book", "issue": "Neither takes vehicle_id. Both use find_one(partner, class), which is the first vehicle of that class. The customer's selected or nearest vehicle is ignored: its tariff (TEST ICU vehicle at 2000 + 25/km) was quoted as 3000 + 30/km, and booking can assign a different vehicle, including one already busy (BLS KL-01-A-1234 is busy from earlier confirmed bookings but can still be booked).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/me/hospitals/nearby", "issue": "Includes subcategory 'ambulance' partners, so the 'Destination hospital' list showed only 'Lifeline Ambulance' (the ambulance provider) as a hospital."},
+      {"endpoint": "lab_groups() LAB_GROUPS regex", "issue": "False positives because there is no leading \\b: 'Breast Cancer Screening', 'Mammogram Breast' and 'Contrast CT Scan' land in Liver (alt\\b/ast\\b); 'Paper Test' lands in Women's Health (pap); t3/t4 and iron are unbounded too."},
+      {"endpoint": "POST /api/me/health/ambulance/book", "issue": "Non-emergency categories (transfer, hospital) send request_type 'emergency', so they are auto-confirmed. If drop_hospital_id is ever sent, the EmDispatch incident is escalated to RED for a routine transfer. scheduled_at is not checked to be in the future."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AmbMap (AmbulanceBookMap drop sheet)", "issue": "Typing a drop address in 'Or another address' sets d.drop with no latitude/longitude. AmbMap renders <Marker position=[undefined, undefined]>, which throws 'Invalid LatLng object: (undefined, undefined)' and the whole page goes to the runtime error screen. The bad drop is saved in sessionStorage rescigo:amb-draft, so reopening the page crashes again for the rest of the session. Fix: render the drop marker and polyline only when drop.latitude != null, and use the same guard in Fit pts.", "selector": "[data-testid=amb-dropaddr-text]", "priority": "CRITICAL"},
+      {"component": "AmbulanceLanding useGps / savedPlace", "issue": "savedPlace() calls GET /api/me/profile, which does not exist (404). So when GPS is blocked the 'saved profile address' fallback never works and the address sheet always opens. Use an existing endpoint, e.g. /me/saved-places or the customer profile route.", "selector": "[data-testid=amb-use-gps]", "priority": "MEDIUM"},
+      {"component": "LabCart nextDays / slots", "issue": "Dates are built with toISOString() (UTC). For IST users between 00:00 and 05:30 the first chip is yesterday, and the 'past slots hidden' check compares the local hour against the UTC date.", "selector": "[data-testid^=lab-date-]", "priority": "LOW"},
+      {"component": "amb-when-input", "issue": "min = new Date().toISOString().slice(0,16) is UTC, so in IST it allows times 5.5 h in the past.", "selector": "[data-testid=amb-when-input]", "priority": "LOW"},
+      {"component": "MeLayout chat FAB", "issue": "The hide list has '/me/health/labs/' with a trailing slash, so me-chat-fab still shows on the /me/health/labs list page. It is hidden on lab detail/cart and the ambulance pages.", "selector": "[data-testid=me-chat-fab]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Ambulance booking -> EmDispatch", "issue": "The book payload never sends drop_hospital_id, although d.drop.hospital_id is set. The receiving-hospital EmDispatch incident is never created from this page (booking had drop_hospital_id=None).", "affected_selectors": ["[data-testid^=amb-hospital-]", "[data-testid=amb-pay-book]"]},
+      {"flow": "Book then pay", "issue": "The booking is created before payment (ambulance and lab). If wallet or Razorpay fails, the booking stays 'awaiting/confirmed' and unpaid, and the lab cart is already cleared. This is acceptable because the toast says 'pay later from My bookings', but it is noted here."}
+    ],
+    "design_issues": [
+      {"screen": "Booking map", "issues": ["With the only 'hospital' at the ambulance base, the destination pin and the 'Nearest Ambulance' chip overlap", "Vehicle markers have iconSize [0,0], so the clickable area is just the image; that works but is a small tap target"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter338_amb_nearby_lab_groups.py", "/app/test_reports/pytest/pytest_iter338.xml"],
+  "action_items": [
+    "CRITICAL: guard drop marker/polyline/Fit in AmbMap when drop.latitude/longitude are null (and don't save a coordinate-less drop as the map destination). Right now typing a drop address crashes the page for the whole session",
+    "HIGH: support 'later' in AmbulanceBookingIn.payment_method, or map later -> cash in the frontend",
+    "HIGH: send vehicle_id from the UI; quote and book should use that vehicle's tariff and snapshot it, and reject or skip busy vehicles",
+    "Send drop_hospital_id in the ambulance book payload; exclude subcategory 'ambulance' from /me/hospitals/nearby",
+    "Fix savedPlace() to use an existing endpoint (GET /api/me/profile gives 404)",
+    "Add leading \\b to the LAB_GROUPS regex parts (alt, ast, pap, t3, t4, iron, ...)",
+    "Use request_type 'emergency' only for the emergency category; validate scheduled_at is in the future; use local time for amb-when min and lab nextDays",
+    "Hide the chat FAB on /me/health/labs too (drop the trailing slash)"
+  ],
+  "critical_code_review_comments": [
+    "health_booking_routes.py is 1375 lines; split customer lab/ambulance routes into their own modules",
+    "cust_amb_nearby has no distance cap ('nearby' returns every vehicle in the tenant up to 30), and the busy check uses registration_no across all partners",
+    "cust_list_lab_tests scans up to 5000 bookings per request to count most_booked; use an aggregate pipeline or cache it",
+    "MeAmbulance.jsx 'Opt' for destination/patient just navigates to the book page; fine, but the purpose of non-emergency categories does not change request_type"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter338_amb_nearby_lab_groups.py"],
+  "success_rate": {"backend": "94% (16/17)", "frontend": "85%"},
+  "seed_data_creation": "The pytest fixture temporarily added 2 TEST_ service_partner_users (Lifeline + lab) to mint partner tokens, then deleted them. Vehicle last_location was set by the ping test and restored with $unset afterwards. A TEST vehicle 'test338-veh-icu2' (TEST-338-ICU2) was added for the marker-tap test and deleted. Bookings created and then cancelled: RSG-AMB-2026-00019 (emergency UI), RSG-AMB-2026-00020 (scheduled UI), 2 pytest scheduled bookings, and RSG-LAB-2026-00007. All are cancelled; their 'cancelled' notifications create AlertPopups for this customer.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Customer token: /root/ctok2.json. Partner users don't exist for Lifeline or the lab partner; mint tokens via service_partners_routes.create_service_partner_token after inserting a temp TEST_ service_partner_users doc (see the fixture in the test file). BLS KL-01-A-1234 is busy because of pre-existing confirmed bookings RSG-AMB-2026-00002/00013 (not created by this run). The UI then auto-selects ALS/ICU. Vehicle markers have zero-size icons: click via page.mouse at the marker img bounding box. Dismiss alert popups with alert-popup-later. Headless browser TZ is UTC. Wallet balance is 0, so a wallet payment fails with 400 (the booking is still created). Reproduce the crash: open the drop sheet, fill amb-dropaddr-text, then amb-drop-done.",
+  "rca of the issue": "Crash: AmbMap checks `drop &&` but AddressPicker onChange for a typed address gives {address} with no coordinates, so Leaflet gets [undefined, undefined]. Pay later 422: PayMethodPicker options include k='later', MeAmbulance passes payMethod straight into payment_method, and the backend regex excludes 'later'. Vehicle tariff mismatch: quote/book look up the vehicle by (partner_id, vehicle_class) via find_one, not by the vehicle_id the UI selected."
+}

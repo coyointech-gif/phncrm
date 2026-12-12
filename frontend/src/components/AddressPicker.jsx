@@ -40,7 +40,7 @@ export default function AddressPicker({
 
   // Load the customer's saved profile address once.
   useEffect(() => {
-    custApi.get("/me/profile")
+    custApi.get("/me")
       .then(r => {
         const d = r.data || {};
         if (d.address || d.latitude != null) {

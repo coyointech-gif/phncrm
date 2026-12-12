@@ -45,7 +45,8 @@ function Controls({ me }) {
 /** Live map: customer pin, nearby ambulances (selected one highlighted), destination hospital and road route. */
 export default function AmbMap({ me, vehicles, selectedId, onPick, drop, path }) {
   const center = me || [8.5241, 76.9366];
-  const pts = [me, drop && [drop.latitude, drop.longitude], ...vehicles.slice(0, 4).map((v) => [v.lat, v.lng])].filter(Boolean);
+  const dropOk = drop?.latitude != null && drop?.longitude != null;
+  const pts = [me, dropOk && [drop.latitude, drop.longitude], ...vehicles.slice(0, 4).map((v) => [v.lat, v.lng])].filter(Boolean);
   return (
     <div className="relative h-[300px] rounded-[22px] overflow-hidden border border-[#F1EFEC] shadow-[0_6px_22px_rgba(17,24,39,0.08)]" data-testid="amb-map">
       <MapContainer center={center} zoom={13} zoomControl={false} attributionControl={false} className="h-full w-full">
@@ -53,8 +54,8 @@ export default function AmbMap({ me, vehicles, selectedId, onPick, drop, path })
         <Fit pts={pts}/>
         <Controls me={me}/>
         {me && <Marker position={me} icon={meIcon}/>}
-        {drop && <Marker position={[drop.latitude, drop.longitude]} icon={hospIcon((drop.name || "Destination").slice(0, 26))}/>}
-        {me && drop && <Polyline positions={path || [me, [drop.latitude, drop.longitude]]} pathOptions={{ color: "#2563EB", weight: 5, opacity: 0.85, dashArray: path ? null : "8 8" }}/>}
+        {dropOk && <Marker position={[drop.latitude, drop.longitude]} icon={hospIcon((drop.name || "Destination").slice(0, 26))}/>}
+        {me && dropOk && <Polyline positions={path || [me, [drop.latitude, drop.longitude]]} pathOptions={{ color: "#2563EB", weight: 5, opacity: 0.85, dashArray: path ? null : "8 8" }}/>}
         {vehicles.map((v, i) => {
           const sel = v.vehicle_id === selectedId;
           return (

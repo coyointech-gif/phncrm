@@ -204,7 +204,8 @@ function TestCard({ t, added, onToggle }) {
 }
 
 // ─────────────────────────────── Lab cart & booking: /me/health/labs/:pid/cart
-const nextDays = () => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const nextDays = () => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return ymd(d); });
 const SLOTS = ["07:00", "08:00", "09:00", "10:00", "11:00", "12:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
 
 export function LabCart() {
@@ -237,7 +238,10 @@ export function LabCart() {
       });
       toast.success(`Lab test booked · ${r.data.no}`);
       clear();
-      if (pay === "wallet" || pay === "razorpay") await payHealthBooking(r.data, pay);
+      if (pay === "wallet" || pay === "razorpay") {
+        try { await payHealthBooking(r.data, pay); }
+        catch { toast.error("Booking saved, but the payment didn't finish — pay from My bookings"); }
+      }
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }
     setBusy(false);
@@ -278,8 +282,8 @@ export function LabCart() {
           {nextDays().map((d) => (
             <button key={d} type="button" onClick={() => { setDate(d); setTime(""); }} data-testid={`lab-date-${d}`}
                     className={`shrink-0 w-14 h-16 rounded-xl border-2 flex flex-col items-center justify-center ${date === d ? "border-[#E11D2E] bg-[#FFF1F2] text-[#E11D2E]" : "border-[#E5E7EB] text-[#111827]"}`}>
-              <span className="text-[11px]">{new Date(d).toLocaleDateString("en-IN", { weekday: "short" })}</span>
-              <span className="font-display font-black text-[18px]">{new Date(d).getDate()}</span>
+              <span className="text-[11px]">{new Date(`${d}T00:00`).toLocaleDateString("en-IN", { weekday: "short" })}</span>
+              <span className="font-display font-black text-[18px]">{new Date(`${d}T00:00`).getDate()}</span>
             </button>
           ))}
         </div>

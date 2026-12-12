@@ -32,6 +32,7 @@ const CLASSES = [
 const DRAFT = "rescigo:amb-draft";
 const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { return {}; } };
 const saveDraft = (d) => sessionStorage.setItem(DRAFT, JSON.stringify(d));
+const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const card = "bg-white rounded-[20px] border border-[#F1EFEC] shadow-[0_6px_22px_rgba(17,24,39,0.06)]";
 
 async function currentPlace() {
@@ -48,8 +49,9 @@ async function currentPlace() {
 }
 
 async function savedPlace() {
-  const r = await custApi.get("/me/profile");
-  const d = r.data || {};
+  const d = (await custApi.get("/me")).data || {};
+  const sp = (d.saved_places || []).find((x) => x.is_default) || (d.saved_places || [])[0];
+  if (sp?.latitude != null) return { address: sp.address || sp.label || "Saved place", latitude: sp.latitude, longitude: sp.longitude };
   if (d.latitude == null) throw new Error("no saved place");
   return { address: d.address || "Saved address", latitude: d.latitude, longitude: d.longitude };
 }
@@ -209,6 +211,7 @@ export function AmbulanceBookMap() {
   const [sel, setSel] = useState(null);
   const [quote, setQuote] = useState(null);
   const [hospitals, setHospitals] = useState([]);
+  const [attached, setAttached] = useState([]);
   const [sheet, setSheet] = useState("");
   const [when, setWhen] = useState("");
   const [patient, setPatient] = useState(() => d.patient || { name: "", age: "", phone: "", notes: "", loved_one_id: null });
@@ -237,9 +240,13 @@ export function AmbulanceBookMap() {
     setSel((cur) => vehicles.find((v) => v.vehicle_id === cur?.vehicle_id) || vehicles.find((v) => pid && v.partner_id === pid) || vehicles[0] || null);
   }, [vehicles]);
   useEffect(() => {
+    if (!sel?.partner_id) return;
+    custApi.get(`/me/ambulance/${sel.partner_id}/hospitals`).then((r) => setAttached((r.data.hospitals || []).filter((h) => h.lat != null))).catch(() => setAttached([]));
+  }, [sel?.partner_id]);
+  useEffect(() => {
     if (!sel || !me) { setQuote(null); return; }
     const t = setTimeout(() => custApi.post("/me/health/ambulance/quote", {
-      partner_id: sel.partner_id, vehicle_class: vClass, pickup_lat: me[0], pickup_lng: me[1],
+      partner_id: sel.partner_id, vehicle_id: sel.vehicle_id, vehicle_class: vClass, pickup_lat: me[0], pickup_lng: me[1],
       drop_lat: d.drop?.latitude ?? null, drop_lng: d.drop?.longitude ?? null,
     }).then((r) => setQuote(r.data)).catch(() => setQuote(null)), 300);
     return () => clearTimeout(t);
@@ -257,17 +264,21 @@ export function AmbulanceBookMap() {
     setBusy(true);
     try {
       const r = await custApi.post("/me/health/ambulance/book", {
-        partner_id: sel.partner_id, request_type: d.category === "scheduled" ? "scheduled" : "emergency", vehicle_class: vClass,
+        partner_id: sel.partner_id, vehicle_id: sel.vehicle_id, request_type: emergency ? "emergency" : "scheduled", vehicle_class: vClass,
         pickup_address: d.pickup.address || "Current location", pickup_lat: me[0], pickup_lng: me[1],
         drop_address: d.drop?.address || d.drop?.name || null, drop_lat: d.drop?.latitude ?? null, drop_lng: d.drop?.longitude ?? null,
-        scheduled_at: d.category === "scheduled" ? new Date(when).toISOString() : null,
+        drop_hospital_id: d.drop?.hospital_id || null,
+        scheduled_at: emergency ? null : (when ? new Date(when) : new Date(Date.now() + 15 * 60000)).toISOString(),
         patient_name: patient.name || null, patient_age: patient.age ? Number(patient.age) : null,
         contact_phone: patient.phone || null, notes: patient.notes || null,
         purpose: d.purpose, category: d.category,
-        payment_method: emergency ? "cash" : payMethod, fare_total: fare,
+        payment_method: emergency || payMethod === "later" ? "cash" : payMethod, fare_total: fare,
       });
       toast.success(`Ambulance booked · ${r.data.no}`);
-      if (!emergency && (payMethod === "wallet" || payMethod === "razorpay")) await payHealthBooking(r.data, payMethod);
+      if (!emergency && (payMethod === "wallet" || payMethod === "razorpay")) {
+        try { await payHealthBooking(r.data, payMethod); }
+        catch { toast.error("Booking saved, but the payment didn't finish — pay from My bookings"); }
+      }
       sessionStorage.removeItem(DRAFT);
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }
@@ -322,10 +333,10 @@ export function AmbulanceBookMap() {
         </div>
       </div>
 
-      {d.category === "scheduled" && (
+      {!emergency && (
         <label className={`${card} block p-3`} data-testid="amb-when">
-          <span className="text-[13px] font-semibold text-[#0B1340]">Pickup date & time</span>
-          <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date().toISOString().slice(0, 16)}
+          <span className="text-[13px] font-semibold text-[#0B1340]">Pickup date & time{d.category !== "scheduled" && <span className="font-normal text-[#6B7280]"> · leave empty for as soon as possible</span>}</span>
+          <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} min={localNow()}
                  className="mt-1.5 w-full h-11 px-3 border border-[#E5E7EB] rounded-xl text-[14px]" data-testid="amb-when-input"/>
         </label>
       )}
@@ -352,10 +363,19 @@ export function AmbulanceBookMap() {
       {sheet === "drop" && (
         <Sheet title="Destination hospital" onClose={() => setSheet("")} testid="amb-drop-sheet">
           <div className="space-y-2" data-testid="amb-hospital-list">
-            {hospitals.length === 0 && <div className="text-[12px] text-[#6B7280]">No hospitals found near the pickup — enter the address below.</div>}
+            {attached.slice(0, 8).map((h) => (
+              <button key={`a-${h.id}`} type="button" data-testid={`amb-attached-${h.id}`}
+                      onClick={() => { set({ drop: { name: h.name, address: h.address || h.name, latitude: h.lat, longitude: h.lng, hospital_id: h.id } }); setSheet(""); }}
+                      className="w-full flex items-center gap-3 p-3 rounded-xl border border-[#FECACA] bg-[#FFF5F5] text-left">
+                <Hospital size={22} weight="fill" className="text-[#E11D2E] shrink-0"/>
+                <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold text-[#111827] truncate">{h.name}</span>
+                  <span className="block text-[11px] text-[#6B7280] truncate">Linked hospital · alerted when you book{h.has_trauma_care ? " · trauma care" : ""}</span></span>
+              </button>
+            ))}
+            {hospitals.length === 0 && !attached.length && <div className="text-[12px] text-[#6B7280]">No hospitals found near the pickup — enter the address below.</div>}
             {hospitals.slice(0, 12).map((h) => (
               <button key={h.id || h.name} type="button" data-testid={`amb-hospital-${h.id}`}
-                      onClick={() => { set({ drop: { name: h.name, address: h.address || h.name, latitude: h.lat, longitude: h.lng, hospital_id: h.id } }); setSheet(""); }}
+                      onClick={() => { set({ drop: { name: h.name, address: h.address || h.name, latitude: h.lat, longitude: h.lng } }); setSheet(""); }}
                       className="w-full flex items-center gap-3 p-3 rounded-xl border border-[#F1EFEC] text-left">
                 <Hospital size={22} className="text-[#E11D2E] shrink-0"/>
                 <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold text-[#111827] truncate">{h.name}</span>

@@ -1254,7 +1254,7 @@ async def nearby_hospitals(
             "lat": {"$exists": True, "$ne": None},
             "$or": [
                 {"category": "hospital"},
-                {"subcategory": {"$in": ["hospital", "clinic", "ambulance", "emergency"]}},
+                {"subcategory": {"$in": ["hospital", "clinic", "emergency"]}},
             ],
         },
         {"_id": 0, "id": 1, "name": 1, "lat": 1, "lng": 1,
