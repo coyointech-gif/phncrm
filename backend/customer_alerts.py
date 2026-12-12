@@ -38,7 +38,7 @@ EVENTS = {
     "partner_arrived":     ("partner", "Partner arrived", "Your service partner{who} has arrived at the service location for {ref}.", True, "View booking", "Please meet them at the location."),
     "service_started":     ("booking", "Service started", "Your requested service {ref} has started.", False, "View booking", "We'll let you know once it's done."),
     "service_completed":   ("booking", "Service completed", "Your service {ref} has been completed successfully.", False, "View booking", "Your invoice or receipt will follow if applicable."),
-    "service_cancelled":   ("booking", "Service cancelled", "Your service booking {ref} has been cancelled.{why}", True, "View details", "You can book again any time."),
+    "service_cancelled":   ("booking", "Cancelled", "{ref} has been cancelled.{why}", True, "View details", "You can book or order again any time."),
     "service_skipped":     ("booking", "Pickup missed", "We couldn't complete the visit for {ref} today.{why}", True, "View booking", "Our team will reschedule it."),
     "action_required":     ("booking", "Action required", "Please take the required action to proceed with your service {ref}.{why}", True, "View details", "Your service is on hold until you respond."),
     "order_dispatched":    ("booking", "Order on the way", "Your order {ref} is out for delivery.", True, "View order", "Please keep your phone nearby."),

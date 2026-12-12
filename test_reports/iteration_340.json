@@ -1,0 +1,46 @@
+{
+  "summary": "Iter 340 — tested the Bookings rework, the /me/services removal, Coming-soon gating, and Pharmacy prescriptions (backend, customer UI, checkout, orders invoice, and superadmin Health Ops tab). Backend: 11/11 pytest pass against the real Emergent object storage. PNG and PDF upload and download return the same bytes with the right Content-Type. Other customers and unauthenticated requests are blocked. Oversize files get 413, .txt files get 400. The off switch returns 403. Paths not under the customer's own prefix are rejected. Admin list, filters, counts and patch work. The required rule returns 400, and attaching an Rx stores order.prescription and moves the Rx to ordered. Frontend: all requested flows work end to end on mobile 390 and desktop 1920. Found 2 minor backend logic gaps (below). Not tested: the health_only customer view (no health_only customer exists in the DB) and the partner Rx file endpoint (no partner token).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/orders (prescription_id)", "issue": "An Rx that is already 'ordered' (linked to order A) can be attached to a new order B. The lookup only excludes cancelled/rejected. Rx.order_id/order_no get overwritten with B, so order A still points at an Rx that now says B. Reproduced: test_reuse_ordered_rx_on_second_order returned 200. Checkout also lists 'ordered' Rx as selectable (MeCheckout filters only cancelled/rejected). Fix: in cust_place_order use status $in [submitted, reviewing, quoted], or allow reuse explicitly. Filter the checkout list the same way."},
+      {"endpoint": "POST /api/me/orders/{id}/cancel", "issue": "Cancelling an order that has an attached Rx leaves the Rx as status 'ordered' with order_no set. The customer cannot reuse or cancel it (cancel returns 400), and admin Health Ops shows it as Ordered against a cancelled order. Consider reverting the Rx to submitted (or cancelled) when its order is cancelled."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer app (all pages)", "issues": ["The in-app alert card for a cancelled pharmacy order says 'Your service booking RSG-ORD-… has been cancelled'. The wording is wrong for a shop order (existing alert template, not part of this change). It also sits over the page header until dismissed."]}
+    ]
+  },
+  "passed_flows": [
+    "Bookings /me/my-bookings: Health tab has 21 live items (doctor/lab/ambulance). Past toggle shows 9 items (cancelled/delivered orders, cancelled Rx, cancelled bookings). Hygiene tab has 70 live / 18 past SRs. None of the customer's 8 DELETED SRs are shown. SR rows link to /me/requests?focus=<id>. Tab counts show. ?tab and ?past are kept in the URL.",
+    "/me/bookings redirects to /me/my-bookings?tab=hygiene. /me/services redirects to /me. No <a href='/me/services'> on /me, /me/health, /me/hygiene, /me/pharmacy, /me/my-bookings or /me/orders. Orders 'Browse services' goes to /me/pharmacy. pharmacy-back, rentals-back and store-back all read 'Back'; no 'All Health Services' text.",
+    "Coming soon: set top 'rentals' and 'store' to soon via PUT menus. home-feat-rentals-soon badge shows. Tile click, /me/rentals and /me/care-store show me-coming-soon. /me/pharmacy is unaffected. Menus restored to the original values (verified equal).",
+    "Pharmacy Rx sheet: rx-camera-input has capture=environment. PNG + PDF previews show and remove works. A .txt file shows the backend toast. Validation toasts work. LovedOnePicker chips render. Saving shows the toast 'RX-00004 sent'. The My Prescriptions list appears and the image thumbnail loads through /api after reload. No requests go to a storage host.",
+    "With the feature off, pharmacy-refill-cta, pharmacy-qa-upload and pharmacy-my-rx are hidden. They come back when it is switched on again.",
+    "Checkout with a 'prescription' product and required ON: the card says 'required' and Place order is blocked with a toast. 'Upload new' opens the sheet with the button 'Attach to my order'; the new Rx is auto-selected. The COD order is placed. The order drawer shows order-rx (patient/doctor). order-invoice opens a 'Pharmacy Invoice' with the Rx, patient, doctor and items.",
+    "Superadmin Health Ops > Prescriptions: settings switches render, and the required switch saved through the API (toast; API confirmed false). Table, filters with counts and search work. The drawer shows the image preview. Status select, note and quote save with the toast 'Prescription updated'. The customer sees 'Pharmacy: <note> · ₹250 | Price ready' on the pharmacy page."
+  ],
+  "test_report_links": ["/app/backend/tests/test_iter340_prescriptions.py", "/app/backend/tests/iter340_menu_toggle.py", "/app/test_reports/pytest/iter340.xml"],
+  "action_items": [
+    "Stop an already-'ordered' Rx from being attached to another order: backend status filter plus the checkout list filter.",
+    "When an order with an attached Rx is cancelled, revert the Rx status so it is not stuck as 'ordered'.",
+    "Optional: fix the cancelled-order alert wording ('service booking') for shop/pharmacy orders."
+  ],
+  "critical_code_review_comments": [
+    "prescription_routes: uploads are stored only as paths inside the prescription doc. No separate file record (owner_id, is_deleted) and no soft delete, so a file that is uploaded but never submitted is orphaned in storage. Acceptable for an MVP.",
+    "RxFile.content_type/size come from the client and are not checked against ALLOWED when the Rx is created (only the path prefix is checked). Low risk because the file route serves the stored type.",
+    "admin_rx_update allows any status jump (for example cancelled -> submitted) with no transition rules.",
+    "MeCheckout reads product_category from the localStorage cart snapshot. If a pharmacy later changes a product's category, the 'required' label is stale; the backend still enforces the rule, so the user sees the backend error toast instead.",
+    "MeBookings.jsx and the QuickActions in MeHomeCards.jsx still contain /me/services links but are no longer routed or imported. Dead code; consider deleting it."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter340_prescriptions.py", "/app/backend/tests/iter340_menu_toggle.py"],
+  "success_rate": {"backend": "100% (11/11; 2 minor logic gaps noted)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Test data was created and then cleaned up. RX-00002..00005 (patient TEST_*) are set to cancelled; RX-00003 and RX-00005 were set to cancelled through the DB because the API cannot cancel an 'ordered' Rx. Orders RSG-ORD-2026-000013..16 were cancelled and stock was restored (Paracetamol stock is back to 110). Paracetamol product_category was restored to None. Prescription settings were restored to enabled=true, required=false. CMS menus were restored and verified equal. RX-00001 (another customer, Swachh rank) was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Rx settings live at db.health_ops_settings.prescriptions. To test the required rule, set the Paracetamol 500mg (partner 2954eaef…) product_category to 'prescription', then restore it to None. The cart lives in localStorage rescigo_cart as [{product, qty}]; checkout defaults to online payment, so click checkout-pay-cod. The menus helper is iter340_menu_toggle.py (soon <keys> | restore). No health_only customers exist, so the health_only bookings view was only code-reviewed.",
+  "rca of the issue": "Rx reuse: in cust_place_order the find_one filter uses status $nin [cancelled, rejected] and so includes 'ordered'/'fulfilled'. Stuck Rx: cust_cancel_order never touches db.prescriptions."
+}

@@ -108,6 +108,13 @@ class PayVerifyIn(BaseModel):
 # ============================================================
 # Helpers
 # ============================================================
+async def _release_rx(order_id: str, why: str):
+    """An order with an attached prescription was cancelled: give the Rx back to the customer."""
+    await db.prescriptions.update_one({"order_id": order_id, "status": "ordered"}, {
+        "$set": {"status": "submitted", "order_id": None, "order_no": None, "updated_at": now_iso()},
+        "$push": {"history": {"status": "submitted", "at": now_iso(), "by": "system", "note": why}}})
+
+
 async def _next_order_no(tenant_id: str) -> str:
     """Sequence per tenant per year, format RSG-ORD-YYYY-XXXXXX."""
     yr = datetime.now(timezone.utc).year
@@ -289,6 +296,8 @@ async def partner_update_order_status(oid: str, body: StatusIn,
         {"$set": {"status": body.status, "updated_at": now_iso()},
           "$push": {"events": event}},
     )
+    if body.status in ("cancelled", "rejected"):
+        await _release_rx(oid, f"Order {body.status} by pharmacy")
     # On confirm — auto-create a delivery_task so the partner can assign
     # a courier from the deliveries page immediately.
     if body.status == "confirmed":
@@ -385,9 +394,9 @@ async def cust_place_order(body: OrderIn, request: Request,
     rx = None
     if body.prescription_id and rxs["enabled"]:
         rx = await db.prescriptions.find_one({"id": body.prescription_id, "customer_id": cust["id"],
-                                              "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0})
+                                              "status": {"$in": ["submitted", "reviewing", "quoted"]}}, {"_id": 0})
         if not rx:
-            raise HTTPException(404, "Prescription not found — upload it again")
+            raise HTTPException(404, "That prescription is already used on another order or was cancelled — upload it again")
     if has_rx_item and rxs["enabled"] and rxs["required_for_rx_items"] and not rx:
         raise HTTPException(400, "This order has prescription medicines — please upload your prescription first")
     order_no = await _next_order_no(cust["tenant_id"])
@@ -484,6 +493,7 @@ async def cust_cancel_order(oid: str,
               "note": "Cancelled by customer",
           }}},
     )
+    await _release_rx(oid, "Order cancelled by customer")
     # Replenish stock — only on cancellations from a placed/confirmed state
     for li in o.get("items", []):
         await db.partner_products.update_one(

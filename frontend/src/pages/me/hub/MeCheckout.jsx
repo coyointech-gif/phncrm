@@ -36,7 +36,7 @@ export default function MeCheckout() {
   useEffect(() => {
     custApi.get("/me/prescriptions/settings").then((r) => {
       setRxCfg(r.data);
-      if (r.data.enabled) custApi.get("/me/prescriptions").then((x) => setMyRx((x.data.prescriptions || []).filter((p) => !["cancelled", "rejected"].includes(p.status)).slice(0, 6))).catch(() => {});
+      if (r.data.enabled) custApi.get("/me/prescriptions").then((x) => setMyRx((x.data.prescriptions || []).filter((p) => ["submitted", "reviewing", "quoted"].includes(p.status)).slice(0, 6))).catch(() => {});
     }).catch(() => {});
   }, []);
 
