@@ -296,7 +296,7 @@ function MeTicketDetail({ ticketId, onBack }) {
       <button onClick={onBack}
               data-testid="me-cc-detail-back"
               className="text-[11px] uppercase tracking-[0.14em] text-[#5C5A55] hover:text-[#1A1A1A] inline-flex items-center gap-1">
-        <ArrowLeft size={11}/>Back to tickets
+        <ArrowLeft size={11}/>Back
       </button>
 
       <div className="rounded-md border border-[#E5E2D9] bg-white p-4">

@@ -18,7 +18,7 @@ export default function AlertPopup() {
     if (document.hidden || quiet || a) return;
     custApi.get("/me/alerts/popups").then((r) => {
       const next = r.data.items?.[0];
-      if (next) { setA(next); custApi.post(`/me/alerts/${next.id}/popup-seen`).catch(() => {}); }
+      if (next) setA(next);
     }).catch(() => {});
   }, [quiet, a]);
   useEffect(() => {
@@ -28,7 +28,7 @@ export default function AlertPopup() {
     return () => { clearInterval(iv); window.removeEventListener(ALERTS_REFRESH, check); };
   }, [check]);
   if (!a) return null;
-  const close = () => setA(null);
+  const close = () => { custApi.post(`/me/alerts/${a.id}/popup-seen`).catch(() => {}); setA(null); };
   const act = async () => {
     await custApi.post(`/me/alerts/${a.id}/read`).catch(() => {});
     refreshAlerts();

@@ -258,7 +258,7 @@ def _invoice_events(old, new, doc):
         elif ps == "paid":
             out.append(("receipt_generated", "paid"))
     elif ps in ("unpaid", "partial") and (new.get("total") or 0) > (old.get("total") or 0) + 0.5:
-        out.append(("additional_charges", str(new.get("total"))))
+        out.append(("additional_charges", f"{new.get('total')}|{round((new.get('total') or 0) - (old.get('total') or 0), 2)}"))
     if (new.get("due_reminder_count") or 0) > (old.get("due_reminder_count") or 0) and ps != "paid":
         out.append(("payment_due_reminder", str(new["due_reminder_count"])))
     return out
@@ -319,6 +319,13 @@ SOURCES = [
 ]
 
 
+_PROJ = ["id", "customer_id", "tenant_id", "created_at", "status", "payment_status", "invoice_no", "request_no", "total",
+         "total_amount", "amount", "amount_paise", "quote_amount", "assigned_staff_name", "partner_name", "nurse_name",
+         "scheduled_date", "scheduled_at", "details", "preferred_date", "date", "invoice_nos", "sr_nos", "razorpay_payment_id",
+         "upi_txn_id", "txn_ref", "utr", "balance_after", "kind", "cancel_reason", "skip_reason", "reject_reason", "reason",
+         "service_request_id", "assigned_to", "nurse_id", "provider_id", "partner_staff_id"]
+
+
 def _fp(doc: dict, fields: list) -> dict:
     fp = {}
     for f in fields:
@@ -358,6 +365,8 @@ async def _emit(src, doc, event, value):
         return
     ctx = _ctx_for(src, doc)
     ctx["status_text"] = value
+    if event == "additional_charges":
+        ctx["amount"] = float(value.split("|")[1])
     ref_id = doc.get("service_request_id") if src["coll"] == "tasks" else doc.get("id")
     await notify_customer(tenant_id=doc.get("tenant_id"), customer_id=cid, event=event,
                           dedupe_key=f"{src['coll']}:{doc.get('id')}:{event}:{value}",
@@ -390,7 +399,7 @@ async def scan_once(seed: bool = False) -> int:
             q["$or"] = [{"created_at": {"$gte": cut}}, {sk: {"$nin": src["terminal"]}}]
         else:
             q["created_at"] = {"$gte": cut}
-        proj = {"_id": 0}
+        proj = {"_id": 0, **{f: 1 for f in _PROJ}, **{f: 1 for f in src["fields"]}, **({src["no"]: 1} if src["no"] else {})}
         docs = await db[src["coll"]].find(q, proj).to_list(20000)
         if not docs:
             continue

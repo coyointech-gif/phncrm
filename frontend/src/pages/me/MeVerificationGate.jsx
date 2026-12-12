@@ -42,7 +42,7 @@ function CompleteProfileGate({ moduleLabel }) {
           <Link to="/register?complete=1" data-testid="me-complete-profile-btn"
                 className="w-full h-12 rounded-full bg-[#E11D2E] text-white font-bold inline-flex items-center justify-center gap-2">
             Complete profile <ArrowRight size={18} weight="bold"/></Link>
-          <Link to="/me/health" className="block text-center text-[13px] font-semibold text-[#E11D2E]" data-testid="me-complete-profile-health">Back to Health</Link>
+          <Link to="/me/health" className="block text-center text-[13px] font-semibold text-[#E11D2E]" data-testid="me-complete-profile-health">Back</Link>
         </div>
       </div>
     </div>

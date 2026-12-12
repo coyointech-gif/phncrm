@@ -23,7 +23,8 @@ async def list_alerts(before: Optional[str] = None, limit: int = 30, cust: dict 
     q = _mine(cust)
     if before:
         q["created_at"] = {"$lt": before}
-    rows = await db.customer_alerts.find(q, PUBLIC).sort("created_at", -1).limit(min(max(limit, 1), 100)).to_list(100)
+    limit = min(max(limit, 1), 100)
+    rows = await db.customer_alerts.find(q, PUBLIC).sort("created_at", -1).limit(limit).to_list(limit)
     unread = await db.customer_alerts.count_documents({**_mine(cust), "read_at": None})
     return {"items": rows, "unread": unread, "has_more": len(rows) == limit}
 

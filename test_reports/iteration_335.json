@@ -1,0 +1,37 @@
+{
+  "summary": "Customer alerts system tested end-to-end. Backend watcher: 25/25 lifecycle checks passed (request_submitted, schedule_confirmed, partner_assigned w/ name, schedule_postponed 'postponed to 15 Jan 2027', service_rescheduled, partner_accepted/arrived, service_started/completed, QUOTED->action_required, CANCELLED w/ reason, payment initiated/successful(txn ref)/failed, wallet credited (new balance)/debited, invoice generated/additional_charges/due reminder/receipt, bag request_submitted w/ focus link, dedupe on repeated change, stale >30min record silent, alerts only to owner, push.status=no_device). Customer + admin alerts API: 11/11 pytest passed (paging, unread, read 404 for other customer, read-all, popups filter, push-config, subscribe 422/subscribe/status/unsubscribe, admin GET/PUT provider incl. firebase allowed since keys set, bogus 422, recent, RBAC 403 for manager/customer). UI (420x900): Home shows hub + only Next Collection & Live Service Tracking in home-account; bell badge, notifications page day group, unread dots, ACTION chip, tap -> correct links (tracking/wallet/dues/requests?focus) and marks read, bag focus highlights card with ring, read-all clears dots and badge, alerts-back -> /me; popup shows for important alert with correct title/body/action label, action navigates + marks read, not shown again after reload, not shown on /me/checkout or /me/chat; Back buttons on /me/services/pharmacy show only 'Back'. Admin Customer App CMS card: provider switching browser/firebase/auto works & persists.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "customer_alerts._invoice_events / additional_charges", "issue": "Body says 'Additional charges of ₹650 were added' using the NEW invoice total, not the added amount (total went 500 -> 650, delta ₹150). Misleading to customer; should use new.total - old.total (or say 'Invoice total is now ₹650')."},
+      {"endpoint": "GET /api/me/alerts/popups + AlertPopup.jsx", "issue": "Pop-up is marked popup_shown_at as soon as it's fetched; when a second important alert is queued right after acting on the first (refreshAlerts -> check), it is marked seen and then the user navigates/reloads — easy to lose a pop-up the user barely saw. Consider marking seen on dismiss/display-for-N-seconds."},
+      {"endpoint": "GET /api/me/alerts", "issue": "has_more = len(rows)==limit uses unclamped limit; with limit>100 has_more is always false. Minor."},
+      {"endpoint": "customer_alerts.scan_once", "issue": "Each 15s tick loads up to 20000 docs per 13 collections (all non-terminal + last 120 days) and their snapshots — will get heavy as data grows; consider an updated_at index/filter."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Other customer inner pages", "issues": ["Remaining 'Back to …' links outside services pages: MeCustomerCare.jsx line ~299 'Back to tickets', MeVerificationGate.jsx line 45 'Back to Health'. Not in services scope but user asked for plain 'Back' on inner pages."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter335_customer_alerts_api.py", "/app/backend/tests/iter335_alerts_watcher.py", "/app/backend/tests/iter335_ui_alerts.py", "/app/test_reports/pytest/iter335_alerts_api.xml"],
+  "action_items": [
+    "Fix additional_charges message to show the added amount (delta) rather than the new invoice total",
+    "Optional: mark pop-up seen on dismiss/view rather than on fetch",
+    "Optional: replace 'Back to tickets' / 'Back to Health' with plain Back if they count as inner pages"
+  ],
+  "critical_code_review_comments": [
+    "has_more computed with unclamped limit",
+    "scan_once full-collection scan every 15s (performance at scale)",
+    "popup-seen does not 404 for other customer's id (harmless, no data leak)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter335_customer_alerts_api.py", "/app/backend/tests/iter335_alerts_watcher.py", "/app/backend/tests/iter335_ui_alerts.py"],
+  "success_rate": {"backend": "100% (36/36)", "frontend": "100% of reachable checks"},
+  "seed_data_creation": "TEST-* service_requests/payments/invoices/customer_wallet_txns/bag_requests + TEST-UI-* alerts + one TEST webpush subscription were created and all deleted (alerts by ref_id, snaps by _id). Real alert read state restored; push provider restored to 'auto'.",
+  "not_verified": "alerts-push-sheet and alerts-push-enable: headless Chromium reports Notification.permission='denied', so the sheet (only on 'default') and enable button did not render; push card shows 'Alerts are blocked' correctly. Real phone delivery not verifiable (push.status=no_device).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `python3 backend/tests/iter335_alerts_watcher.py` (~7 min, self-cleaning) for watcher regression; pytest test_iter335_customer_alerts_api.py restores read state. UI seed helper: iter335_ui_alerts.py seed|clean. Customer token /tmp/ctok.json; admin token minted via core.create_access_token for superadmin."
+}
