@@ -4,6 +4,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { SmsGatewayCard } from "../../components/SmsGatewayCard";
+import WhatsAppGatewayCard from "../../components/admin/WhatsAppGatewayCard";
 import { toast } from "sonner";
 import {
   DeviceMobile, EnvelopeSimple, ShieldCheck, FloppyDisk, Info,
@@ -139,6 +140,7 @@ export default function AdminOTPSettings() {
           </div>
         </div>
 
+        {user?.role === "superadmin" && <WhatsAppGatewayCard/>}
         {user?.role === "superadmin" ? <SmsGatewayCard/> : (
           <div className="mt-6 bg-white border border-dashed border-[#E5E2D9] rounded-md p-4 flex items-start gap-3 text-xs text-[#5C5A55]" data-testid="sms-superadmin-note">
             <Info size={14} color="#8A8780"/> The SMS service for login codes can only be connected by a superadmin.

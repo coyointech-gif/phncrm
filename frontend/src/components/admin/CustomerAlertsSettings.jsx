@@ -47,6 +47,9 @@ export default function CustomerAlertsSettings({ canEdit }) {
         <span>Pushed: <b>{h.sent || 0}</b></span>
         <span>Push failed: <b className={h.failed ? "text-[#B42318]" : ""}>{h.failed || 0}</b></span>
         <span>No phone yet: <b>{h.no_device || 0}</b></span>
+        <span data-testid="cust-alerts-wa">WhatsApp: <b className={d.whatsapp?.enabled ? "text-[#2D5A27]" : ""}>{d.whatsapp?.enabled ? "On" : "Off"}</b>
+          {d.whatsapp?.enabled && <> · sent {d.whatsapp.wa_sent || 0} · failed {d.whatsapp.wa_failed || 0}</>}
+          <span className="text-[#8A8780]"> (set up in OTP &amp; SMS settings)</span></span>
       </div>
     </section>
   );

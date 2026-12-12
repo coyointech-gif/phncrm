@@ -201,6 +201,12 @@ async def deliver_push(alert: dict) -> None:
                 errors.append(r[:120])
     except Exception as e:  # noqa: BLE001
         errors.append(str(e)[:120])
+    try:
+        from whatsapp_gateway import send_alert_whatsapp
+        if alert.get("push", {}).get("attempts", 0) == 0:  # only on the first delivery, never on push retries
+            await send_alert_whatsapp(alert)
+    except Exception as e:  # noqa: BLE001
+        log.warning("whatsapp alert skipped: %s", e)
     status = "sent" if sent else ("failed" if errors else "no_device")
     await db.customer_alerts.update_one({"id": alert["id"]}, {
         "$set": {"push.status": status, "push.sent_count": sent, "push.last_error": errors[0] if errors else None,

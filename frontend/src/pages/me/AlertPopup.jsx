@@ -6,7 +6,7 @@ import { ALERTS_REFRESH, refreshAlerts } from "../../lib/alertsPush";
 import { AlertIcon } from "./alertMeta";
 
 // Don't interrupt payments, checkout or typing in chat.
-const QUIET = ["/me/checkout", "/me/chat", "/me/hygiene/bags", "/me/pay"];
+const QUIET = ["/me/checkout", "/me/chat", "/me/hygiene/bags", "/me/pay", "/me/requests"];
 
 /** Pop-up for important alerts while the app is open; each alert pops once. */
 export default function AlertPopup() {

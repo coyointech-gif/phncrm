@@ -7,7 +7,7 @@ import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
   House, Truck, Package as PackageI, Recycle, ArrowRight, ArrowLeft,
   WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
-  Copy, Check, ArrowsClockwise, ShieldCheck, CaretRight,
+  Copy, Check, ArrowsClockwise, ShieldCheck, CaretRight, MapPin, Receipt, Wallet, CreditCard,
 } from "@phosphor-icons/react";
 import { dmy } from "../../lib/dates";
 
@@ -170,6 +170,8 @@ export default function MeRequests() {
   const showPtrIndicator = pull > 0 || refreshing;
   const ptrProgress = Math.min(pull / PTR_THRESHOLD, 1);
 
+  if (open) return <CreateRequestWizard onClose={() => setOpen(false)} onCreated={() => { setOpen(false); load(); }}/>;
+
   return (
     <div
       ref={scrollerRef}
@@ -233,7 +235,6 @@ export default function MeRequests() {
         )}
       </section>
 
-      {open && <CreateRequestWizard onClose={() => setOpen(false)} onCreated={() => { setOpen(false); load(); }}/>}
     </div>
   );
 }
@@ -721,714 +722,376 @@ function CreateRequestWizard({ onClose, onCreated }) {
     (step === 3)
   );
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-      <div className="bg-white sm:rounded-md w-full sm:max-w-md max-h-[95vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="mr-wizard">
-        <div className="sticky top-0 bg-white p-5 border-b border-[#E5E2D9] flex items-center gap-2">
-          {step > 1 && <button onClick={goBack} data-testid="mr-back" className="p-1.5 hover:bg-[#F7F6F2] rounded"><ArrowLeft size={14}/></button>}
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Step {step} / {totalSteps}</div>
-            <div className="font-heading text-lg">{stepLabel(step)}</div>
-          </div>
-          <button onClick={onClose} className="ml-auto text-[#8A8780] hover:text-[#1A1A1A]"><XCircle size={20}/></button>
-        </div>
+  const [dues, setDues] = useState(null);
+  const [bagInfoOpen, setBagInfoOpen] = useState({});
+  useEffect(() => { custApi.get("/me/summary").then((r) => setDues(r.data?.dues || null)).catch(() => {}); }, []);
+  const prioCharge = bill?.charges?.filter((c) => c.auto).reduce((a, c) => a + c.amount, 0) || 0;
+  const otherCharges = bill?.charges?.filter((c) => !c.auto) || [];
+  const zoneDates = (isDrop ? zoneSnap?.drop_dates : zoneSnap?.home_service_dates) || dateOptions;
+  const fmtD = (d, o = { month: "short", day: "numeric" }) => new Date(d).toLocaleDateString("en-IN", o);
+  const card = "bg-white rounded-[22px] border border-[#F1EFEC] shadow-[0_6px_22px_rgba(17,24,39,0.06)]";
+  const dueAmt = Number(dues?.amount || 0);
+  const scheduleDates = isDrop ? (zoneSnap?.drop_dates || []) : dateOptions;
 
-        <div className="p-5 space-y-4">
-          {/* ---------- Step 1 — Service Type ---------- */}
-          {step === 1 && (
-            <div className="space-y-4" data-testid="mr-step-type">
-              {/* Default Zone Panel */}
-              {zoneSnap && (zoneSnap.zone_name || zoneSnap.lsgd_name) && (
-                <div className="border-2 border-[#DC2626] bg-[#EFF3EE] rounded-md p-4" data-testid="mr-default-zone">
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#DC2626] mb-1">Your Default Service Area</div>
-                  <div className="font-heading text-base text-[#1A1A1A]">
-                    {zoneSnap.zone_name || zoneSnap.lsgd_name}
-                  </div>
-                  {zoneSnap.ward_name && (
-                    <div className="text-[11px] text-[#5C5A55]">
-                      {zoneSnap.ward_name}{zoneSnap.lsgd_name ? ` · ${zoneSnap.lsgd_name}` : ""}
-                    </div>
-                  )}
-                  {zoneSnap.default_drop_location && (
-                    <div className="mt-2 text-[11px] text-[#5C5A55]">
-                      <span className="text-[#8A8780]">Default Drop Point:</span>{" "}
-                      <span className="font-medium text-[#1A1A1A]">{zoneSnap.default_drop_location.name}</span>
-                      {zoneSnap.default_drop_location.start_time && (
-                        <span className="text-[#8A8780]"> · {zoneSnap.default_drop_location.start_time}–{zoneSnap.default_drop_location.end_time}</span>
-                      )}
-                    </div>
-                  )}
-                  {(zoneSnap.home_service_dates?.length > 0 || zoneSnap.drop_dates?.length > 0) && (
-                    <div className="mt-3 space-y-1.5">
-                      {zoneSnap.home_service_dates?.length > 0 && (
-                        <div>
-                          <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Home Service Dates</div>
-                          <div className="flex flex-wrap gap-1 mt-0.5">
-                            {zoneSnap.home_service_dates.slice(0, 3).map(d => (
-                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#FEE2E2] rounded text-[#DC2626]">
-                                {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {zoneSnap.drop_dates?.length > 0 && (
-                        <div>
-                          <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Drop Dates</div>
-                          <div className="flex flex-wrap gap-1 mt-0.5">
-                            {zoneSnap.drop_dates.slice(0, 3).map(d => (
-                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#FEE2E2] rounded text-[#DC2626]">
-                                {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+  return (
+    <div className={`px-4 pt-2 space-y-4 ${step < 3 ? "pb-24" : "pb-4"}`} data-testid="mr-wizard">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={step > 1 ? goBack : onClose} data-testid="mr-back" aria-label="Back"
+                className="w-10 h-10 -ml-1 rounded-full grid place-items-center text-[#0B1340] active:scale-95 transition-transform"><ArrowLeft size={22}/></button>
+        <div className="flex-1 text-[12px] font-semibold text-[#6B7280]" data-testid="mr-step-label">Step {step} of {totalSteps} · {stepLabel(step)}</div>
+        <button type="button" onClick={onClose} data-testid="mr-close" aria-label="Close"
+                className="w-10 h-10 rounded-full grid place-items-center text-[#6B7280] hover:text-[#111827]"><XCircle size={22}/></button>
+      </div>
+
+      {step === 1 && (
+        <div className="space-y-4" data-testid="mr-step-type">
+          <WizHero title="New Service Request" sub="Book a biomedical or hygiene waste collection service." img="/app-art/sr_step1_bin.webp"/>
+          {dueAmt > 0 && (
+            <section className="rounded-[22px] border border-[#FECACA] bg-gradient-to-br from-[#FFF1F2] to-[#FFF7F7] p-4 flex items-center gap-3" data-testid="mr-dues-card">
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex items-center gap-2 font-display font-black text-[18px] text-[#0B1340]"><Receipt size={22} className="text-[#E11D2E]"/>Previous Dues</div>
+                <Link to="/me/dues" data-testid="mr-dues-balance" className="flex items-center gap-2 bg-white/80 rounded-xl px-3 py-2 text-[13px] text-[#111827]">
+                  <CurrencyInr size={16} className="text-[#E11D2E]"/><span className="flex-1">View balance · ₹{dueAmt.toLocaleString("en-IN")}</span><CaretRight size={14}/>
+                </Link>
+                <Link to="/me/dues" data-testid="mr-dues-unpaid" className="flex items-center gap-2 bg-white/80 rounded-xl px-3 py-2 text-[13px] text-[#111827]">
+                  <Calendar size={16} className="text-[#E11D2E]"/><span className="flex-1">Unpaid previous requests · {dues.count}</span><CaretRight size={14}/>
+                </Link>
+              </div>
+              <Link to="/me/dues" data-testid="mr-dues-pay" className="px-4 py-3 rounded-2xl bg-[#E11D2E] text-white font-display font-bold text-[16px] shadow-[0_8px_18px_rgba(225,29,46,0.3)] active:scale-95 transition-transform">Pay Now</Link>
+            </section>
+          )}
+          {zoneSnap && (zoneSnap.zone_name || zoneSnap.lsgd_name) && (
+            <section className={`${card} p-4`} data-testid="mr-default-zone">
+              <div className="flex items-center">
+                <div className="flex-1 text-[14px] font-semibold text-[#6B7280]">Your default service area</div>
+                <Link to="/me/profile" data-testid="mr-zone-change" className="text-[13px] font-semibold text-[#E11D2E]">Change</Link>
+              </div>
+              <div className="flex items-start gap-3 mt-2 pb-3 border-b border-[#F3F4F6]">
+                <MapPin size={22} className="text-[#E11D2E] mt-0.5 shrink-0"/>
+                <div className="min-w-0">
+                  <div className="font-display font-bold text-[17px] text-[#0B1340]">{zoneSnap.zone_name || zoneSnap.lsgd_name}</div>
+                  <div className="text-[12px] text-[#6B7280]">{[zoneSnap.ward_name, zoneSnap.lsgd_name].filter(Boolean).join(" · ")}</div>
+                  {isDrop && zoneSnap.default_drop_location && (
+                    <div className="text-[12px] text-[#374151] mt-1">Drop point: <b>{zoneSnap.default_drop_location.name}</b>
+                      {zoneSnap.default_drop_location.start_time && ` · ${zoneSnap.default_drop_location.start_time}–${zoneSnap.default_drop_location.end_time}`}</div>
                   )}
                 </div>
-              )}
+              </div>
+              <div className="flex items-start gap-3 pt-3">
+                <Calendar size={22} className="text-[#E11D2E] shrink-0"/>
+                <div>
+                  <div className="text-[14px] text-[#111827]">Upcoming {isDrop ? "drop" : "collection"} dates</div>
+                  <div className="flex flex-wrap gap-2 mt-2" data-testid="mr-zone-dates">
+                    {zoneDates.length ? zoneDates.slice(0, 3).map((d) => (
+                      <span key={d} className="px-3 py-1.5 rounded-xl bg-[#FFF1F2] text-[#E11D2E] text-[13px] font-semibold">{fmtD(d)}</span>
+                    )) : <span className="text-[12px] text-[#6B7280]">No dates yet</span>}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            {[{ v: "home_service", l: "Home Service", d: "We come to your door", I: House },
+              { v: "drop", l: "Drop Service", d: "Drop at our centre", I: Truck }].map((opt) => {
+              const on = f.service_category_type === opt.v;
+              return (
+                <button key={opt.v} type="button" onClick={() => setF((s) => ({ ...s, service_category_type: opt.v }))} data-testid={`mr-type-${opt.v}`}
+                        className={`relative text-left p-4 rounded-[22px] border-2 transition-all active:scale-[0.98] ${on ? "border-[#E11D2E] bg-[#FFF7F7]" : "border-[#F1EFEC] bg-white"}`}>
+                  <span className={`absolute top-3 right-3 w-6 h-6 rounded-full grid place-items-center ${on ? "bg-[#E11D2E] text-white" : "border-2 border-[#D1D5DB]"}`}>{on && <Check size={14} weight="bold"/>}</span>
+                  <span className={`w-12 h-12 rounded-2xl grid place-items-center ${on ? "bg-[#FEE2E2] text-[#E11D2E]" : "bg-[#F3F4F6] text-[#0B1340]"}`}><opt.I size={26} weight="duotone"/></span>
+                  <div className="font-display font-bold text-[17px] text-[#0B1340] mt-2">{opt.l}</div>
+                  <div className="text-[12px] text-[#6B7280]">{opt.d}</div>
+                </button>
+              );
+            })}
+          </div>
+          {isDrop && altLocations.length > 0 && (
+            <section className={`${card} p-3`} data-testid="mr-alt-locations">
+              <div className="text-[12px] font-semibold text-[#6B7280] mb-2">Other drop points · next 14 days</div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {altLocations.slice(0, 12).map((al, i) => (
+                  <div key={`${al.drop_location_id}-${al.date}`} data-testid={`mr-alt-${i}`} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F9FAFB] text-[12px]">
+                    <Calendar size={13} className="text-[#E11D2E]"/><span className="font-semibold">{fmtD(al.date)}</span>
+                    <span className="flex-1 truncate">{al.name}</span>{al.start_time && <span className="text-[#6B7280]">{al.start_time}</span>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
 
-              {/* Service Type Cards — Swiggy-style tile picker */}
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { v: "home_service", l: "Home Service", d: "We come to your door", I: House, tone: "#DC2626", bg: "#FEE2E2" },
-                  { v: "drop", l: "Drop Service", d: "Drop at our center", I: Truck, tone: "#0B2B66", bg: "#EAF0FF" },
-                ].map(opt => {
-                  const on = f.service_category_type === opt.v;
+      {step === 2 && (
+        <div className="space-y-4" data-testid="mr-step-package">
+          <WizHero title="Choose Waste & Package" sub="Select the type of waste and a package that suits your need." img="/app-art/sr_step2_box.webp"/>
+          <div>
+            <div className="font-display font-bold text-[18px] text-[#0B1340] mb-2">Waste Category</div>
+            <div className="grid grid-cols-3 gap-2">
+              {categories.map((c) => {
+                const on = f.waste_category === c.category;
+                return (
+                  <button key={c.category} type="button" onClick={() => setF((s) => ({ ...s, waste_category: c.category, package_id: "" }))} data-testid={`mr-cat-${c.category}`}
+                          className={`relative h-11 px-2 rounded-xl border text-[13px] inline-flex items-center justify-center gap-1.5 transition-colors ${on ? "border-[#E11D2E] bg-[#FFF1F2] text-[#E11D2E] font-semibold" : "border-[#E5E7EB] bg-white text-[#111827]"}`}>
+                    <Recycle size={15}/><span className="truncate">{c.category}</span>
+                    {on && <CheckCircle size={16} weight="fill" className="shrink-0"/>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="font-display font-bold text-[18px] text-[#0B1340] mb-2">Available Package{packages.length > 1 ? "s" : ""}</div>
+            {pkgLoading ? <div className="text-sm text-[#6B7280]">Loading…</div>
+              : packages.length === 0 ? (
+                <div className={`${card} p-5 text-center text-[13px] text-[#6B7280]`} data-testid="mr-no-packages">No packages include {f.waste_category} yet. Try another category or contact us.</div>
+              ) : (
+                <div className="space-y-3">
+                  {packages.map((p) => (
+                    <PackageCard key={p.id} p={p} selected={f.package_id === p.id} open={!!bagInfoOpen[p.id]}
+                                 onToggleInfo={() => setBagInfoOpen((o) => ({ ...o, [p.id]: !o[p.id] }))}
+                                 onSelect={() => setF((s) => ({ ...s, package_id: p.id }))}/>
+                  ))}
+                </div>
+              )}
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-4" data-testid="mr-step-confirm">
+          <WizHero title="Schedule & Confirm" sub="Choose priority, service date(s) and confirm your booking." img="/app-art/sr_step3_calendar.webp"/>
+          {!isDrop && (
+            <div data-testid="mr-confirm-priority">
+              <div className="font-display font-bold text-[18px] text-[#0B1340] mb-2">Priority</div>
+              <div className="grid grid-cols-3 gap-2">
+                {[["NORMAL", "Normal"], ["HIGH", "High"], ["EMERGENCY", "Emergency"]].map(([v, l]) => {
+                  const on = f.priority === v; const ch = charges[v];
                   return (
-                    <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
-                            data-testid={`mr-type-${opt.v}`}
-                            className={`text-left p-4 rounded-xl border-2 transition-all shadow-sm hover:shadow-md ${on ? "border-[#DC2626] ring-2 ring-[#FEE2E2]" : "border-[#E5E2D9] hover:border-[#DC2626]/40"} bg-white`}>
-                      <div className="w-11 h-11 rounded-lg flex items-center justify-center mb-2"
-                            style={{ backgroundColor: opt.bg }}>
-                        <opt.I size={22} weight="duotone" style={{ color: opt.tone }}/>
-                      </div>
-                      <div className="font-heading text-sm font-bold text-[#1A1A1A] leading-tight">{opt.l}</div>
-                      <div className="text-[10px] text-[#5C5A55] mt-0.5 leading-snug">{opt.d}</div>
-                      {on && (
-                        <div className="mt-2 flex items-center gap-1 text-[9px] uppercase tracking-wider text-[#DC2626] font-bold">
-                          <CheckCircle size={11} weight="fill"/> Selected
-                        </div>
-                      )}
+                    <button key={v} type="button" onClick={() => setF((s) => ({ ...s, priority: v }))} data-testid={`mr-prio-${v}`}
+                            className={`h-14 rounded-xl border-2 text-[14px] leading-tight transition-colors ${on ? "border-[#E11D2E] bg-[#FFF1F2] text-[#E11D2E] font-semibold" : "border-[#E5E7EB] bg-white text-[#111827]"}`}>
+                      <span className="inline-flex items-center gap-1">{l}{on && <CheckCircle size={16} weight="fill"/>}</span>
+                      {ch && Number(ch.amount) > 0 && <span className="block text-[12px]">+₹{Number(ch.amount).toFixed(0)}</span>}
                     </button>
                   );
                 })}
               </div>
-
-              {/* Alternate locations — drop service only */}
-              {f.service_category_type === "drop" && altLocations.length > 0 && (
-                <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3" data-testid="mr-alt-locations">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Other Available Locations · next 14 days</div>
-                    <span className="text-[9px] text-[#8A8780]">{altLocations.length} options</span>
-                  </div>
-                  <div className="space-y-1 max-h-48 overflow-y-auto">
-                    {altLocations.slice(0, 12).map((al, i) => (
-                      <div key={`${al.drop_location_id}-${al.date}`}
-                           className="flex items-center gap-2 px-2 py-1.5 bg-white border border-[#E5E2D9] rounded text-[11px]"
-                           data-testid={`mr-alt-${i}`}>
-                        <Calendar size={11} className="text-[#DC2626] shrink-0"/>
-                        <span className="font-mono text-[#1A1A1A] shrink-0">
-                          {new Date(al.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                        </span>
-                        <span className="flex-1 truncate text-[#1A1A1A]">{al.name}</span>
-                        {al.zone_name && <span className="text-[#8A8780] truncate">{al.zone_name}</span>}
-                        {al.start_time && (
-                          <span className="text-[#8A8780] shrink-0 font-mono text-[10px]">{al.start_time}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
-
-          {/* ---------- Step 2 — Waste Category → Package ---------- */}
-          {step === 2 && (
-            <div className="space-y-3" data-testid="mr-step-package">
+          {isHighOrEmergency ? (
+            <div className="p-3 rounded-xl bg-[#FEF3C7] text-[#92400E] text-[13px] flex gap-2" data-testid="mr-admin-date-note"><Clock size={16} weight="fill"/>Our team will confirm the date for {f.priority.toLowerCase()} priority requests.</div>
+          ) : (
+            <>
+              {!isDrop && dateOptions.length >= 2 && (
+                <label className="block rounded-[18px] border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 cursor-pointer" data-testid="mr-multi-date-banner">
+                  <span className="flex items-start gap-2">
+                    <Calendar size={20} className="text-[#1E3A8A] mt-0.5"/>
+                    <span className="flex-1">
+                      <span className="block font-semibold text-[15px] text-[#1E3A8A]">Pay now & schedule multiple service dates</span>
+                      <span className="block text-[12px] text-[#1E3A8A]/80">Make your payment now and select multiple service dates in advance.</span>
+                    </span>
+                  </span>
+                  <span className="mt-2 flex items-center gap-2 text-[13px] text-[#1E3A8A]" data-testid="mr-multi-date-toggle">
+                    <input type="checkbox" checked={multiDateMode} className="h-4 w-4 accent-[#1E3A8A]"
+                           onChange={(e) => { const on = e.target.checked; setMultiDateMode(on); setMultiDates(on && f.preferred_date ? [f.preferred_date] : []); }}/>
+                    Enable multi-date booking
+                  </span>
+                </label>
+              )}
               <div>
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Waste category</div>
-                <div className="flex flex-wrap gap-2">
-                  {categories.map(c => (
-                    <button key={c.category}
-                            onClick={() => setF(s => ({ ...s, waste_category: c.category, package_id: "" }))}
-                            data-testid={`mr-cat-${c.category}`}
-                            className={`px-3 py-1.5 rounded-md text-xs border transition inline-flex items-center gap-1.5 ${f.waste_category === c.category ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                      <Recycle size={11}/>{c.category}<span className="opacity-60">· {c.types.length}</span>
-                    </button>
-                  ))}
+                <div className="flex items-center mb-2">
+                  <div className="font-display font-bold text-[18px] text-[#0B1340] flex-1">{multiDateMode ? "Pick 2 or more dates" : "Service Date"}</div>
+                  {multiDateMode && <span className="text-[12px] font-semibold text-[#1E3A8A]" data-testid="mr-multi-date-count">{multiDates.length} selected</span>}
                 </div>
-              </div>
-              {f.waste_category && (
-                <div>
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Available packages</div>
-                  {pkgLoading ? <div className="text-xs text-[#8A8780]">Loading…</div>
-                    : packages.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-[#8A8780] bg-[#F7F6F2] rounded-md">
-                        No packages currently include {f.waste_category}.<br/>
-                        Try another category — or contact admin.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {packages.map(p => {
-                          const isSelected = f.package_id === p.id;
-                          const items = p.items || [];
-                          const wasteItems = items.filter(i => i.kind === "waste");
-                          const otherItems = items.filter(i => i.kind !== "waste");
-                          const allowancesRaw = p.category_allowances || [];
-                          // Iter 197.1 — real tenant packages carry
-                          // allowance data inside items[] instead of
-                          // category_allowances. Fall back to that
-                          // shape so the feature is visible on prod data.
-                          let allowances = allowancesRaw;
-                          if (allowances.length === 0) {
-                            const grouped = {};
-                            items.forEach(i => {
-                              if (i.allowed_quantity == null && i.excess_rate == null) return;
-                              const key = i.category || i.name || "—";
-                              if (!grouped[key]) {
-                                grouped[key] = {
-                                  category: key,
-                                  allowed_quantity_kg: Number(i.allowed_quantity || 0),
-                                  excess_rate_per_kg: Number(i.excess_rate || 0),
-                                };
-                              } else {
-                                grouped[key].allowed_quantity_kg
-                                  += Number(i.allowed_quantity || 0);
-                              }
-                            });
-                            allowances = Object.values(grouped);
-                          }
-                          // Iter 197 — biohazard packing / bag note for the
-                          // biomedical categories only.
-                          const isBiomed = /bio[- ]?med|d[-\s]?bmw|medical/i.test(
-                            `${p.name || ""} ${(p.waste_categories || []).join(" ")} ${wasteItems.map(w => w.category || "").join(" ")}`,
-                          );
-                          const fulfil = (p.service_category_type || "home_service")
-                            .replace(/_/g, " ");
-                          return (
-                          <button key={p.id} onClick={() => setF(s => ({ ...s, package_id: p.id }))}
-                                  data-testid={`mr-pkg-${p.id}`}
-                                  className={`w-full text-left rounded-xl border-2 transition-all shadow-sm hover:shadow-md ${isSelected ? "border-[#DC2626] bg-white ring-2 ring-[#FEE2E2]" : "border-[#E5E2D9] bg-white hover:border-[#DC2626]/40"}`}>
-                            {/* Header strip — package name + price, Swiggy card style */}
-                            <div className={`px-4 pt-3 pb-2 rounded-t-xl relative overflow-hidden ${isSelected ? "bg-gradient-to-r from-[#FEE2E2] to-[#FFF] " : "bg-gradient-to-r from-[#F7F6F2] to-white"}`}>
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <PackageI size={18} className="text-[#DC2626] shrink-0" weight={isSelected ? "fill" : "duotone"}/>
-                                  <div className="min-w-0">
-                                    <div className="font-heading text-base font-bold text-[#1A1A1A] truncate">{p.name}</div>
-                                    <div className="text-[10px] text-[#8A8780] mt-0.5 flex flex-wrap gap-1">
-                                      <span data-testid={`mr-pkg-fulfil-${p.id}`}
-                                             className="uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#EFF3EE] text-[#2D5A27] font-semibold">
-                                        {fulfil}
-                                      </span>
-                                      {p.billing_cycle && (
-                                        <span className="uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F0EDF7] text-[#3B2C7F] font-semibold">
-                                          {String(p.billing_cycle).replace(/_/g, " ")}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="font-heading text-lg font-bold text-[#1A1A1A]">
-                                    ₹{Number(p.price).toFixed(0)}
-                                  </div>
-                                  <div className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Onwards</div>
-                                </div>
-                              </div>
-                            </div>
-                            {/* Body — extra-charge banner, description, inclusions table */}
-                            <div className="px-4 pt-3 pb-3 space-y-3">
-                              {p.description && (
-                                <div className="text-[11px] text-[#5C5A55] whitespace-pre-line leading-snug"
-                                      data-testid={`mr-pkg-desc-${p.id}`}>
-                                  {p.description}
-                                </div>
-                              )}
-                              {/* Iter 206 · Extra-charge banner surfaced at
-                                    the TOP of the body (was buried at bottom)
-                                    so pricing is transparent before the
-                                    customer scrolls. Prefer the tenant-set
-                                    excess-rate; fall back to the highest
-                                    allowance rate. */}
-                              {allowances.length > 0 && (
-                                <div className="flex items-start gap-3 rounded-md border border-[#F4C7B9] bg-[#FFF7F5] px-3 py-2"
-                                      data-testid={`mr-pkg-extra-banner-${p.id}`}>
-                                  <div className="w-8 h-8 rounded-full bg-white border border-[#F4C7B9] flex items-center justify-center shrink-0">
-                                    <CurrencyInr size={14} weight="bold" className="text-[#7A2E18]"/>
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <div className="text-[12px] font-semibold text-[#1A1A1A] leading-tight">Extra Charges</div>
-                                    <div className="text-[10px] text-[#5C5A55] mt-0.5 leading-tight">
-                                      Applicable if waste exceeds the allowed quantity
-                                    </div>
-                                  </div>
-                                  <div className="text-[12px] font-bold text-[#DC2626] shrink-0 whitespace-nowrap">
-                                    +₹{Number(Math.max(...allowances.map(a => a.excess_rate_per_kg || 0))).toFixed(2)} / kg
-                                  </div>
-                                </div>
-                              )}
-                              {(wasteItems.length > 0 || otherItems.length > 0 || allowances.length > 0) && (
-                                <div className="text-[10px] text-[#5C5A55]"
-                                      data-testid={`mr-pkg-items-${p.id}`}>
-                                  <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1.5">
-                                    What's Included
-                                  </div>
-                                  {/* Iter 206 · When we have allowances, show them
-                                        as a proper 3-column table (Waste Type ·
-                                        Allowed Quantity · Extra Charges). Non-
-                                        allowance items still render as green
-                                        check bullets above the table. */}
-                                  {(() => {
-                                    const allowanceCategories = new Set(allowances.map(a => a.category));
-                                    const bullets = [];
-                                    wasteItems.forEach((i, ix) => {
-                                      const label = i.name || i.category || "Waste";
-                                      const category = i.category || "";
-                                      if (allowanceCategories.has(category) || allowanceCategories.has(label)) return;
-                                      bullets.push({ key: `w${ix}`, label, category });
-                                    });
-                                    otherItems.forEach((i, ix) => {
-                                      bullets.push({ key: `o${ix}`, label: i.name || i.kind || "Extra", category: "" });
-                                    });
-                                    return (
-                                      <>
-                                        {bullets.length > 0 && (
-                                          <ul className="space-y-0.5 mb-2">
-                                            {bullets.map(b => (
-                                              <li key={b.key} className="flex items-start gap-1.5">
-                                                <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
-                                                <span>
-                                                  {b.category ? `Category: ${b.category}` : b.label}
-                                                </span>
-                                              </li>
-                                            ))}
-                                          </ul>
-                                        )}
-                                        {allowances.length > 0 && (
-                                          <div className="rounded-md border border-[#E5DAB7] overflow-hidden"
-                                                data-testid={`mr-pkg-allowance-${p.id}`}>
-                                            <table className="w-full text-[11px]">
-                                              <thead className="bg-[#FBF6E0]">
-                                                <tr className="text-[10px] uppercase tracking-[0.12em] text-[#7A5A11]">
-                                                  <th className="text-left px-2 py-1.5 font-semibold">Waste Type</th>
-                                                  <th className="text-center px-2 py-1.5 font-semibold">Allowed Quantity</th>
-                                                  <th className="text-right px-2 py-1.5 font-semibold">Extra Charges</th>
-                                                </tr>
-                                              </thead>
-                                              <tbody>
-                                                {allowances.map((a, ai) => (
-                                                  <tr key={a.category}
-                                                      className={ai % 2 ? "bg-[#FDFAEF]" : "bg-white"}>
-                                                    <td className="px-2 py-1.5 text-[#1A1A1A]">{a.category}</td>
-                                                    <td className="px-2 py-1.5 text-center font-mono text-[#1A1A1A]">
-                                                      {a.allowed_quantity_kg} kg
-                                                    </td>
-                                                    <td className="px-2 py-1.5 text-right font-mono text-[#DC2626] font-semibold">
-                                                      +₹{Number(a.excess_rate_per_kg || 0).toFixed(2)} / kg
-                                                    </td>
-                                                  </tr>
-                                                ))}
-                                              </tbody>
-                                            </table>
-                                          </div>
-                                        )}
-                                      </>
-                                    );
-                                  })()}
-                                </div>
-                              )}
-                              {isBiomed && (
-                                <div data-testid={`mr-pkg-biohazard-note-${p.id}`}
-                                      className="flex items-start gap-2 text-[11px] text-[#7A2E18] p-3 bg-[#FEE2E2] border border-[#F4C7B9] rounded-md whitespace-pre-line leading-snug">
-                                  <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0 text-[#7A2E18]"/>
-                                  <div className="flex-1">
-                                    <strong>Note:</strong> Biohazard bag charges and packing charges will be applicable if the required biohazard bags are not purchased from us or if the waste is not properly packed before collection.{"\n\n"}
-                                    Please place your QR-coded, non-chlorinated 55-micron biohazard bag order in advance, pack the biomedical waste properly in the designated bags, and keep the waste ready for handover at the scheduled collection time.
-                                  </div>
-                                </div>
-                              )}
-                              {/* Full-width Add / Selected pill (Swiggy-style but stretched) */}
-                              <div className="pt-1">
-                                <div className={`w-full h-10 rounded-md flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-[0.18em] transition-colors ${isSelected ? "bg-[#DC2626] text-white" : "border-2 border-dashed border-[#DC2626] text-[#DC2626] bg-white"}`}>
-                                  {isSelected ? (
-                                    <><CheckCircle size={14} weight="fill"/>Selected</>
-                                  ) : "Select this package"}
-                                </div>
-                              </div>
-                            </div>
-                          </button>
-                          );
-                        })}
-                      </div>
-                    )
-                  }
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ---------- Step 3 — Confirm ---------- */}
-          {step === 3 && (
-            <div className="space-y-3" data-testid="mr-step-confirm">
-              {/* Iter 199 — Priority selector (moved from legacy step 2). */}
-              {!isDrop && (
-                <div data-testid="mr-confirm-priority">
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
-                    Priority
+                {scheduleDates.length === 0 && specialDates.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-[#FEE2E2] text-[#7A2E18] text-[13px]" data-testid="mr-no-dates">
+                    {isDrop ? "No drop point is mapped to your zone yet. Please contact us." : "Your zone has no schedule yet. Please contact us or choose High / Emergency."}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { v: "NORMAL", l: "Normal" },
-                      { v: "HIGH", l: "High" },
-                      { v: "EMERGENCY", l: "Emergency" },
-                    ].map(opt => {
-                      const charge = charges[opt.v];
+                ) : (
+                  <div className="grid grid-cols-4 gap-2">
+                    {scheduleDates.map((d) => {
+                      const booked = bookedDates.has(d);
+                      const on = multiDateMode ? multiDates.includes(d) : f.preferred_date === d;
+                      const pick = () => {
+                        if (booked) return;
+                        if (multiDateMode) setMultiDates((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].slice(0, 6)));
+                        else setF((s) => ({ ...s, preferred_date: d, description: _stripAnyOfMarker(s.description) }));
+                      };
                       return (
-                        <button key={opt.v} onClick={() => setF(s => ({ ...s, priority: opt.v }))}
-                                 data-testid={`mr-prio-${opt.v}`}
-                                 className={`p-2 rounded-md border text-center text-[11px] transition ${f.priority === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                          <span className={`inline-block text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[opt.v]}`}>{opt.l}</span>
-                          {charge && (
-                            <div className="text-[10px] font-mono text-[#7A2E18] mt-1">
-                              +₹{Number(charge.amount).toFixed(0)}
-                            </div>
-                          )}
+                        <button key={d} type="button" onClick={pick} disabled={booked} data-testid={`mr-date-${d}`}
+                                className={`relative h-[62px] rounded-xl border-2 text-[12px] leading-tight flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                                  booked ? "border-[#E5E7EB] bg-[#F3F4F6] text-[#9CA3AF]" : on ? "border-[#E11D2E] bg-[#FFF1F2] text-[#0B1340] font-semibold" : "border-[#E5E7EB] bg-white text-[#111827]"}`}>
+                          {on && <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#E11D2E] text-white grid place-items-center"><Check size={12} weight="bold"/></span>}
+                          <Calendar size={14}/>
+                          <span className={booked ? "line-through" : ""}>{fmtD(d, { weekday: "short", day: "numeric", month: "short" })}</span>
+                          {booked && <span className="text-[10px]">Booked</span>}
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
-              {!isHighOrEmergency ? (
-                <div>
-                  {/* Iter 202 · Multi-date Pay & Book banner + toggle.
-                        Only shown for NORMAL priority home_service where
-                        the customer has multiple regular collection
-                        dates available. Multi-date bookings can ONLY be
-                        paid via Razorpay Pay & Book — the wallet-only
-                        `Confirm` path is hidden while the toggle is on. */}
-                  {!isDrop && dateOptions.length >= 2 && (
-                    <div className="mb-3 rounded-md border border-[#0B2B66]/25 bg-gradient-to-br from-[#F7F9FF] to-[#EAF0FF] p-3"
-                          data-testid="mr-multi-date-banner">
-                      <div className="flex items-start gap-2">
-                        <div className="text-[#0B2B66] mt-0.5"><Calendar size={16}/></div>
-                        <div className="flex-1">
-                          <div className="text-sm font-semibold text-[#0B2B66]">
-                            Pay Now & Schedule Multiple Service Dates!
-                          </div>
-                          <div className="text-[11px] text-[#0B2B66]/80 mt-0.5 leading-snug">
-                            Make your payment now and select multiple service dates in advance.
-                            <br/>
-                            <span className="opacity-80">No queues · Confirmed services · Hassle-free scheduling.</span>
-                            <br/>
-                            Plan your biomedical waste collection services ahead and enjoy a smoother experience.
-                          </div>
-                          <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none"
-                                  data-testid="mr-multi-date-toggle">
-                            <input type="checkbox"
-                                    checked={multiDateMode}
-                                    onChange={(e) => {
-                                      const on = e.target.checked;
-                                      setMultiDateMode(on);
-                                      if (on) {
-                                        setMultiDates(f.preferred_date ? [f.preferred_date] : []);
-                                      } else {
-                                        setMultiDates([]);
-                                      }
-                                    }}
-                                    className="h-4 w-4 accent-[#0B2B66]"/>
-                            <span className="text-xs font-medium text-[#0B2B66]">
-                              Enable multi-date booking (Pay & Book only)
-                            </span>
-                          </label>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
-                    <span>{multiDateMode ? "Pick 2 or more dates" : "Service date"}</span>
-                    {isDrop && zoneSnap?.default_drop_location?.schedule_type && (
-                      <span className="px-2 py-0.5 bg-[#FEE2E2] text-[#DC2626] rounded text-[9px] tracking-[0.15em]">
-                        {zoneSnap.default_drop_location.schedule_type === "alternate_week" ? "Alternate Week" : "Weekly"}
-                      </span>
-                    )}
-                    {multiDateMode && (
-                      <span className="ml-auto text-[10px] font-mono text-[#0B2B66]" data-testid="mr-multi-date-count">
-                        {multiDates.length} selected
-                      </span>
-                    )}
-                  </div>
-                  {(() => {
-                    const dates = isDrop
-                      ? (zoneSnap?.drop_dates || [])
-                      : dateOptions;
-                    const hasSpecial = specialDates.length > 0;
-                    if (dates.length === 0 && !hasSpecial) {
-                      return (
-                        <div className="p-3 bg-[#F4C7B9] text-[#7A2E18] text-xs rounded-md">
-                          {isDrop
-                            ? "No drop point mapped to your zone yet. Please contact admin."
-                            : "Your zone has no schedule mapped. Please contact admin or choose High/Emergency service."}
-                        </div>
-                      );
-                    }
+                )}
+              </div>
+              {specialDates.length > 0 && !isDrop && (
+                <section className="rounded-[18px] border border-[#DDD6FE] bg-[#F5F3FF] p-3 space-y-2" data-testid="mr-special-dates">
+                  <div className="text-[13px] font-semibold text-[#5B21B6] flex items-center gap-1.5"><Calendar size={14}/>Special collection days for your zone</div>
+                  {specialDates.map((r) => {
+                    const list = r.dates || [];
+                    const anySel = list.length > 1 && f.preferred_date === list[0] && (f.description || "").includes(`[Any of: ${list.join(", ")}]`);
                     return (
-                      <>
-                        {dates.length > 0 && (
-                          <div className="grid grid-cols-2 gap-2">
-                            {dates.map(d => {
-                              const isBooked = bookedDates.has(d);
-                              const isSelected = multiDateMode
-                                ? multiDates.includes(d)
-                                : f.preferred_date === d;
-                              const onPick = () => {
-                                if (isBooked) return;
-                                if (multiDateMode) {
-                                  setMultiDates(cur => cur.includes(d)
-                                    ? cur.filter(x => x !== d)
-                                    : [...cur, d].slice(0, 6));
-                                } else {
-                                  setF(s => ({ ...s, preferred_date: d,
-                                                 description: _stripAnyOfMarker(s.description) }));
-                                }
-                              };
-                              return (
-                                <button key={d} onClick={onPick} disabled={isBooked}
-                                        data-testid={`mr-date-${d}`}
-                                        title={isBooked ? "You've already booked this date" : ""}
-                                        className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${
-                                          isBooked
-                                            ? "border-[#E5E2D9] bg-[#F7F6F2] text-[#8A8780] cursor-not-allowed line-through"
-                                            : isSelected
-                                              ? (multiDateMode
-                                                  ? "border-[#0B2B66] bg-[#EAF0FF] text-[#0B2B66]"
-                                                  : "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626]")
-                                              : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                                  {multiDateMode && !isBooked && (
-                                    <span className={`h-3 w-3 rounded-sm border ${isSelected ? "bg-[#0B2B66] border-[#0B2B66]" : "border-[#8A8780]"} inline-flex items-center justify-center`}>
-                                      {isSelected && <CheckCircle size={10} weight="fill" color="white"/>}
-                                    </span>
-                                  )}
-                                  <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-                                  {isBooked && <span className="ml-auto text-[9px] uppercase tracking-wider">booked</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
+                      <div key={r.id} className="bg-white rounded-xl p-2.5">
+                        <div className="text-[13px] font-semibold text-[#111827]">{r.title}</div>
+                        {r.notes && <div className="text-[12px] text-[#6B7280] whitespace-pre-wrap">{r.notes}</div>}
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {list.map((d) => (
+                            <button key={d} type="button" data-testid={`mr-scd-${d}`} onClick={() => setF((s) => ({ ...s, preferred_date: d, description: _stripAnyOfMarker(s.description) }))}
+                                    className={`text-[12px] px-2.5 h-8 rounded-lg border ${f.preferred_date === d && !anySel ? "bg-[#5B21B6] text-white border-[#5B21B6]" : "border-[#DDD6FE] text-[#5B21B6]"}`}>
+                              {fmtD(d, { weekday: "short", day: "numeric", month: "short" })}
+                            </button>
+                          ))}
+                        </div>
+                        {list.length > 1 && (
+                          <button type="button" data-testid={`mr-scd-any-${r.id}`}
+                                  onClick={() => setF((s) => { const note = `[Any of: ${list.join(", ")}] Admin will notify the exact collection day.`; const ex = _stripAnyOfMarker(s.description); return { ...s, preferred_date: list[0], description: ex ? `${ex}\n${note}` : note }; })}
+                                  className={`mt-2 text-[12px] px-2.5 h-8 rounded-lg border ${anySel ? "bg-[#5B21B6] text-white border-[#5B21B6]" : "border-[#5B21B6] text-[#5B21B6]"}`}>
+                            {anySel ? "Any date · we'll tell you the exact day" : `Any of these ${list.length} dates`}
+                          </button>
                         )}
-                        {dates.length === 0 && hasSpecial && (
-                          <div className="p-3 bg-[#FBF6E0] border border-[#E5DAB7] text-[#7A5A11] text-xs rounded-md">
-                            Your zone has no regular schedule — pick a Special Collection Date below,
-                            or choose High/Emergency service.
-                          </div>
-                        )}
-                      </>
+                      </div>
                     );
-                  })()}
-
-                  {/* Special Collection Days — surfaces whenever the customer's
-                      zone is part of a Special Health Zone with upcoming dates,
-                      in addition to (or in place of) the regular grid above. */}
-                  {specialDates.length > 0 && !isDrop && (
-                    <div className="mt-4 rounded-md border border-[#3B2C7F]/25 bg-[#F7F5FE] p-3"
-                         data-testid="mr-special-dates">
-                      <div className="text-[10px] uppercase tracking-[0.2em] text-[#3B2C7F] font-semibold flex items-center gap-1 mb-2">
-                        <Calendar size={11}/> Special collection days for your zone
-                      </div>
-                      <div className="space-y-3">
-                        {specialDates.map(r => {
-                          const dateList = r.dates || [];
-                          const allSelected = dateList.length > 1
-                            && f.preferred_date === dateList[0]
-                            && (f.description || "").includes(`[Any of: ${dateList.join(", ")}]`);
-                          return (
-                            <div key={r.id} className="bg-white rounded border border-[#3B2C7F]/15 p-2.5">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-sm font-medium text-[#1A1A1A]">{r.title}</span>
-                                {(r.special_zones || []).map(sz => (
-                                  <span key={sz.id}
-                                        className="text-[9px] uppercase tracking-[0.1em] bg-[#F0EDF7] border border-[#3B2C7F]/25 text-[#3B2C7F] px-1.5 py-0.5 rounded">
-                                    ◆ {sz.name}
-                                  </span>
-                                ))}
-                              </div>
-                              {r.notes && (
-                                <div className="text-[11px] text-[#5C5A55] mt-1 whitespace-pre-wrap">{r.notes}</div>
-                              )}
-                              <div className="flex flex-wrap gap-1.5 mt-2">
-                                {dateList.map(d => (
-                                  <button key={d}
-                                          data-testid={`mr-scd-${d}`}
-                                          onClick={() => setF(s => ({
-                                            ...s,
-                                            preferred_date: d,
-                                            description: _stripAnyOfMarker(s.description),
-                                          }))}
-                                          className={`text-[11px] font-mono px-2 h-7 rounded border transition-colors ${f.preferred_date === d && !allSelected ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "bg-white text-[#3B2C7F] border-[#3B2C7F]/30 hover:bg-[#F0EDF7]"}`}>
-                                    {new Date(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-                                  </button>
-                                ))}
-                              </div>
-                              {dateList.length > 1 && (
-                                <button type="button"
-                                        data-testid={`mr-scd-any-${r.id}`}
-                                        onClick={() => setF(s => {
-                                          const note = `[Any of: ${dateList.join(", ")}] Admin will notify the exact collection day.`;
-                                          const existing = _stripAnyOfMarker(s.description);
-                                          return {
-                                            ...s,
-                                            preferred_date: dateList[0],
-                                            description: existing ? `${existing}\n${note}` : note,
-                                          };
-                                        })}
-                                        className={`mt-2 inline-flex items-center gap-1 text-[11px] px-2.5 h-7 rounded border transition-colors ${allSelected ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "border-[#3B2C7F] text-[#3B2C7F] hover:bg-[#F0EDF7]"}`}>
-                                  {allSelected ? "✓ Any date · admin will notify" : `Select all ${dateList.length} dates — admin will notify exact day`}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2">
-                  <Clock size={14} weight="fill"/>
-                  <span>Admin will confirm the date for {f.priority} priority requests.</span>
-                </div>
+                  })}
+                </section>
               )}
-
-              {/* Extra Charges section intentionally hidden for customer flow
-                  — priority-linked surcharges are shown auto-applied in the
-                  Bill Summary below. */}
-
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Notes (optional)</div>
-                <textarea value={f.description} onChange={e => setF(s => ({ ...s, description: e.target.value }))}
-                          rows={2} data-testid="mr-notes" placeholder="Any special instructions…"
-                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
-              </div>
-
-              {/* FULL BILL */}
-              {bill && (
-                <div className="bg-white border-2 border-[#DC2626] rounded-md p-4" data-testid="mr-bill">
-                  <div className="flex items-center gap-2 mb-2">
-                    <CurrencyInr size={14} weight="fill" color="#DC2626"/>
-                    <div className="font-heading text-sm">Bill Summary</div>
-                  </div>
-                  <div className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-[#5C5A55]">Package — {bill.package.name}</span>
-                      <span className="font-mono">₹{bill.package_price.toFixed(2)}</span>
-                    </div>
-                    {bill.charges.map(ch => (
-                      <div key={ch.id} className="flex justify-between" data-testid={`mr-bill-row-${ch.type}`}>
-                        <span className="text-[#5C5A55]">
-                          {ch.description}
-                          {ch.auto && <span className="ml-1 text-[9px] text-[#8A8780]">(auto · {bill.priority})</span>}
-                        </span>
-                        <span className="font-mono">₹{ch.amount.toFixed(2)}</span>
-                      </div>
-                    ))}
-                    <div className="border-t border-[#E5E2D9] pt-1.5 mt-1.5 flex justify-between font-semibold text-sm">
-                      <span>Total</span>
-                      <span className="font-mono text-[#DC2626]" data-testid="mr-bill-total">₹{bill.total.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            </>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="sticky bottom-0 bg-white p-4 border-t border-[#E5E2D9] flex justify-between gap-3">
-          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">
-            Step {step} / {totalSteps}
+          <label className="block">
+            <span className="text-[14px] text-[#111827]">Notes <span className="text-[#6B7280]">(Optional)</span></span>
+            <textarea value={f.description} onChange={(e) => setF((s) => ({ ...s, description: e.target.value }))} rows={2} data-testid="mr-notes" placeholder="Any special instructions…"
+                      className="mt-1 w-full px-3 py-2.5 border border-[#E5E7EB] rounded-xl text-[14px] focus:outline-none focus:border-[#E11D2E]"/>
+          </label>
+          {bill && (
+            <section className={`${card} p-4 space-y-2 text-[13px]`} data-testid="mr-bill">
+              <div className="font-display font-bold text-[17px] text-[#0B1340]">Payment Summary</div>
+              <Row icon={PackageI} label={`Package Amount (${bill.package.name})`} value={`₹${bill.package_price.toFixed(0)}`}/>
+              <Row icon={Clock} label={`Priority Charge (${titleCase(bill.priority || f.priority)})`} value={`₹${prioCharge.toFixed(0)}`} testid="mr-bill-row-priority"/>
+              {otherCharges.map((ch) => <Row key={ch.id} icon={CurrencyInr} label={ch.description} value={`₹${ch.amount.toFixed(0)}`} testid={`mr-bill-row-${ch.type}`}/>)}
+              <Row icon={Receipt} label="Previous Dues" value={dueAmt > 0 ? <Link to="/me/dues" className="text-[#E11D2E] font-semibold inline-flex items-center gap-0.5" data-testid="mr-bill-dues">₹{dueAmt.toLocaleString("en-IN")} · View <CaretRight size={12}/></Link> : "₹0"}/>
+              <Row icon={Wallet} label="Wallet Balance" value={<span className="text-[#16A34A] font-semibold" data-testid="mr-bill-wallet">₹{(walletBalance || 0).toLocaleString("en-IN")}</span>}/>
+              <div className="border-t border-[#F3F4F6] pt-2 flex items-center">
+                <span className="flex-1 font-display font-bold text-[16px]">Total Payable{multiDateMode && multiDates.length > 1 ? ` × ${multiDates.length}` : ""}</span>
+                <span className="font-display font-black text-[22px] text-[#E11D2E]" data-testid="mr-bill-total">₹{((bill.total || 0) * (multiDateMode ? Math.max(multiDates.length, 1) : 1)).toFixed(0)}</span>
+              </div>
+              <div className="text-[11px] text-[#7A2E18] bg-[#FFF1F2] rounded-lg p-2 leading-snug" data-testid="mr-confirm-excess-note">Extra quantity beyond the package allowance is charged separately on the final bill after collection.</div>
+            </section>
+          )}
+          <div className={`text-[12px] rounded-xl p-2.5 flex items-center gap-2 ${walletLoading ? "bg-[#F3F4F6] text-[#4B5563]" : walletOK ? "bg-[#ECFDF5] text-[#166534]" : "bg-[#FEE2E2] text-[#7A2E18]"}`} data-testid="mr-wallet-status">
+            <Wallet size={16}/>
+            <span className="flex-1">{walletLoading ? "Checking wallet balance…" : walletOK ? `Wallet ₹${(walletBalance || 0).toFixed(0)} · ready to book` : `Minimum ₹${MIN_WALLET_BALANCE} wallet balance needed · you have ₹${(walletBalance || 0).toFixed(0)}`}</span>
+            {!walletLoading && !walletOK && <Link to="/me/wallet" data-testid="mr-wallet-topup-link" className="font-semibold underline">Top up</Link>}
           </div>
-          {step < 3 ? (
-            <button onClick={goNext} disabled={!canNext} data-testid="mr-next"
-                    className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-              Continue<ArrowRight size={14}/>
+          <div className="grid grid-cols-2 gap-3">
+            {!multiDateMode && (
+              <button type="button" onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
+                      className="h-12 rounded-2xl bg-[#E11D2E] text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 shadow-[0_8px_18px_rgba(225,29,46,0.3)] disabled:opacity-40 active:scale-95 transition-transform">
+                <CheckCircle size={18}/>{busy ? "Submitting…" : "Confirm Booking"}
+              </button>
+            )}
+            <button type="button" onClick={submitAndPay} disabled={busy || !walletOK || (multiDateMode && multiDates.length < 2)} data-testid="mr-pay-book"
+                    className={`h-12 rounded-2xl bg-[#0B1340] text-white font-semibold text-[15px] inline-flex items-center justify-center gap-2 disabled:opacity-40 active:scale-95 transition-transform ${multiDateMode ? "col-span-2" : ""}`}>
+              <CreditCard size={18}/>{busy ? "Redirecting…" : multiDateMode ? `Pay & Book · ${multiDates.length} dates` : "Pay & Book"}
             </button>
-          ) : (
-            <div className="flex flex-col gap-2 items-stretch flex-1">
-              {/* Iter 201 · Wallet balance banner — always visible on
-                    Step 3 so the customer sees the minimum balance
-                    requirement before tapping either action. */}
-              <div className={`text-[11px] rounded p-2 border flex items-center justify-between gap-2 ${
-                walletLoading
-                  ? "bg-[#F7F6F2] border-[#E5E2D9] text-[#5C5A55]"
-                  : walletOK
-                    ? "bg-[#EFF3EE] border-[#C8E6C9] text-[#1B5E20]"
-                    : "bg-[#FEE2E2] border-[#F4C7B9] text-[#7A2E18]"
-              }`} data-testid="mr-wallet-status">
-                <span>
-                  {walletLoading
-                    ? "Checking wallet balance…"
-                    : walletOK
-                      ? `Wallet balance ₹${(walletBalance || 0).toFixed(0)} · ready to book`
-                      : `Minimum ₹${MIN_WALLET_BALANCE} balance required · you have ₹${(walletBalance || 0).toFixed(0)}`}
-                </span>
-                {!walletLoading && !walletOK && (
-                  <a href="/me/wallet"
-                      data-testid="mr-wallet-topup-link"
-                      className="text-[10px] uppercase tracking-wider underline font-semibold hover:no-underline">
-                    Top up
-                  </a>
-                )}
-              </div>
-              <div className="text-[10px] text-[#7A2E18] bg-[#FEE2E2] border border-[#F4C7B9] rounded p-2 leading-snug"
-                    data-testid="mr-confirm-excess-note">
-                <strong>Note:</strong> If the quantity of waste collected exceeds
-                the quantity included in the selected package, the additional
-                quantity will be charged separately. The applicable
-                extra-quantity charges will be added to the final bill after
-                the collection is completed.
-              </div>
-              <DueBanner client={custApi} url="/me/dues" testid="mr-due-banner"/>
-              <div className="flex flex-col sm:flex-row gap-3 justify-stretch">
-                {!multiDateMode && (
-                  <div className="flex-1 flex flex-col gap-1.5">
-                    <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
-                             className="h-11 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 w-full">
-                      <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
-                    </button>
-                    <div className="text-[10px] text-[#7A5A11] flex items-start gap-1 leading-snug"
-                          data-testid="mr-confirm-hint">
-                      <WarningCircle size={11} weight="fill" className="mt-0.5 shrink-0 text-[#B45309]"/>
-                      <span>Service confirmation is subject to slot availability.</span>
-                    </div>
-                  </div>
-                )}
-                <div className="flex-1 flex flex-col gap-1.5">
-                  <button onClick={submitAndPay}
-                           disabled={busy || !walletOK || (multiDateMode && multiDates.length < 2)}
-                           data-testid="mr-pay-book"
-                           title={multiDateMode && multiDates.length < 2
-                             ? "Pick at least 2 dates for multi-date booking"
-                             : "Pay via Razorpay and reserve your slot now"}
-                           className="h-11 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 w-full">
-                    {busy ? "Redirecting…"
-                      : multiDateMode
-                        ? `Pay & Book · ${multiDates.length} ${multiDates.length === 1 ? "date" : "dates"} · ₹${(((bill?.total || 0)) * multiDates.length).toFixed(0)}`
-                        : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
-                  </button>
-                  <div className="text-[10px] text-[#1B4E99] flex items-start gap-1 leading-snug"
-                        data-testid="mr-pay-book-hint">
-                    <ShieldCheck size={11} weight="fill" className="mt-0.5 shrink-0 text-[#0B2B66]"/>
-                    <span>Secure your pickup in advance to avoid delays and ensure timely service.</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          </div>
+          <div className="text-[12px] text-[#6B7280] flex items-center justify-center gap-1.5" data-testid="mr-confirm-hint"><WarningCircle size={14} weight="fill" className="text-[#F59E0B]"/>Service confirmation is subject to slot availability.</div>
+          <DueBanner client={custApi} url="/me/dues" testid="mr-due-banner"/>
         </div>
+      )}
+
+      {step < 3 && (
+        <div className="fixed z-30 bottom-[84px] left-1/2 -translate-x-1/2 w-full max-w-[460px] px-4 py-3 bg-white/95 backdrop-blur border-t border-[#F3F4F6] flex items-center gap-3" data-testid="mr-footer">
+          <div className="flex-1">
+            <div className="text-[14px] text-[#374151]">Step {step} of {totalSteps}</div>
+            <div className="flex gap-1.5 mt-1">{[1, 2, 3].map((n) => <span key={n} className={`w-2 h-2 rounded-full ${n <= step ? "bg-[#E11D2E]" : "bg-[#E5E7EB]"}`}/>)}</div>
+          </div>
+          <button type="button" onClick={goNext} disabled={!canNext} data-testid="mr-next"
+                  className="h-12 px-7 rounded-2xl bg-[#E11D2E] text-white font-semibold text-[16px] inline-flex items-center gap-2 shadow-[0_8px_18px_rgba(225,29,46,0.3)] disabled:opacity-40 active:scale-95 transition-transform">
+            Continue <ArrowRight size={18}/>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const WizHero = ({ title, sub, img }) => (
+  <section className="relative min-h-[132px] flex items-center">
+    <div className="w-[62%] relative z-10">
+      <h1 className="font-display font-black text-[26px] leading-[1.1] text-[#0B1340]">{title}</h1>
+      <p className="mt-1.5 text-[13px] text-[#4B5563] leading-snug">{sub}</p>
+    </div>
+    <img src={img} alt="" className="absolute right-0 top-0 w-[38%] max-w-[170px] h-[130px] object-contain pointer-events-none"/>
+  </section>
+);
+
+const Row = ({ icon: I, label, value, testid }) => (
+  <div className="flex items-center gap-2" data-testid={testid}>
+    <I size={16} className="text-[#6B7280] shrink-0"/><span className="flex-1 text-[#374151] truncate">{label}</span><span className="font-semibold text-[#111827]">{value}</span>
+  </div>
+);
+
+const pkgAllowances = (p) => {
+  if ((p.category_allowances || []).length) return p.category_allowances;
+  const g = {};
+  (p.items || []).forEach((i) => {
+    if (i.allowed_quantity == null && i.excess_rate == null) return;
+    const k = i.category || i.name || "—";
+    g[k] = g[k] ? { ...g[k], allowed_quantity_kg: g[k].allowed_quantity_kg + Number(i.allowed_quantity || 0) }
+      : { category: k, allowed_quantity_kg: Number(i.allowed_quantity || 0), excess_rate_per_kg: Number(i.excess_rate || 0) };
+  });
+  return Object.values(g);
+};
+
+function PackageCard({ p, selected, open, onToggleInfo, onSelect }) {
+  const al = pkgAllowances(p);
+  const isBiomed = /bio[- ]?med|d[-\s]?bmw|medical|bmw/i.test(`${p.name || ""} ${(p.waste_categories || []).join(" ")} ${(p.items || []).map((w) => w.category || "").join(" ")}`);
+  return (
+    <div className={`rounded-[22px] border-2 overflow-hidden transition-colors ${selected ? "border-[#E11D2E]" : "border-[#FECACA]"}`} data-testid={`mr-pkg-${p.id}`}>
+      <div className="flex items-start gap-3 p-4 bg-gradient-to-r from-[#FFF1F2] to-white">
+        <PackageI size={28} className="text-[#E11D2E] shrink-0" weight="duotone"/>
+        <div className="flex-1 min-w-0">
+          <div className="font-display font-black text-[19px] text-[#0B1340] truncate">{p.name}</div>
+          <span className="inline-block mt-1 px-2.5 py-0.5 rounded-lg bg-[#FEE2E2] text-[#E11D2E] text-[11px] font-bold uppercase tracking-wider" data-testid={`mr-pkg-fulfil-${p.id}`}>{(p.service_category_type || "home_service").replace(/_/g, " ")}</span>
+        </div>
+        <div className="text-right shrink-0"><div className="font-display font-black text-[22px] text-[#0B1340]">₹{Number(p.price).toFixed(0)}</div><div className="text-[12px] text-[#6B7280]">onwards</div></div>
+      </div>
+      <div className="p-3 space-y-3">
+        {p.description && <div className="text-[12px] text-[#4B5563] whitespace-pre-line px-1" data-testid={`mr-pkg-desc-${p.id}`}>{p.description}</div>}
+        {al.length > 0 && (
+          <div className="rounded-xl bg-[#F9FAFB] divide-y divide-[#F3F4F6]" data-testid={`mr-pkg-allowance-${p.id}`}>
+            {al.map((a) => (
+              <div key={a.category} className="grid grid-cols-2 gap-2 px-3 py-2">
+                <div><div className="text-[11px] text-[#6B7280]">Included Quantity</div><div className="text-[13px] font-semibold text-[#111827]">{a.category} | {a.allowed_quantity_kg} kg included</div></div>
+                <div className="border-l border-[#E5E7EB] pl-3"><div className="text-[11px] text-[#6B7280]">Extra Quantity Charge</div><div className="text-[14px] font-bold text-[#E11D2E]">₹{Number(a.excess_rate_per_kg || 0).toFixed(0)}/kg</div></div>
+              </div>
+            ))}
+          </div>
+        )}
+        {isBiomed && (
+          <div className="rounded-xl border border-[#F3F4F6]">
+            <button type="button" onClick={onToggleInfo} data-testid={`mr-pkg-bag-info-${p.id}`} className="w-full flex items-start gap-2 p-3 text-left">
+              <ShoppingBag size={20} className="text-[#0B1340] shrink-0"/>
+              <span className="flex-1"><span className="block text-[14px] font-semibold text-[#111827]">Bag & packaging requirements</span>
+                <span className="block text-[12px] text-[#6B7280]">Use a QR-coded, non-chlorinated 55-micron biohazard bag and pack the waste properly.</span></span>
+              {open ? <CaretUp size={16}/> : <CaretDown size={16}/>}
+            </button>
+            {open && (
+              <div className="px-3 pb-3 text-[12px] text-[#7A2E18] leading-snug" data-testid={`mr-pkg-biohazard-note-${p.id}`}>
+                Biohazard bag and packing charges apply if the required bags are not bought from us or the waste is not packed properly. Order your bags in advance and keep the waste ready at the collection time.
+              </div>
+            )}
+          </div>
+        )}
+        <button type="button" onClick={onSelect} data-testid={`mr-pkg-select-${p.id}`}
+                className={`w-full h-11 rounded-xl border-2 border-[#E11D2E] font-semibold text-[15px] inline-flex items-center justify-center gap-2 transition-colors ${selected ? "bg-[#E11D2E] text-white" : "text-[#E11D2E] bg-white"}`}>
+          <CheckCircle size={18} weight={selected ? "fill" : "regular"}/>{selected ? "Selected" : "Select this package"}
+        </button>
       </div>
     </div>
   );
