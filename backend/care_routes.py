@@ -3,6 +3,7 @@ polling, chat), Consult-now instant pool with auto-refund, e-prescriptions, pres
 refill reminders, commission/GST, live board and settlements."""
 import asyncio
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -56,9 +57,9 @@ def _today() -> str:
 # ───────────────────────── commission / GST (used by order + booking flows)
 async def money_split(tid: str, partner: dict, amount: float) -> dict:
     s = await care_settings(tid)
-    kind = "doctor" if partner.get("subcategory") == "doctor" else "lab" if partner.get("subcategory") == "lab" else "pharmacy"
+    kind = partner.get("subcategory")
     pct = partner.get("care_commission_pct")
-    pct = float(pct if pct is not None else s["commission"].get(kind, 0))
+    pct = float(pct if pct is not None else s["commission"].get(kind, 0) if kind in ("doctor", "lab", "pharmacy") else 0)
     comm = round(amount * pct / 100, 2)
     gst = round(comm * float(s["gst_rate"]) / 100, 2) if s["gst_enabled"] and not partner.get("gst_not_applicable") else 0.0
     return {"gross": round(amount, 2), "commission_pct": pct, "commission": comm, "gst": gst, "partner_net": round(amount - comm - gst, 2)}
@@ -364,7 +365,7 @@ class InstantIn(BaseModel):
 async def instant_meta(cust: dict = Depends(get_current_customer)):
     s = await care_settings(cust["tenant_id"])
     fresh = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
-    online = await db.doctor_profiles.find({"instant_online": True, "instant_seen_at": {"$gte": fresh}}, {"_id": 0, "specialty": 1, "fee_instant": 1, "fee_teleconsult": 1}).to_list(500)
+    online = await db.doctor_profiles.find({"partner_id": {"$in": await _tenant_doctors(cust["tenant_id"])}, "instant_online": True, "instant_seen_at": {"$gte": fresh}}, {"_id": 0, "specialty": 1, "fee_instant": 1, "fee_teleconsult": 1}).to_list(500)
     by = {sp: [o for o in online if (o.get("specialty") or "").lower() == sp.lower()] for sp in s["instant_specialties"]}
     band = s.get("fee_bands", {})
     return {"enabled": s["instant_enabled"] and s["tele_enabled"], "wait_min": s["instant_wait_min"], "online_total": len(online),
@@ -394,7 +395,7 @@ async def instant_create(body: InstantIn, cust: dict = Depends(get_current_custo
 
 async def _refund_instant(b: dict, why: str):
     r = await db.health_bookings.find_one_and_update({"id": b["id"], "status": "searching"},
-                                                     {"$set": {"status": "cancelled", "details.cancel_reason": why, "updated_at": now_iso()}})
+                                                     {"$set": {"status": "cancelled", "partner_name": None, "details.cancel_reason": why, "updated_at": now_iso()}})
     if not r or r.get("payment_status") != "paid":
         return
     from customer_wallet_routes import _credit
@@ -405,6 +406,10 @@ async def _refund_instant(b: dict, why: str):
         await db.health_bookings.update_one({"id": r["id"]}, {"$set": {"payment_status": "refunded", "refund": {"amount": amt, "to": "wallet", "reason": why, "at": now_iso()}}})
         await notify_customer(tenant_id=r["tenant_id"], customer_id=r["customer_id"], event="consult_refunded", dedupe_key=f"crf:{r['id']}",
                               link="/me/wallet", ref_type="health_booking", ref_id=r["id"], ref_no=r["no"], amount=amt)
+
+
+async def _tenant_doctors(tid: str) -> list:
+    return [x["id"] async for x in db.service_partners.find({"tenant_id": tid, "subcategory": "doctor", "is_active": True}, {"_id": 0, "id": 1})]
 
 
 def _paid_at(b: dict) -> str:
@@ -460,7 +465,7 @@ async def doc_incoming(ctx: dict = Depends(get_current_partner)):
         return {"online": False, "incoming": []}
     s = await care_settings(p["tenant_id"])
     rows = await db.health_bookings.find({"tenant_id": p["tenant_id"], "status": "searching", "payment_status": "paid",
-                                          "details.specialty": {"$regex": f"^{prof.get('specialty', '')}$", "$options": "i"},
+                                          "details.specialty": {"$regex": f"^{re.escape(prof.get('specialty') or '')}$", "$options": "i"},
                                           "details.passed_by": {"$ne": p["id"]}}, {"_id": 0}).to_list(20)
     live = []
     for b in rows:
@@ -480,8 +485,12 @@ async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(get_current_pa
         return {"ok": True}
     if act != "accept":
         raise HTTPException(400, "Unknown action")
+    prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0, "instant_online": 1, "specialty": 1}) or {}
+    if not prof.get("instant_online"):
+        raise HTTPException(400, "Go online to accept instant consults")
     r = await db.health_bookings.find_one_and_update(
-        {"id": bid, "status": "searching", "payment_status": "paid"},
+        {"id": bid, "tenant_id": p["tenant_id"], "status": "searching", "payment_status": "paid",
+         "details.specialty": {"$regex": f"^{re.escape(prof.get('specialty') or '')}$", "$options": "i"}},
         {"$set": {"status": "confirmed", "partner_id": p["id"], "partner_name": p["name"], "details.accepted_at": now_iso(), "updated_at": now_iso()},
          "$push": {"timeline": {"status": "confirmed", "at": now_iso(), "note": f"Accepted by {p['name']}"}}}, return_document=True)
     if not r:
@@ -691,6 +700,8 @@ def _quote_total(body: QuoteIn) -> float:
 
 
 async def _save_quote(rx: dict, body: QuoteIn, by: str):
+    if rx.get("fulfilment") == "pickup":
+        body.delivery_fee = 0
     total = _quote_total(body)
     await db.prescriptions.update_one({"id": rx["id"]}, {"$set": {"quote": {**body.model_dump(), "total": total, "by": by, "at": now_iso()},
                                                                  "quote_amount": total, "reply_note": body.note, "status": "quoted", "updated_at": now_iso()},
@@ -806,11 +817,28 @@ async def admin_care_settings(user: dict = Depends(OPS)):
 @admin_router.put("/settings")
 async def admin_care_settings_save(body: dict, user: dict = Depends(require_roles("superadmin", "admin"))):
     clean = {k: body[k] for k in DEFAULTS if k in body}
-    for k in ("instant_wait_min", "followup_days", "call_limit_min", "refill_days_before"):
-        if k in clean and not (0 <= int(clean[k]) <= 60):
-            raise HTTPException(400, f"{k} must be between 0 and 60")
-    if "gst_rate" in clean and not (0 <= float(clean["gst_rate"]) <= 28):
-        raise HTTPException(400, "GST rate must be between 0 and 28")
+    try:
+        for k in ("instant_wait_min", "followup_days", "call_limit_min", "refill_days_before"):
+            if k in clean:
+                clean[k] = int(clean[k])
+                if not 0 <= clean[k] <= 60:
+                    raise HTTPException(400, f"{k} must be between 0 and 60")
+        if "gst_rate" in clean:
+            clean["gst_rate"] = float(clean["gst_rate"])
+            if not 0 <= clean["gst_rate"] <= 28:
+                raise HTTPException(400, "GST rate must be between 0 and 28")
+        if "commission" in clean:
+            clean["commission"] = {k: float(v) for k, v in dict(clean["commission"]).items() if k in ("pharmacy", "lab", "doctor")}
+            if any(not 0 <= v <= 100 for v in clean["commission"].values()):
+                raise HTTPException(400, "Commission must be between 0 and 100")
+        for k in ("instant_specialties", "blocked_tele_categories"):
+            if k in clean:
+                clean[k] = [str(x).strip()[:60] for x in list(clean[k]) if str(x).strip()][:40]
+        for k in ("op_enabled", "tele_enabled", "instant_enabled", "pay_at_clinic", "refill_enabled", "op_whatsapp", "gst_enabled", "tv_enabled"):
+            if k in clean:
+                clean[k] = bool(clean[k])
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Settings contain an invalid value")
     if "video_provider" in clean and clean["video_provider"] not in ("builtin", "paid"):
         raise HTTPException(400, "video_provider must be builtin or paid")
     cur = await care_settings(user["tenant_id"])
@@ -822,7 +850,7 @@ async def admin_care_settings_save(body: dict, user: dict = Depends(require_role
 async def admin_board(user: dict = Depends(OPS)):
     tid = user["tenant_id"]
     fresh = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
-    online = await db.doctor_profiles.find({"instant_online": True, "instant_seen_at": {"$gte": fresh}}, {"_id": 0, "partner_id": 1, "specialty": 1}).to_list(300)
+    online = await db.doctor_profiles.find({"partner_id": {"$in": await _tenant_doctors(tid)}, "instant_online": True, "instant_seen_at": {"$gte": fresh}}, {"_id": 0, "partner_id": 1, "specialty": 1}).to_list(300)
     q = {"tenant_id": tid, "type": "doctor"}
     searching = await db.health_bookings.find({**q, "status": "searching", "payment_status": "paid"}, {"_id": 0, "no": 1, "created_at": 1, "details.specialty": 1}).to_list(50)
     return {
@@ -860,9 +888,9 @@ async def admin_settlements(frm: Optional[str] = None, to: Optional[str] = None,
     oq = {"tenant_id": tid, "status": {"$nin": ["cancelled", "rejected"]}, **({"created_at": rng} if rng else {})}
     async for o in db.partner_orders.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "total": 1, "payment_method": 1, "partner_subcategory": 1}):
         await add(o["partner_id"], o["total"], o.get("payment_method") == "online", o.get("partner_subcategory"))
-    async for b in db.health_bookings.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "amount": 1, "type": 1, "payment_method": 1}):
-        await add(b.get("partner_id"), b.get("amount"), b.get("payment_method") != "cash", b.get("type"))
-    paid = {x["partner_id"]: x for x in await db.care_payouts.find({"tenant_id": tid, "period": f"{frm}:{to}"}, {"_id": 0}).to_list(2000)}
+    async for b in db.health_bookings.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "amount": 1, "type": 1, "details.payment_method": 1}):
+        await add(b.get("partner_id"), b.get("amount"), (b.get("details") or {}).get("payment_method") not in ("clinic", "cash"), b.get("type"))
+    paid = {x["partner_id"]: x for x in await db.care_payouts.find({"tenant_id": tid, "period": f"{frm or 'all'}:{to or 'all'}"}, {"_id": 0}).to_list(2000)}
     rows = [{**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "payout": paid.get(a["partner_id"])} for a in agg.values()]
     return {"rows": sorted(rows, key=lambda r: -r["gross"])}
 
@@ -877,7 +905,7 @@ class PayoutIn(BaseModel):
 
 @admin_router.post("/settlements/paid")
 async def admin_mark_paid(body: PayoutIn, user: dict = Depends(require_roles("superadmin", "admin"))):
-    doc = {"tenant_id": user["tenant_id"], "partner_id": body.partner_id, "period": f"{body.frm}:{body.to}", "amount": body.amount,
+    doc = {"tenant_id": user["tenant_id"], "partner_id": body.partner_id, "period": f"{body.frm or 'all'}:{body.to or 'all'}", "amount": body.amount,
            "ref": body.ref, "paid_at": now_iso(), "by": user.get("name") or user.get("email")}
     await db.care_payouts.update_one({"tenant_id": user["tenant_id"], "partner_id": body.partner_id, "period": doc["period"]}, {"$set": doc}, upsert=True)
     return doc
@@ -889,8 +917,8 @@ async def partner_settlement(ctx: dict = Depends(get_current_partner)):
     rows = []
     async for o in db.partner_orders.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "order_no": 1, "total": 1, "created_at": 1, "payment_method": 1}).sort("created_at", -1).limit(200):
         rows.append({"ref": o["order_no"], "at": o["created_at"], "method": o.get("payment_method"), **await money_split(p["tenant_id"], p, float(o["total"]))})
-    async for b in db.health_bookings.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "no": 1, "amount": 1, "created_at": 1}).sort("created_at", -1).limit(200):
-        rows.append({"ref": b["no"], "at": b["created_at"], "method": "online", **await money_split(p["tenant_id"], p, float(b.get("amount") or 0))})
+    async for b in db.health_bookings.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "no": 1, "amount": 1, "created_at": 1, "details.payment_method": 1}).sort("created_at", -1).limit(200):
+        rows.append({"ref": b["no"], "at": b["created_at"], "method": "clinic" if (b.get("details") or {}).get("payment_method") == "clinic" else "online", **await money_split(p["tenant_id"], p, float(b.get("amount") or 0))})
     tot = {k: round(sum(r[k] for r in rows), 2) for k in ("gross", "commission", "gst", "partner_net")}
     return {"rows": rows, "totals": tot}
 

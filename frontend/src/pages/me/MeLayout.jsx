@@ -259,7 +259,7 @@ export default function MeLayout() {
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
         <PaymentDuePopup/>
-        <AlertPopup/>
+        {!location.pathname.startsWith("/me/care/") && <AlertPopup/>}
         <PushPromptSheet/>
         {healthOnly && <ProfileReminderPopup/>}
 
@@ -268,7 +268,7 @@ export default function MeLayout() {
         <LocationUpdatePrompt/>
 
         {/* ── Floating chat FAB (hidden on /chat, auto-hides while scrolling) ── */}
-        {!["/me/chat", "/me/requests", "/me/health/labs", "/me/health/ambulance", "/me/checkout", "/me/hygiene/bags", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
+        {!["/me/chat", "/me/care/", "/me/requests", "/me/health/labs", "/me/health/ambulance", "/me/checkout", "/me/hygiene/bags", "/me/care-store", "/me/pharmacy", "/me/rentals"].some((x) => location.pathname.startsWith(x)) && (
           <Link
             to="/me/chat"
             data-testid="me-chat-fab"

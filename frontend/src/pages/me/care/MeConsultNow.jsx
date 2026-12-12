@@ -52,7 +52,7 @@ export default function MeConsultNow() {
         <BackButton fallback="/me/health" />
         <div className="mt-6 rounded-3xl bg-white border p-6 text-center">
           {refunded ? (<>
-            <div className="text-lg font-semibold" data-testid="consult-now-refunded">No doctor was free right now</div>
+            <div className="text-lg font-semibold" data-testid="consult-now-refunded">{/patient/i.test(st.details?.cancel_reason || "") ? "You cancelled this consult" : "No doctor was free right now"}</div>
             <p className="text-sm text-[#666] mt-1">{st.payment_status === "refunded" ? `₹${st.amount} has been refunded to your Rescigo wallet.` : "This request was closed."}</p>
             <button className="mt-4 w-full py-3 rounded-full bg-[#DC2626] text-white" onClick={() => nav("/me/health/doctors?mode=teleconsult")} data-testid="consult-now-book-slot">Book the next video slot</button>
           </>) : unpaid ? (<>

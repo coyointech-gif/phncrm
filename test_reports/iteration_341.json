@@ -1,0 +1,51 @@
+{
+  "summary": "First test run of Rescigo Care Phase 1. Backend: wrote 26 pytest cases in /app/backend/tests/test_care_phase1.py; 25 passed and 1 failed. The failure is a 500 when a non-numeric value is saved in settings. Covered: settings validation; Consult now (meta, create, unpaid booking does not ring doctors, paid booking reaches the online doctor, accept, second accept returns 409, cancel refunds to wallet, wait_min=0 auto-refunds, unknown specialty returns 400); call signalling, chat from both sides, PNG upload and download (bytes and content-type match, no auth is refused, text/plain is refused, a pharmacy partner gets 404); e-Rx (blocked 'narcotic' returns 400, ERX number issued, booking completed, mirror prescription_id present); Rx send, quote and accept COD (unavailable line left out, total 160, commission 5% = 8, GST 1.44, partner_order saved, second accept returns 400), reorder and stop-refill; clinic queue (walk_in, empty name returns 400, checked_in, collect, second collect returns 400, call_next, recall, state, bad state returns 400, no_show); public TV shows no names or phone numbers, unknown slug returns 404; customer token page; board, reports, settlements, settlements/paid, manual refund by booking number (short reason returns 422, second refund returns 400). Frontend: all requested customer, doctor, pharmacy, TV and admin flows rendered and worked with the backend. Actual two-party WebRTC media was not verified (headless).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/crm/care/settings", "issue": "A non-numeric instant_wait_min/followup_days/call_limit_min/refill_days_before/gst_rate (e.g. 'abc') returns 500. int()/float() raise ValueError. The body is a raw dict, not a Pydantic model, so commission and instant_specialties types are also not checked."},
+      {"endpoint": "GET /api/crm/care/settlements", "issue": "Health bookings read b.get('payment_method'), but clinic fees collected at the desk are stored as details.payment_method='clinic'. Cash collected at the clinic is treated as paid online, so owed_by_partner is always 0 for clinic fees. This shows up once doctor commission is above 0."},
+      {"endpoint": "GET /api/service-partners/me/care/settlement", "issue": "Doctor bookings are always labelled method 'online', including clinic cash collections."},
+      {"endpoint": "money_split (care_routes.py:59, used by commerce_routes.py:437 for ALL partner orders)", "issue": "Any partner that is not a doctor or lab, including non-pharmacy stores and rentals, is charged the pharmacy commission (5%) and GST. Needs a deliberate mapping or a 0% default for other kinds."},
+      {"endpoint": "POST /api/service-partners/me/care/instant/{bid}/accept", "issue": "Does not check that the accepting doctor is online, has the booking's specialty, or belongs to the same tenant. Any doctor partner who knows the booking id can claim it."},
+      {"endpoint": "GET /api/me/care/instant/meta and GET /api/crm/care/board", "issue": "The doctor_profiles online query has no tenant_id filter, so online counts include other tenants' doctors. doc_incoming also builds an unescaped regex from the specialty."},
+      {"endpoint": "POST /api/crm/care/settlements/paid", "issue": "If frm/to are omitted, the period is saved as 'None:None'. The UI 'Mark paid' with no date range relies on this."},
+      {"endpoint": "POST /api/service-partners/me/care/prescriptions/{rid}/quote", "issue": "delivery_fee is accepted and charged on 'pickup' prescriptions. The UI quoted ₹80 of items + ₹20 delivery = ₹100 for a 'Pickup at store' Rx."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer /me/* (mobile)", "issues": ["Stacked in-app alert cards (Price ready, Cancelled…) sit over the page header and back button on every care page until dismissed."]},
+      {"screen": "/me/care/now after a patient cancels", "issues": ["The page says 'No doctor was free right now' even when the patient cancelled. The copy should depend on cancel_reason."]},
+      {"screen": "/me/care/consults Past tab", "issues": ["Cancelled or refunded instant consults show 'Finding a doctor…' as the doctor name."]},
+      {"screen": "/service-partner/care/consult/:bid rx-pad", "issues": ["Follow-up uses the browser's native date input (mm/dd/yyyy) instead of the shadcn calendar.", "The food select is too narrow and its text is cut off ('After fo')."]},
+      {"screen": "/op/:slug public TV", "issues": ["The 'Ask Rigo' chat widget shows on the kiosk TV display. It should be hidden on /op/*."]},
+      {"screen": "/service-partner/care incoming card", "issues": ["It shows 'Patient — {symptoms}' and no patient name or age."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_care_phase1.py", "/app/backend/tests/ui_fixture_care_phase1.py", "/app/test_reports/pytest/care_phase1.xml"],
+  "action_items": [
+    "Validate PUT /api/crm/care/settings with a Pydantic model or try/except so bad numbers return 400, not 500",
+    "Settlements: read details.payment_method for health bookings and treat 'clinic' as cash in admin_settlements and partner_settlement",
+    "Restrict money_split to the intended partner kinds (pharmacy/lab/doctor) or add an explicit default for others",
+    "Instant accept: check that the doctor is online, has the booking's specialty and is in the same tenant",
+    "Add a tenant filter to the online-doctor queries in instant_meta and admin_board; escape the specialty regex",
+    "Ignore or zero delivery_fee when fulfilment is pickup",
+    "Hide the chat widget on /op/*; use the shadcn date picker for the Rx follow-up date; fix the narrow food select; make the refund copy depend on the cancel reason"
+  ],
+  "critical_code_review_comments": [
+    "care_routes.py has 944 lines. Split it into queue, call, instant, erx, rx_quote and ops modules (guideline: under 700).",
+    "Nothing ever trims care_signals or care_chat. ICE candidates pile up per booking; add a TTL index or delete them after the call ends.",
+    "_refund_instant marks the booking cancelled, then credits the wallet in a separate step. If the process crashes between the two, the booking is cancelled but never refunded. Consider a 'refunding' intermediate state like admin_refund uses.",
+    "_chat calls datetime.fromisoformat(ended) and compares it with an aware now(). This assumes now_iso() always includes a timezone; a naive string would raise TypeError.",
+    "erx_ready, rx_quoted and the other new EVENTS are added with EVENTS.update at import time, so they only exist once care_routes has been imported."
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase1.py", "/app/backend/tests/ui_fixture_care_phase1.py"],
+  "success_rate": {"backend": "96% (25/26)", "frontend": "100% of requested flows rendered and worked (WebRTC media not verifiable headless)"},
+  "seed_data_creation": "All test data had a TEST_ prefix and was deleted by id: instant/clinic/walk-in health_bookings, care_signals and care_chat, e_prescriptions, mirror and reorder prescriptions, partner_orders, and the care_payouts test period 1999-01-01:1999-01-02. instant_wait_min is back at 5 and video_provider/gst_rate were saved at their existing values (builtin/18). Changes to data I did not create: (1) Test customer wallet (Swachh rank, 59a94cea…): pytest set payment_status='paid' directly in Mongo with no wallet debit, then the cancel, timeout and manual-refund tests each credited ₹400 back, so the wallet gained a net ₹1200 (3 health_booking_refund txns in customer_wallet_txns). The UI wallet pay followed by cancel was net zero. (2) Dr. Vikram Iyer's op_queue_state for today now has now_serving=4 and status in_session after the call_next tests. (3) Dr. Vikram is left online (instant_online=true). (4) ERX and order counters moved forward.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_care_phase1.py. It uses tokens in /root/sa_tok.txt, /root/ctok2.json, /root/doc_tok.txt and /root/ph_tok.txt, and sets payment_status directly in Mongo. For UI data run python /app/backend/tests/ui_fixture_care_phase1.py; it writes ids to /tmp/care_fx.json, and 'cleanup' as the argument removes them. Partner login needs an email OTP, so set localStorage rescigo_partner_token instead. Admin: localStorage rescigo_token plus rescigo_user (from /api/auth/me). Customer: rescigo_cust_token and rescigo_cust_user. Health Ops is at /health-services, tab text 'OP & Teleconsult'."
+}

@@ -29,7 +29,7 @@ export default function MeConsults() {
             return (
               <div key={c.id} className="rounded-2xl bg-white border p-4" data-testid={`consult-${c.id}`}>
                 <div className="flex justify-between text-sm">
-                  <b>{c.partner_name || (d.instant ? `${d.specialty} · finding doctor` : "Doctor")}</b>
+                  <b>{c.partner_name || (d.instant ? `${d.specialty} · ${c.status === "searching" ? "finding doctor" : "consult now"}` : "Doctor")}</b>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-[#F4F4F5] capitalize">{c.payment_status === "refunded" ? "refunded" : c.status.replace("_", " ")}</span>
                 </div>
                 <div className="text-xs text-[#666] mt-1">{c.no} · {d.instant ? "Consult now" : clinic ? "Clinic visit" : "Video consult"} · {d.slot_date || c.created_at.slice(0, 10)} {d.slot_time || ""}{d.token_no ? ` · Token #${d.token_no}` : ""}</div>

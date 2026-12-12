@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { ArrowLeft, Plus, Trash, VideoCamera, Phone } from "@phosphor-icons/react";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { useCareCall } from "../../lib/careCall";
+import { Calendar } from "../../components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { CallStage, CareChat } from "../../components/care/CallStage";
 
 const BLANK = { name: "", strength: "", dose: "1-0-1", food: "after", days: 5, qty: 10, category: null };
@@ -28,8 +30,8 @@ function MedRow({ m, i, set, del }) {
         )}
       </div>
       <input value={m.strength} onChange={(e) => set(i, { ...m, strength: e.target.value })} placeholder="40mg" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-strength-${i}`} />
-      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
-      <select value={m.food} onChange={(e) => set(i, { ...m, food: e.target.value })} className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-food-${i}`}>
+      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
+      <select value={m.food} onChange={(e) => set(i, { ...m, food: e.target.value })} className="col-span-3 p-1.5 border rounded text-xs" data-testid={`rx-med-food-${i}`}>
         <option value="after">After food</option><option value="before">Before food</option>
       </select>
       <input type="number" value={m.days} onChange={(e) => set(i, { ...m, days: +e.target.value })} title="Days" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-days-${i}`} />
@@ -64,7 +66,16 @@ function RxPad({ bid, onDone }) {
       <button type="button" onClick={() => setMeds([...meds, { ...BLANK }])} className="text-xs text-[#DC2626] inline-flex items-center gap-1" data-testid="rx-add-med"><Plus size={12} /> Add medicine</button>
       <input value={f.tests} onChange={(e) => setF({ ...f, tests: e.target.value })} placeholder="Lab tests (comma separated)" className="w-full p-2 border rounded-lg text-sm" data-testid="rx-tests" />
       {T("advice", "Advice")}
-      <label className="text-xs flex items-center gap-2">Follow-up <input type="date" value={f.followup_date} onChange={(e) => setF({ ...f, followup_date: e.target.value })} className="p-1.5 border rounded text-xs" data-testid="rx-followup" /></label>
+      <div className="text-xs flex items-center gap-2">Follow-up
+        <Popover>
+          <PopoverTrigger asChild><button type="button" className="p-1.5 border rounded text-xs min-w-[120px] text-left" data-testid="rx-followup">{f.followup_date || "Pick a date"}</button></PopoverTrigger>
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar mode="single" selected={f.followup_date ? new Date(f.followup_date) : undefined} disabled={(d) => d < new Date(new Date().toDateString())}
+                      onSelect={(d) => d && setF({ ...f, followup_date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })} />
+          </PopoverContent>
+        </Popover>
+        {f.followup_date && <button type="button" className="text-[#999]" onClick={() => setF({ ...f, followup_date: "" })} data-testid="rx-followup-clear">Clear</button>}
+      </div>
       <button disabled={busy} onClick={sign} className="w-full py-3 rounded-full bg-[#DC2626] text-white font-semibold disabled:opacity-50" data-testid="rx-finish-sign">{busy ? "Signing…" : "Finish & sign"}</button>
     </div>
   );

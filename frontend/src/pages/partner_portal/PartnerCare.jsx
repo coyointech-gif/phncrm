@@ -41,7 +41,7 @@ function Incoming({ online }) {
       {list.map((c) => (
         <div key={c.id} className="rounded-2xl bg-[#DC2626] text-white p-4 animate-pulse-slow" data-testid={`incoming-${c.id}`}>
           <div className="flex items-center gap-2 text-xs uppercase tracking-widest"><Bell size={14} weight="fill" /> Incoming consult · {c.specialty}</div>
-          <div className="mt-1 text-sm">{c.patient_name || "Patient"}{c.patient_age ? `, ${c.patient_age}y` : ""} — {c.reason}</div>
+          <div className="mt-1 text-sm">{c.patient || "Patient"}{c.age ? `, ${c.age}y` : ""} — {c.reason}</div>
           <div className="flex gap-2 mt-3">
             <button onClick={() => act(c.id, "accept")} className="flex-1 py-2.5 rounded-full bg-white text-[#DC2626] font-semibold" data-testid={`incoming-accept-${c.id}`}>Accept</button>
             <button onClick={() => act(c.id, "pass")} className="px-5 py-2.5 rounded-full bg-white/20" data-testid={`incoming-pass-${c.id}`}>Pass</button>
