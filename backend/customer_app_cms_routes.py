@@ -347,6 +347,9 @@ async def crm_save_menus(body: MenusIn, user: dict = Depends(get_current_user)) 
     _require_admin(user)
     existing = (await _load(user["tenant_id"]))["menus"]
     out: dict[str, list[dict]] = {}
+    keys = [m.key for m in body.top] + [m.key for m in body.bottom]
+    if len(keys) != len(set(keys)):
+        raise HTTPException(400, "Each menu needs its own name — two menus share the same key")
     for place in ("top", "bottom"):
         prev = {m["key"]: m for m in existing.get(place, [])}
         rows, seen = [], set()
@@ -357,8 +360,10 @@ async def crm_save_menus(body: MenusIn, user: dict = Depends(get_current_user)) 
             old = prev.get(m.key) or {}
             builtin = bool(old.get("builtin"))
             to = old.get("to") if builtin else m.to.strip()
-            if not builtin and m.state != "soon" and not re.fullmatch(r"/me(/[A-Za-z0-9_\-/?=&]*)?", to or ""):
+            if not builtin and m.state != "soon" and not re.fullmatch(r"/me(/[A-Za-z0-9_\-?=&]+)*/?", to or ""):
                 raise HTTPException(400, f"'{m.label}' needs an app page link starting with /me, or set it to Coming soon")
+            if not m.label.strip():
+                raise HTTPException(400, "Every menu needs a name")
             if m.icon not in MENU_ICONS:
                 raise HTTPException(400, f"Unknown icon '{m.icon}'")
             state = "on" if old.get("protected") else m.state

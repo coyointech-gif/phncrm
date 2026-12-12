@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Customer App CMS menu manager: the top service tabs and bottom nav can each be On, Off or Coming soon, and admins can add their own menus. Backend: 11 pytest tests, all passed (GET shape, customer and no-auth tokens refused, saving label/icon/state/order, built-in 'to' can't be changed, built-ins left out of the payload are kept as off, home is always on, custom-link rules, unknown icon 400, bad key and long label 422, duplicate key 400, more than 5 showing 400, /me endpoint drops off items and keeps the order, the full CMS PUT keeps the menus). Admin UI at 1920 wide: every flow passed (Always on for home, the N of 5 counter turns red past 5, Save is disabled until a change, the success toast shows, server errors show as toasts, custom rows can be added and deleted, the same name twice gets a -2 key). Customer UI at 420x900: Off items disappear and the rest spread evenly (5 columns of 77px; 3 hub tabs of 125px each), the renamed label/icon shows, Soon badges show (me-tab-soon-bookings, hub-tab-soon-rentals), the coming-soon page shows the title and note and Back works, and the custom /me/wallet tab opens /me/wallet. Menus were put back to their original state by PUT /menus with the GET captured at the start (checked equal). POST /reset was not run, so reset restoring default menus was checked by code review only.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/crm/cms/customer-app/menus", "issue": "A label of only spaces ('   ') passes min_length=1 and is saved as an empty string. For a custom menu the bottom tab then has no text and a testid of 'me-tab-'. Check the label after .strip() and return 400/422 if it is empty."},
+      {"endpoint": "PUT /api/crm/cms/customer-app/menus", "issue": "Duplicate keys are only checked within one menu, so a custom bottom item can use the key 'health' while the top menu also has 'health'. MeComingSoon finds the first match in top+bottom, so it can show the wrong label or note. Moving a built-in to the other menu also creates a custom copy while the original stays off. Check keys across both menus."},
+      {"endpoint": "PUT /api/crm/cms/customer-app/menus", "issue": "The link pattern accepts odd links like '/me//'. Low risk."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeLayout bottom nav", "issue": "The bottom-tab testid comes from the label (me-tab-{label}), so renaming a menu changes its testid (for example 'Daily Care' becomes me-tab-test-care). Use me-tab-{key} for stable tests. The Soon badge already uses the key.", "selector": "[data-testid^=me-tab-]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Off menu", "issue": "Switching a menu Off or Coming soon only hides the tab. The page can still be opened by URL or from Home tiles (with top 'hygiene' Off, /me/hygiene still loaded). This may be what the product wants, but check it with the product owner.", "affected_selectors": ["hub-tab-hygiene"]}
+    ],
+    "design_issues": [
+      {"screen": "Admin MenuManager", "issues": ["Off rows look the same as On rows (no dimming), so they are hard to scan.", "The add form keeps the last chosen state ('On') after an add. A custom menu set to On with no link is only rejected when you save (server toast), not when you add it."]},
+      {"screen": "Customer bottom nav", "issues": ["The code comment says 'Home always sits in the middle', but if an item before Home is Off, Home moves off-centre (for example to position 2 of 5). This matches the 'spread evenly' request, but the raised centre pill looks unbalanced."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter337_cms_menus.py", "/app/test_reports/pytest/iter337.xml"],
+  "action_items": [
+    "Reject labels that are empty after strip in crm_save_menus.",
+    "Check menu keys are unique across top and bottom (or scope MeComingSoon lookup by place).",
+    "Optional: use the key for the me-tab testids; dim Off rows in MenuManager."
+  ],
+  "critical_code_review_comments": [
+    "useCustomerCms keeps its cache in the module, so customers only see changes after a full reload, as the toast message says.",
+    "Before the CMS loads, applyMenus falls back to the built-in tabs, so Off tabs can flash briefly on first paint.",
+    "The visibleTabs slice(0,5) runs before the CMS page/health-only filtering. That is fine because the backend caps visible items at 5."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter337_cms_menus.py"],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None kept. The TEST_ labels and the test-x/test-wallet custom menus were saved for a short time, then the menus were put back to the original GET (checked equal).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Original menus were the defaults. Restore with PUT /api/crm/cms/customer-app/menus using the GET menus (never POST /reset). The customer AlertPopup ('Outstanding payment') blocks clicks; dismiss it with alert-popup-later. Build the admin rescigo_user with fetch('/api/auth/me') inside the page, because urllib gets 403 from the edge."
+}

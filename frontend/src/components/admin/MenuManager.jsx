@@ -11,7 +11,7 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g
 const MenuRow = ({ m, i, n, onChange, onMove, onDelete, place }) => {
   const Icon = menuIcon(m.icon);
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#F0EEE8] last:border-0" data-testid={`menu-row-${place}-${m.key}`}>
+    <div className={`flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[#F0EEE8] last:border-0 ${m.state === "off" ? "opacity-50 bg-[#FAFAF8]" : ""}`} data-testid={`menu-row-${place}-${m.key}`}>
       <div className="flex flex-col">
         <button type="button" disabled={i === 0} onClick={() => onMove(i, -1)} className="disabled:opacity-20" data-testid={`menu-up-${place}-${m.key}`}><ArrowUp size={13}/></button>
         <button type="button" disabled={i === n - 1} onClick={() => onMove(i, 1)} className="disabled:opacity-20" data-testid={`menu-down-${place}-${m.key}`}><ArrowDown size={13}/></button>
@@ -59,11 +59,12 @@ export default function MenuManager() {
   };
   const addMenu = () => {
     if (!add.label.trim()) return toast.error("Give the menu a name");
+    if (add.state !== "soon" && !/^\/me(\/|$)/.test(add.to.trim())) return toast.error("Add a page link starting with /me, or choose Coming soon");
     let key = slug(add.label);
     const all = [...menus.top, ...menus.bottom].map((m) => m.key);
     while (all.includes(key)) key = `${key}-2`.slice(0, 40);
     upd(add.place, (rows) => [...rows, { key, label: add.label.trim(), icon: add.icon, to: add.to.trim(), state: add.state, soon_note: "", builtin: false }]);
-    setAdd((a) => ({ ...a, label: "", to: "" }));
+    setAdd((a) => ({ ...a, label: "", to: "", state: "soon" }));
   };
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-4" data-testid="cms-menu-manager">
