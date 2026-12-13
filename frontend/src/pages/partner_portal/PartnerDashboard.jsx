@@ -24,6 +24,7 @@ export default function PartnerDashboard() {
   const load = async () => {
     try {
       const r = await partnerApi.get("/service-partners/me/dashboard");
+      if ((r.data?.user?.role || "") === "op_desk") { nav("/service-partner/care", { replace: true }); return; }
       setData(r.data);
     } catch (e) {
       if (e?.response?.status === 401) {
@@ -148,6 +149,12 @@ export default function PartnerDashboard() {
                 <Link to="/service-partner/care" data-testid="link-care"
                       className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium bg-[#DC2626] text-white">
                   <FirstAid size={11}/> Practice · OP & teleconsult
+                </Link>
+              )}
+              {p.subcategory === "lab" && (
+                <Link to="/service-partner/lab" data-testid="link-lab"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium bg-[#DC2626] text-white">
+                  <FirstAid size={11}/> Lab dashboard
                 </Link>
               )}
               {p.subcategory === "pharmacy" && (

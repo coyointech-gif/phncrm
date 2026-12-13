@@ -57,6 +57,8 @@ export default function MeERx() {
     <div className="px-4 py-5 font-body pb-24 space-y-4" data-testid="erx-page">
       <BackButton fallback="/me/care/consults" />
       <RxLetterhead d={d} />
+      <button onClick={async () => { const { data } = await custApi.get(`/me/care/rx/${eid}/pdf`, { responseType: "blob" }); const u = URL.createObjectURL(data); const a = document.createElement("a"); a.href = u; a.download = `${d.rx_no}.pdf`; a.click(); }}
+              className="w-full py-3 rounded-full border border-[#DC2626] text-[#DC2626] text-sm font-medium" data-testid="erx-download-pdf">Download prescription PDF</button>
       <div className="grid grid-cols-2 gap-2">
         <a href="#order" className="py-3 rounded-full bg-[#DC2626] text-white text-center text-sm font-medium" data-testid="erx-order-medicines">Order medicines</a>
         <Link to="/me/health/labs" className="py-3 rounded-full border border-[#DC2626] text-[#DC2626] text-center text-sm font-medium" data-testid="erx-book-tests">Book lab tests</Link>

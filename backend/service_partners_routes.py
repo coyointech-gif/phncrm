@@ -548,6 +548,7 @@ async def partner_dashboard(ctx: dict = Depends(get_current_partner)):
     partner = ctx["partner"]
     return {
         "partner": _public_partner(partner),
+        "user": {"role": ctx["user"].get("role") or "owner", "name": ctx["user"].get("name")},
         "kpis": {
             "orders_today": 0,
             "orders_this_month": 0,

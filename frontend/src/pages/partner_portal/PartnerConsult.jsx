@@ -1,8 +1,10 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Plus, Trash, VideoCamera, Phone } from "@phosphor-icons/react";
+import { Plus, Trash, VideoCamera, Phone, PlayCircle, Users, CheckCircle, Clock, FilePdf, GoogleLogo, Heartbeat, NotePencil, FirstAid, Pill, Warning, Flask, ChatCircle } from "@phosphor-icons/react";
+import { PartnerShell, Stat, Panel } from "../../components/partner/PartnerShell";
+import { doctorNav, useCareDash } from "./PartnerCare";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { useCareCall } from "../../lib/careCall";
 import { Calendar } from "../../components/ui/calendar";
@@ -82,47 +84,147 @@ function RxPad({ bid, onDone }) {
   );
 }
 
-/** /service-partner/care/consult/:bid — call + patient summary + prescription pad. */
-export default function PartnerConsult() {
-  const { bid } = useParams();
-  const base = `/service-partners/me/care/calls/${bid}`;
-  const call = useCareCall({ api: partnerApi, base, role: "doctor" });
-  const b = call.info?.booking, sm = call.info?.summary || {};
-  const d = b?.details || {};
-  const tele = d.mode !== "clinic";
-  const done = b?.status === "completed";
-  const go = (audio) => call.start(audio).catch((e) => toast.error(e.message || "Camera / mic blocked"));
+
+function Clinical({ bid }) {
+  const [c, setC] = useState(null);
+  const [v, setV] = useState({});
+  const [notes, setNotes] = useState("");
+  useEffect(() => { partnerApi.get(`/service-partners/me/care/consults/${bid}/clinical`).then((r) => { setC(r.data); setV(r.data.vitals || {}); setNotes(r.data.notes || ""); }).catch(() => {}); }, [bid]);
+  const save = async () => {
+    const body = { notes };
+    ["bp", "pulse", "temp", "spo2", "weight", "sugar"].forEach((k) => { if (v[k] !== undefined && v[k] !== "") body[k] = k === "bp" ? String(v[k]) : +v[k]; });
+    try { await partnerApi.put(`/service-partners/me/care/consults/${bid}/clinical`, body); toast.success("Vitals & notes saved"); } catch (e) { toast.error(fmtPartnerErr(e)); }
+  };
+  if (!c) return null;
+  const F = [["bp", "BP", "mmHg"], ["pulse", "Pulse", "bpm"], ["temp", "Temp", "°F"], ["spo2", "SpO₂", "%"], ["weight", "Weight", "kg"], ["sugar", "Sugar", "mg/dL"]];
   return (
-    <div className="min-h-screen bg-[#FAF7F5] font-body" data-testid="partner-consult">
-      <div className="max-w-6xl mx-auto px-4 py-4">
-        <Link to="/service-partner/care" className="text-sm inline-flex items-center gap-1" data-testid="consult-back"><ArrowLeft size={14} /> Today</Link>
-        <div className="mt-2 text-lg font-semibold" data-testid="consult-patient">{d.patient_name || "Patient"}{d.patient_age ? `, ${d.patient_age}y` : ""} <span className="text-xs text-[#666] font-normal">· {b?.no} · {d.instant ? "Consult now" : tele ? "Video" : `Clinic token #${d.token_no || "—"}`}</span></div>
-        <div className="text-sm text-[#666]">Reason: {d.reason || d.symptoms || "—"}</div>
-        <div className="grid lg:grid-cols-[1.1fr_1fr] gap-4 mt-3">
-          <div className="space-y-3">
-            {tele && !done && <>
-              <CallStage call={call} peerName={d.patient_name || "Patient"} />
-              {["idle", "ended"].includes(call.state) && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => go(false)} className="py-3 rounded-full bg-[#DC2626] text-white font-medium inline-flex items-center justify-center gap-2" data-testid="start-video-call"><VideoCamera size={18} /> Start video</button>
-                  <button onClick={() => go(true)} className="py-3 rounded-full border font-medium inline-flex items-center justify-center gap-2" data-testid="start-audio-call"><Phone size={18} /> Audio only</button>
-                </div>
-              )}
-            </>}
-            <div className="rounded-2xl bg-white border p-4 text-sm" data-testid="patient-summary">
-              <div className="text-xs uppercase tracking-widest text-[#999] mb-1">Health summary</div>
-              <div><b>Allergies:</b> {[].concat(sm.allergies || []).join(", ") || "—"}</div>
-              <div><b>Conditions:</b> {[].concat(sm.conditions || []).join(", ") || "—"}</div>
-              <div><b>Current medicines:</b> {[].concat(sm.medications || []).map((x) => (typeof x === "string" ? x : x.name)).join(", ") || "—"}</div>
-              <div><b>Blood group:</b> {sm.blood_group || "—"}</div>
-              {sm.past_rx?.length > 0 && <div className="mt-1"><b>Past prescriptions:</b> {sm.past_rx.map((r) => `${r.rx_no} (${r.diagnosis || "—"})`).join(", ")}</div>}
-            </div>
-            <CareChat call={call} api={partnerApi} base={base} me="doctor" compact />
-          </div>
-          {done ? <div className="rounded-2xl bg-green-50 border border-green-200 p-4 text-sm" data-testid="consult-signed">Prescription signed · follow-up chat stays open for the patient.</div>
-            : <RxPad bid={bid} onDone={() => call.end().catch(() => {})} />}
-        </div>
+    <div className="space-y-3" data-testid="clinical-panel">
+      {c.last && <div className="flex items-center gap-3 p-3 rounded-xl border text-sm"><Clock size={20} /><div className="flex-1"><b>Last Consultation</b><div className="text-xs text-[#6B7280]">{c.last.date} • {c.last.diagnosis || c.last.no}</div></div></div>}
+      <div className="flex items-center gap-2 font-semibold text-sm"><Heartbeat size={18} /> Vitals (Current)</div>
+      <div className="grid grid-cols-3 gap-2">
+        {F.map(([k, l, u]) => (
+          <label key={k} className="rounded-xl border p-2 text-center">
+            <div className="text-xs text-[#6B7280]">{l}</div>
+            <input value={v[k] ?? ""} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder="—" className="w-full text-center font-bold text-lg outline-none" data-testid={`vital-${k}`} />
+            <div className="text-[10px] text-[#9CA3AF]">{u}</div>
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 font-semibold text-sm"><NotePencil size={18} /> Consultation Notes</div>
+      <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} placeholder="Enter consultation notes…" className="w-full p-3 rounded-xl border text-sm" data-testid="clinical-notes" />
+      <button onClick={save} className="w-full h-10 rounded-xl border border-[#E11D2A] text-[#E11D2A] font-semibold text-sm" data-testid="clinical-save">Save vitals & notes</button>
+    </div>
+  );
+}
+
+function PatientCard({ b, sm }) {
+  const d = b?.details || {};
+  const tiles = [["Medical History", FirstAid, [].concat(sm.conditions || []).join(", ")], ["Medications", Pill, [].concat(sm.medications || []).map((x) => (typeof x === "string" ? x : x.name)).join(", ")],
+    ["Allergies", Warning, [].concat(sm.allergies || []).join(", ")], ["Past Rx", Flask, (sm.past_rx || []).map((r) => r.rx_no).join(", ")]];
+  return (
+    <div className="space-y-3" data-testid="patient-summary">
+      <div className="flex items-center gap-3">
+        <div className="w-14 h-14 rounded-full bg-[#FFF1F2] text-[#E11D2A] text-xl font-bold flex items-center justify-center">{(d.patient_name || "P")[0]}</div>
+        <div className="flex-1"><div className="text-lg font-bold" data-testid="consult-patient">{d.patient_name || "Patient"}</div><div className="text-xs text-[#6B7280]">{b?.no} · Blood group {sm.blood_group || "—"}</div></div>
+        <div className="text-sm text-right">{d.patient_age ? `${d.patient_age} yrs` : ""}<div className="capitalize">{d.patient_gender || ""}</div></div>
+      </div>
+      <div className="text-sm"><b>Reason:</b> {d.reason || d.symptoms || "—"}</div>
+      <div className="grid grid-cols-2 gap-2">
+        {tiles.map(([l, I, v]) => <div key={l} className="rounded-xl border p-2.5"><div className="flex items-center gap-1.5 text-xs font-semibold"><I size={16} className="text-[#E11D2A]" />{l}</div><div className="text-xs text-[#4B5563] mt-1 line-clamp-2">{v || "—"}</div></div>)}
       </div>
     </div>
+  );
+}
+
+const Row = ({ t, active, onClick, right }) => (
+  <button onClick={onClick} className={`w-full flex items-center gap-3 p-2.5 rounded-xl text-left border ${active ? "border-[#FCA5A5] bg-[#FFF1F2]" : "border-transparent hover:bg-[#F9FAFB]"}`} data-testid={`vc-row-${t.id}`}>
+    <div className="w-10 h-10 rounded-full bg-[#F3F4F6] font-bold flex items-center justify-center">{(t.patient || "P")[0]}</div>
+    <div className="flex-1 min-w-0"><div className="font-semibold truncate">{t.patient || "Patient"}</div><div className="text-xs text-[#6B7280]">{[t.age && `${t.age} yrs`, t.gender].filter(Boolean).join(" • ") || t.no}</div></div>
+    {right}
+  </button>
+);
+
+/** /service-partner/care/video and /service-partner/care/consult/:bid — video consultations workspace. */
+export default function PartnerConsult() {
+  const { bid: routeBid } = useParams();
+  const nav = useNavigate();
+  const [d, reload] = useCareDash();
+  const [tab, setTab] = useState("live");
+  const [side, setSide] = useState("patient");
+  const vids = (d?.today || []).filter((t) => t.mode !== "clinic");
+  const bid = routeBid || vids.find((t) => t.status === "in_progress")?.id || vids.find((t) => t.status === "confirmed")?.id;
+  const base = `/service-partners/me/care/calls/${bid}`;
+  const call = useCareCall({ api: partnerApi, base, role: "doctor", enabled: !!bid });
+  const b = call.info?.booking, sm = call.info?.summary || {};
+  const done = b?.status === "completed";
+  const lists = { live: vids.filter((t) => t.status === "in_progress"), waiting: vids.filter((t) => t.status === "confirmed"), upcoming: vids.filter((t) => t.status === "confirmed" || t.status === "pending"), completed: vids.filter((t) => t.status === "completed") };
+  const go = (audio) => call.start(audio).catch((e) => toast.error(e.message || "Camera / mic blocked"));
+  const meet = async () => { try { const { data } = await partnerApi.post(`/service-partners/me/care/consults/${bid}/meet`); window.open(data.meet_link, "_blank"); reload(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
+  const pdf = async () => { const { data } = await partnerApi.get(`/service-partners/me/care/rx/${b.details.erx_id}/pdf`, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); };
+  const tabs = [["live", "Ongoing / Live", VideoCamera], ["waiting", `Waiting Room (${lists.waiting.length})`, Users], ["upcoming", `Upcoming (${lists.upcoming.length})`, Clock], ["completed", "Completed", CheckCircle]];
+  const cur = vids.find((t) => t.id === bid);
+  return (
+    <PartnerShell sub="Doctor Workspace" nav={doctorNav(d)} title="Video Consultations" subtitle="Conduct online consultations, manage waiting room and consultation records." testid="partner-consult">
+      <div className="flex flex-wrap gap-2 mb-4">
+        {tabs.map(([k, l, I]) => <button key={k} onClick={() => setTab(k)} className={`flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-semibold border ${tab === k ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-white"}`} data-testid={`vc-tab-${k}`}><I size={18} />{l}</button>)}
+      </div>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+        <Stat icon={VideoCamera} label="Today's Video Consults" value={vids.length} tone="red" testid="vstat-today" />
+        <Stat icon={PlayCircle} label="In Consultation" value={lists.live.length} tone="blue" testid="vstat-live" />
+        <Stat icon={Users} label="In Waiting Room" value={lists.waiting.length} tone="amber" testid="vstat-waiting" />
+        <Stat icon={CheckCircle} label="Completed" value={lists.completed.length} tone="green" testid="vstat-done" />
+      </div>
+      <div className="grid xl:grid-cols-[300px_1fr_400px] gap-4">
+        <div className="space-y-4">
+          <Panel title={tabs.find((x) => x[0] === tab)[1]} icon={ChatCircle} testid="vc-list">
+            <div className="space-y-1">
+              {lists[tab].map((t) => <Row key={t.id} t={t} active={t.id === bid} onClick={() => nav(`/service-partner/care/consult/${t.id}`)}
+                right={<span className="text-xs text-right">{t.status === "in_progress" ? <span className="text-[#E11D2A] font-semibold">● Live</span> : t.slot_time || (t.mode === "instant" ? "Now" : "")}</span>} />)}
+              {lists[tab].length === 0 && <div className="text-sm text-[#9CA3AF] py-4 text-center">Nothing here.</div>}
+            </div>
+          </Panel>
+        </div>
+        <div className="space-y-3">
+          {!bid ? <div className="rounded-3xl bg-[#111827] text-white/70 aspect-video flex items-center justify-center text-sm" data-testid="vc-empty">No video consultation selected.</div> : done ? (
+            <div className="rounded-3xl bg-[#F0FDF4] border border-[#BBF7D0] p-8 text-center" data-testid="consult-signed">
+              <CheckCircle size={48} className="mx-auto text-[#16A34A]" /><div className="font-bold mt-2">Consultation complete</div>
+              <div className="text-sm text-[#4B5563]">Prescription signed · follow-up chat stays open for the patient.</div>
+              {b?.details?.erx_id && <button onClick={pdf} className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#E11D2A] text-[#E11D2A] text-sm font-semibold" data-testid="vc-rx-pdf"><FilePdf size={18} /> Prescription PDF</button>}
+            </div>
+          ) : <>
+            <CallStage call={call} peerName={b?.details?.patient_name || "Patient"} />
+            {["idle", "ended"].includes(call.state) && (
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => go(false)} className="h-11 rounded-xl bg-[#E11D2A] text-white font-semibold inline-flex items-center justify-center gap-2" data-testid="start-video-call"><VideoCamera size={18} /> Start video</button>
+                <button onClick={() => go(true)} className="h-11 rounded-xl border font-semibold inline-flex items-center justify-center gap-2 bg-white" data-testid="start-audio-call"><Phone size={18} /> Audio only</button>
+                {cur?.meet_link ? <a href={cur.meet_link} target="_blank" rel="noreferrer" className="h-11 rounded-xl border font-semibold inline-flex items-center justify-center gap-2 bg-white text-sm" data-testid="open-meet"><GoogleLogo size={18} /> Open Meet</a>
+                  : <button onClick={meet} className="h-11 rounded-xl border font-semibold inline-flex items-center justify-center gap-2 bg-white text-sm" data-testid="create-meet"><GoogleLogo size={18} /> Google Meet</button>}
+              </div>
+            )}
+          </>}
+          {bid && <CareChat call={call} api={partnerApi} base={base} me="doctor" compact />}
+        </div>
+        {bid && (
+          <div className="bg-white rounded-2xl border shadow-sm">
+            <div className="flex border-b">
+              {[["patient", "Patient Details"], ["notes", "Clinical Notes"], ["rx", "Prescription"]].map(([k, l]) => (
+                <button key={k} onClick={() => setSide(k)} className={`flex-1 py-3.5 text-sm font-semibold border-b-2 ${side === k ? "border-[#E11D2A] text-[#E11D2A]" : "border-transparent"}`} data-testid={`vc-side-${k}`}>{l}</button>
+              ))}
+            </div>
+            <div className="p-4">
+              {side === "patient" && <PatientCard b={b} sm={sm} />}
+              {side === "notes" && <Clinical bid={bid} />}
+              {side === "rx" && (done ? <div className="text-sm">Prescription already signed.</div> : <RxPad bid={bid} onDone={() => { call.end().catch(() => {}); reload(); }} />)}
+            </div>
+            {!done && side !== "rx" && (
+              <div className="px-4 pb-4 grid grid-cols-2 gap-2">
+                <button onClick={() => setSide("rx")} className="h-11 rounded-xl bg-[#E11D2A] text-white font-semibold text-sm" data-testid="vc-write-rx">Write Prescription</button>
+                <button onClick={() => setSide("rx")} className="h-11 rounded-xl border border-[#E11D2A] text-[#E11D2A] font-semibold text-sm" data-testid="vc-complete">Complete Consultation</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </PartnerShell>
   );
 }

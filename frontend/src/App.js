@@ -241,6 +241,9 @@ import PartnerCare from "./pages/partner_portal/PartnerCare";
 import PartnerConsult from "./pages/partner_portal/PartnerConsult";
 import PartnerRxQuotes from "./pages/partner_portal/PartnerRxQuotes";
 import OpDisplay from "./pages/public/OpDisplay";
+import PublicHealthShare from "./pages/public/PublicHealthShare";
+import MeTimeline from "./pages/me/care/MeTimeline";
+import PartnerLab from "./pages/partner_portal/PartnerLab";
 import MeDailyCareHub from "./pages/me/MeDailyCareHub";
 import MeSettings from "./pages/me/MeSettings";
 import CustomerWalletManagement from "./pages/customers/CustomerWalletManagement";
@@ -431,6 +434,7 @@ function App() {
                 <Route path="care/call/:bid" element={<MeCallRoom />} />
                 <Route path="care/token/:bid" element={<MeToken />} />
                 <Route path="care/consults" element={<MeConsults />} />
+                <Route path="care/timeline" element={<MeTimeline />} />
                 <Route path="care/rx/:eid" element={<MeERx />} />
                 <Route path="care/prescription/:rid" element={<MeRxOrder />} />
                 <Route path="health/doctors" element={<DoctorList />} />
@@ -610,6 +614,11 @@ function App() {
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
             <Route path="/service-partner/health" element={<PartnerHealth/>}/>
             <Route path="/service-partner/care" element={<PartnerCare/>}/>
+            <Route path="/service-partner/care/queue" element={<PartnerCare view="queue"/>}/>
+            <Route path="/service-partner/care/staff" element={<PartnerCare view="staff"/>}/>
+            <Route path="/service-partner/care/video" element={<PartnerConsult/>}/>
+            <Route path="/service-partner/lab" element={<PartnerLab/>}/>
+            <Route path="/h/:token" element={<PublicHealthShare/>}/>
             <Route path="/service-partner/care/consult/:bid" element={<PartnerConsult/>}/>
             <Route path="/service-partner/rx-quotes" element={<PartnerRxQuotes/>}/>
             <Route path="/op/:slug" element={<OpDisplay/>}/>

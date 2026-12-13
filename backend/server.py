@@ -267,6 +267,9 @@ api_router.include_router(master_router)
 api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
 import care_routes  # noqa: E402
+import care2_routes  # noqa: E402
+for _r in (care2_routes.partner_router, care2_routes.cust_router, care2_routes.public_router):
+    api_router.include_router(_r)
 for _r in (care_routes.cust_router, care_routes.partner_router, care_routes.admin_router, care_routes.public_router):
     api_router.include_router(_r)
 from prescription_routes import customer_router as rx_customer_router, admin_router as rx_admin_router, partner_router as rx_partner_router  # noqa: E402
@@ -499,6 +502,7 @@ logger = logging.getLogger("rescigo")
 async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     asyncio.create_task(care_routes.care_loop())
+    asyncio.create_task(care2_routes.reminder_loop())
     await seed()
     try:  # one-time: close the ₹1 TEST batch to customers
         if not await db.migrations.find_one({"key": "qr_test_batch_stock_only"}):

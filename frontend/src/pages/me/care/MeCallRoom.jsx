@@ -36,6 +36,7 @@ export default function MeCallRoom() {
         <div className="text-lg font-semibold" data-testid="call-room-doctor">{b?.doctor || (b?.instant ? "Finding your doctor…" : "Consultation")}</div>
         <div className="text-xs text-[#666]">{b?.no} · {b?.instant ? "Consult now" : `${b?.slot_date || ""} ${b?.slot_time || ""}`}</div>
       </div>
+      {!done && b?.meet_link && <a href={b.meet_link} target="_blank" rel="noreferrer" className="mb-3 flex items-center justify-center gap-2 w-full py-3 rounded-full border border-[#2563EB] text-[#2563EB] font-medium" data-testid="join-google-meet">Join on Google Meet instead</a>}
       {!done && <CallStage call={call} peerName={b?.doctor} />}
       {!done && ["idle", "ringing", "waiting"].includes(call.state) && (
         <div className="mt-3 rounded-2xl bg-white border p-4" data-testid="waiting-room">

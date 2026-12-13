@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Lightning, Buildings, VideoCamera, ClipboardText } from "@phosphor-icons/react";
+import { Lightning, Buildings, VideoCamera, ClipboardText, Heartbeat } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
 
 /** Health hub hero: Consult now + clinic/video booking entry points. */
@@ -23,10 +23,11 @@ export const CareHero = () => {
           </div>
         </Link>
       )}
-      <div className="grid grid-cols-3 gap-2 mt-3">
+      <div className="grid grid-cols-4 gap-2 mt-3">
         {[["Clinic visit", "/me/health/doctors?mode=clinic", Buildings, "book-clinic-link"],
           ["Video consult", "/me/health/doctors?mode=teleconsult", VideoCamera, "book-video-link"],
-          ["My consults", "/me/care/consults", ClipboardText, "my-consults-link"]].map(([l, to, I, t]) => (
+          ["My consults", "/me/care/consults", ClipboardText, "my-consults-link"],
+          ["Health record", "/me/care/timeline", Heartbeat, "health-record-link"]].map(([l, to, I, t]) => (
           <Link key={t} to={to} data-testid={t} className="rounded-2xl bg-white border border-[#F1E5E5] p-3 text-center active:scale-95 transition-transform">
             <I size={22} className="mx-auto text-[#DC2626]" />
             <div className="text-xs font-medium mt-1">{l}</div>

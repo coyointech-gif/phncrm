@@ -1,8 +1,11 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { toast } from "sonner";
-import { ArrowLeft, Plus, Trash } from "@phosphor-icons/react";
+import { Plus, Trash, House, Package, Tag, Truck, CheckCircle, Gear, ChartBar, Coins, Lightning, FileText, Storefront, Cube, ArrowSquareOut, Receipt } from "@phosphor-icons/react";
+import { PartnerShell, Stat, Panel, QuickAction, Money } from "../../components/partner/PartnerShell";
+import { useCareDash } from "./PartnerCare";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 
 function QuoteEditor({ rx, onDone }) {
@@ -38,33 +41,97 @@ function QuoteEditor({ rx, onDone }) {
   );
 }
 
-/** /service-partner/rx-quotes — pharmacy: incoming prescription orders → edit & quote. */
+
+export const SalesChart = ({ data, testid }) => (
+  <div className="h-56" data-testid={testid}>
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={(data || []).map((x) => ({ ...x, d: x.date.slice(8) + " " + new Date(x.date).toLocaleString("en", { month: "short" }) }))}>
+        <CartesianGrid stroke="#F3F4F6" vertical={false} /><XAxis dataKey="d" fontSize={11} /><YAxis fontSize={11} width={40} /><Tooltip />
+        <Line type="monotone" dataKey="value" stroke="#E11D2A" strokeWidth={2.5} dot={{ r: 4, fill: "#E11D2A" }} />
+      </LineChart>
+    </ResponsiveContainer>
+  </div>
+);
+
+const TABS = [["new", "New", ["submitted", "reviewing"]], ["quoted", "Quotation Sent", ["quoted"]], ["ordered", "Ordered", ["ordered"]], ["all", "All", null]];
+
+/** /service-partner/rx-quotes — pharmacy partner dashboard: prescription orders → edit & quote. */
 export default function PartnerRxQuotes() {
+  const nav = useNavigate();
+  const [d] = useCareDash();
   const [rows, setRows] = useState(null);
-  const [open, setOpen] = useState(null);
+  const [tab, setTab] = useState("new");
+  const [sel, setSel] = useState(null);
+  const [edit, setEdit] = useState(false);
   const load = () => partnerApi.get("/service-partners/me/care/prescriptions").then((r) => setRows(r.data.prescriptions)).catch((e) => toast.error(fmtPartnerErr(e)));
   useEffect(() => { load(); }, []);
+  const list = (rows || []).filter((r) => { const t = TABS.find((x) => x[0] === tab)[2]; return !t || t.includes(r.status); });
+  const cur = (rows || []).find((r) => r.id === sel) || list[0];
+  const st = d?.stats || {};
+  const navItems = [{ to: "/service-partner/rx-quotes", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/orders", label: "Order Management", icon: Package, noActive: true },
+    { to: "/service-partner/listings", label: "Inventory", icon: Cube, noActive: true }, { to: "/service-partner/dashboard", label: "Settings", icon: Gear, noActive: true }];
+  const count = (t) => (rows || []).filter((r) => !t[2] || t[2].includes(r.status)).length;
   return (
-    <div className="min-h-screen bg-[#FAF7F5] font-body" data-testid="partner-rx-quotes">
-      <div className="max-w-3xl mx-auto px-4 py-5">
-        <Link to="/service-partner/dashboard" className="text-sm inline-flex items-center gap-1" data-testid="rxq-back"><ArrowLeft size={14} /> Back</Link>
-        <h1 className="text-2xl font-semibold mt-3">Prescription orders</h1>
-        <div className="mt-4 space-y-3">
-          {(rows || []).map((rx) => (
-            <div key={rx.id} className="rounded-2xl bg-white border p-4" data-testid={`rxq-${rx.id}`}>
-              <div className="flex justify-between text-sm"><b>{rx.rx_no} · {rx.patient_name}</b><span className="text-xs px-2 py-0.5 rounded-full bg-[#F4F4F5] capitalize">{rx.status}</span></div>
-              <div className="text-xs text-[#666]">Dr. {String(rx.doctor_name || "").replace(/^Dr\.?\s*/, "")} · {rx.fulfilment === "pickup" ? "Pickup at store" : `Delivery: ${rx.delivery_address || "—"}`}{rx.files?.length ? ` · ${rx.files.length} file(s) uploaded` : ""}</div>
-              {rx.items?.length > 0 && <div className="text-xs mt-1">Prescribed: {rx.items.map((i) => `${i.name} × ${i.qty}`).join(", ")}</div>}
-              {rx.quote && <div className="text-xs mt-1">Quoted ₹{rx.quote.total}{rx.order_no ? ` · Order ${rx.order_no}` : ""}</div>}
-              {["submitted", "reviewing", "quoted"].includes(rx.status) && (
-                open === rx.id ? <QuoteEditor rx={rx} onDone={() => { setOpen(null); load(); }} />
-                  : <button onClick={() => setOpen(rx.id)} className="mt-2 text-sm text-[#DC2626] underline" data-testid={`rxq-edit-${rx.id}`}>{rx.quote ? "Edit quote" : "Edit items & quote"}</button>
-              )}
-            </div>
-          ))}
-          {rows && rows.length === 0 && <div className="text-sm text-[#666]" data-testid="rxq-empty">No prescription orders yet.</div>}
-        </div>
+    <PartnerShell sub="Pharmacy Partner Portal" nav={navItems} title={d?.partner?.name || "Pharmacy"} subtitle={`Pharmacy Partner${d?.partner?.address ? ` • ${d.partner.address}` : ""}`} testid="partner-rx-quotes">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-5">
+        <Stat icon={Package} label="New Orders" value={st.new} tone="red" testid="pstat-new" onClick={() => setTab("new")} />
+        <Stat icon={Tag} label="Pending Quotations" value={st.quoted} tone="blue" testid="pstat-quoted" onClick={() => setTab("quoted")} />
+        <Stat icon={Storefront} label="Accepted Orders" value={st.accepted} tone="amber" testid="pstat-accepted" />
+        <Stat icon={Gear} label="Preparing Orders" value={st.preparing} tone="violet" testid="pstat-preparing" />
+        <Stat icon={Truck} label="Out for Delivery" value={st.out_for_delivery} tone="green" testid="pstat-delivery" />
+        <Stat icon={CheckCircle} label="Completed Orders" value={st.completed} tone="pink" testid="pstat-completed" />
       </div>
-    </div>
+      <div className="grid xl:grid-cols-[1fr_400px] gap-4 mb-4">
+        <Panel title="Orders" icon={Package} testid="rx-orders-panel">
+          <div className="flex gap-1 border-b mb-2 overflow-x-auto">
+            {TABS.map((t) => <button key={t[0]} onClick={() => setTab(t[0])} className={`px-4 py-2.5 text-sm whitespace-nowrap border-b-2 ${tab === t[0] ? "border-[#E11D2A] text-[#E11D2A] font-semibold" : "border-transparent"}`} data-testid={`rx-tab-${t[0]}`}>{t[1]} ({count(t)})</button>)}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-[#374151]"><tr><th className="p-2">Order ID</th><th>Patient Name</th><th>Prescription</th><th>Order Type</th><th>Value</th><th>Requested On</th><th className="text-right pr-2">Action</th></tr></thead>
+              <tbody>
+                {list.map((rx) => (
+                  <tr key={rx.id} className={`border-t cursor-pointer ${cur?.id === rx.id ? "bg-[#FFF7F7]" : ""}`} onClick={() => { setSel(rx.id); setEdit(false); }} data-testid={`rxq-${rx.id}`}>
+                    <td className="p-2 font-semibold">{rx.rx_no}</td><td>{rx.patient_name}</td>
+                    <td><span className="text-[#E11D2A] inline-flex items-center gap-1"><FileText size={14} /> {rx.files?.length ? `${rx.files.length} file(s)` : rx.erx_id ? "e-Rx" : "View"}</span></td>
+                    <td>{rx.fulfilment === "pickup" ? <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] text-xs">Store Pickup</span> : <span className="px-2 py-0.5 rounded-md bg-[#FFF1F2] text-[#E11D2A] text-xs">Home Delivery</span>}</td>
+                    <td>{rx.quote ? `₹${rx.quote.total}` : "—"}</td><td className="text-xs">{new Date(rx.updated_at || rx.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="text-right pr-2">{["submitted", "reviewing", "quoted"].includes(rx.status) ? <button onClick={(e) => { e.stopPropagation(); setSel(rx.id); setEdit(true); }} className="px-3 py-1 rounded-lg border border-[#E11D2A] text-[#E11D2A] text-xs font-semibold" data-testid={`rxq-edit-${rx.id}`}>{rx.quote ? "Edit quote" : "Quote"}</button> : <span className="text-xs capitalize">{rx.order_no || rx.status}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {rows && list.length === 0 && <div className="text-sm text-[#9CA3AF] py-6 text-center" data-testid="rxq-empty">No prescription orders here.</div>}
+          </div>
+        </Panel>
+        <Panel title="Order Snapshot" icon={Receipt} extra={cur && <span className="px-2 py-1 rounded-lg border text-xs">{cur.rx_no}</span>} testid="rx-snapshot">
+          {!cur ? <div className="text-sm text-[#9CA3AF]">Select an order.</div> : <>
+            <div className="flex items-center justify-between"><div><div className="font-semibold">{cur.patient_name}</div><div className="text-xs text-[#6B7280]">Dr. {String(cur.doctor_name || "—").replace(/^Dr\.?\s*/, "")}</div></div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#F0FDF4] text-[#16A34A] text-xs font-semibold capitalize">{cur.status === "submitted" ? "New Request" : cur.status}</span></div>
+            <div className="text-sm mt-3 space-y-2">
+              <div className="flex justify-between"><span>Delivery Type</span><b>{cur.fulfilment === "pickup" ? "Store Pickup" : "Home Delivery"}</b></div>
+              {cur.fulfilment !== "pickup" && <div className="text-xs text-[#6B7280]">{cur.delivery_address}</div>}
+              <div className="flex justify-between"><span>Items</span><b>{(cur.quote?.items || cur.items || []).length} medicines</b></div>
+              {(cur.items || []).length > 0 && <div className="text-xs">{cur.items.map((i) => `${i.name} × ${i.qty || 1}`).join(", ")}</div>}
+              {cur.quote && <div className="flex justify-between"><span>Quoted value</span><b>₹{cur.quote.total}</b></div>}
+            </div>
+            {edit ? <QuoteEditor rx={cur} onDone={() => { setEdit(false); load(); }} />
+              : ["submitted", "reviewing", "quoted"].includes(cur.status) && <button onClick={() => setEdit(true)} className="mt-4 w-full h-12 rounded-xl bg-[#E11D2A] text-white font-semibold" data-testid="rx-create-quote">{cur.quote ? "Edit Quotation" : "Create Quotation"} →</button>}
+          </>}
+        </Panel>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-4">
+        <Panel title="Sales Overview (Last 7 Days)" icon={ChartBar}><SalesChart data={d?.sales_trend} testid="pharmacy-sales-chart" /></Panel>
+        <Panel title="Earnings (This Month)" icon={Coins}><Money e={d?.earnings} testid="pharmacy-earnings" /></Panel>
+        <Panel title="Quick Actions" icon={Lightning}>
+          <div className="grid grid-cols-2 gap-2">
+            <QuickAction icon={Plus} label="Add Medicine" to="/service-partner/listings" testid="pqa-add" />
+            <QuickAction icon={Cube} label="Update Stock" to="/service-partner/listings" testid="pqa-stock" />
+            <QuickAction icon={Package} label="Order Management" onClick={() => nav("/service-partner/orders")} testid="pqa-orders" />
+            <QuickAction icon={ArrowSquareOut} label="View Settlements" to="/service-partner/dashboard" testid="pqa-settle" />
+          </div>
+        </Panel>
+      </div>
+    </PartnerShell>
   );
 }

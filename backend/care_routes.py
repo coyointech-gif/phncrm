@@ -140,7 +140,8 @@ async def partner_queue(date: Optional[str] = None, ctx: dict = Depends(get_curr
     return {"date": date or _today(), "state": st, "tokens": [{
         "id": r["id"], "no": r["no"], "token_no": r["details"]["token_no"], "op_status": r["details"].get("op_status") or "booked",
         "patient": r["details"].get("patient_name") or r.get("customer_name"), "phone": r.get("customer_phone"),
-        "walk_in": r["details"].get("walk_in", False), "payment_status": r.get("payment_status"), "slot_time": r["details"].get("slot_time")} for r in rows]}
+        "walk_in": r["details"].get("walk_in", False), "payment_status": r.get("payment_status"), "slot_time": r["details"].get("slot_time"),
+        "checked_in_at": r["details"].get("checked_in_at")} for r in rows]}
 
 
 @partner_router.post("/queue")
@@ -171,9 +172,12 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
     elif body.action == "status":
         if body.status not in ("checked_in", "in_consult", "done", "no_show", "skipped", "booked"):
             raise HTTPException(400, "Unknown token status")
-        r = await db.health_bookings.update_one({"id": body.booking_id, "partner_id": p["id"]}, {"$set": {"details.op_status": body.status}})
-        if not r.matched_count:
+        extra = {"details.checked_in_at": now_iso()} if body.status == "checked_in" else {}
+        r = await db.health_bookings.find_one_and_update({"id": body.booking_id, "partner_id": p["id"]}, {"$set": {"details.op_status": body.status, **extra}})
+        if not r:
             raise HTTPException(404, "Token not found")
+        if body.status == "in_consult":  # "Call now" on a specific token
+            await db.op_queue_state.update_one(key, {"$set": {"now_serving": r["details"].get("token_no"), "called_at": now_iso(), "status": "in_session"}}, upsert=True)
         if body.status == "done":
             await db.health_bookings.update_one({"id": body.booking_id}, {"$set": {"status": "completed", "updated_at": now_iso()}})
     elif body.action == "collect":  # pay-at-clinic fee collected at the desk
@@ -222,6 +226,12 @@ class ChatIn(BaseModel):
     text: Optional[str] = Field(None, max_length=1000)
     file_path: Optional[str] = None
     file_type: Optional[str] = None
+
+
+async def doctor_only(ctx: dict = Depends(get_current_partner)) -> dict:
+    if (ctx["user"].get("role") or "") == "op_desk":
+        raise HTTPException(403, "OP desk staff can't open consultations or prescriptions")
+    return ctx
 
 
 async def _call_booking(bid: str, *, cust=None, partner=None) -> dict:
@@ -277,7 +287,7 @@ async def cust_call(bid: str, since: float = 0, cust: dict = Depends(get_current
     out = await _poll(bid, "patient", since)
     out["booking"] = {"id": b["id"], "no": b["no"], "doctor": b.get("partner_name"), "status": b["status"], "mode": b["details"].get("mode"),
                       "slot_date": b["details"].get("slot_date"), "slot_time": b["details"].get("slot_time"),
-                      "instant": b["details"].get("instant", False), "erx_id": b["details"].get("erx_id"),
+                      "instant": b["details"].get("instant", False), "erx_id": b["details"].get("erx_id"), "meet_link": b["details"].get("meet_link"),
                       "call_started_at": b["details"].get("call_started_at"), "payment_status": b.get("payment_status")}
     return out
 
@@ -288,13 +298,13 @@ async def cust_chat(bid: str, body: ChatIn, cust: dict = Depends(get_current_cus
 
 
 @partner_router.post("/calls/{bid}/signal")
-async def doc_signal(bid: str, body: Signal, ctx: dict = Depends(get_current_partner)):
+async def doc_signal(bid: str, body: Signal, ctx: dict = Depends(doctor_only)):
     await _call_booking(bid, partner=ctx["partner"])
     return await _signal(bid, "doctor", body)
 
 
 @partner_router.get("/calls/{bid}")
-async def doc_call(bid: str, since: float = 0, ctx: dict = Depends(get_current_partner)):
+async def doc_call(bid: str, since: float = 0, ctx: dict = Depends(doctor_only)):
     b = await _call_booking(bid, partner=ctx["partner"])
     out = await _poll(bid, "doctor", since)
     hp = await db.customer_health_profiles.find_one({"customer_id": b.get("customer_id")}, {"_id": 0}) or {}
@@ -307,7 +317,7 @@ async def doc_call(bid: str, since: float = 0, ctx: dict = Depends(get_current_p
 
 
 @partner_router.post("/calls/{bid}/chat")
-async def doc_chat(bid: str, body: ChatIn, ctx: dict = Depends(get_current_partner)):
+async def doc_chat(bid: str, body: ChatIn, ctx: dict = Depends(doctor_only)):
     return await _chat(await _call_booking(bid, partner=ctx["partner"]), "doctor", ctx["partner"]["name"], body)
 
 
@@ -343,12 +353,12 @@ async def cust_file_get(bid: str, mid: str, cust: dict = Depends(get_current_cus
 
 
 @partner_router.post("/calls/{bid}/file")
-async def doc_file(bid: str, file: UploadFile = File(...), ctx: dict = Depends(get_current_partner)):
+async def doc_file(bid: str, file: UploadFile = File(...), ctx: dict = Depends(doctor_only)):
     return await _upload(await _call_booking(bid, partner=ctx["partner"]), "doctor", ctx["partner"]["name"], file)
 
 
 @partner_router.get("/calls/{bid}/file/{mid}")
-async def doc_file_get(bid: str, mid: str, ctx: dict = Depends(get_current_partner)):
+async def doc_file_get(bid: str, mid: str, ctx: dict = Depends(doctor_only)):
     return await _download(await _call_booking(bid, partner=ctx["partner"]), mid)
 
 
@@ -445,7 +455,7 @@ class OnlineIn(BaseModel):
 
 
 @partner_router.post("/online")
-async def doc_online(body: OnlineIn, ctx: dict = Depends(get_current_partner)):
+async def doc_online(body: OnlineIn, ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
     prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0})
     if body.online and (not prof or not prof.get("registration_no")):
@@ -457,7 +467,7 @@ async def doc_online(body: OnlineIn, ctx: dict = Depends(get_current_partner)):
 
 
 @partner_router.get("/instant/incoming")
-async def doc_incoming(ctx: dict = Depends(get_current_partner)):
+async def doc_incoming(ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
     prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0}) or {}
     await db.doctor_profiles.update_one({"partner_id": p["id"]}, {"$set": {"instant_seen_at": now_iso()}})
@@ -478,7 +488,7 @@ async def doc_incoming(ctx: dict = Depends(get_current_partner)):
 
 
 @partner_router.post("/instant/{bid}/{act}")
-async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(get_current_partner)):
+async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
     if act == "pass":
         await db.health_bookings.update_one({"id": bid}, {"$addToSet": {"details.passed_by": p["id"]}})
@@ -533,7 +543,7 @@ class ERxIn(BaseModel):
 
 
 @partner_router.get("/medicines")
-async def doc_med_search(q: str = "", ctx: dict = Depends(get_current_partner)):
+async def doc_med_search(q: str = "", ctx: dict = Depends(doctor_only)):
     import re
     rows = await db.partner_products.find({"tenant_id": ctx["partner"]["tenant_id"], "subcategory": "pharmacy", "is_active": True,
                                            "name": {"$regex": re.escape(q.strip()), "$options": "i"}},
@@ -546,7 +556,7 @@ async def doc_med_search(q: str = "", ctx: dict = Depends(get_current_partner)):
 
 
 @partner_router.post("/consults/{bid}/prescription")
-async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(get_current_partner)):
+async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
     b = await _call_booking(bid, partner=p)
     if not body.medicines and not body.tests and not body.advice:
@@ -565,7 +575,7 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(get_current_partner
            "loved_one_id": b["details"].get("loved_one_id"), "doctor_id": p["id"], "doctor_name": p["name"],
            "doctor_qualifications": prof.get("qualifications"), "registration_no": prof.get("registration_no"), "specialty": prof.get("specialty"),
            "clinic": {"name": prof.get("clinic_name") or p["name"], "address": prof.get("clinic_address") or p.get("address"), "phone": p.get("phone")},
-           "teleconsult": tele, **body.model_dump(), "medicines": [m.model_dump() for m in body.medicines], "created_at": now_iso()}
+           "teleconsult": tele, "vitals": b["details"].get("vitals"), "notes": b["details"].get("clinical_notes"), **body.model_dump(), "medicines": [m.model_dump() for m in body.medicines], "created_at": now_iso()}
     await db.e_prescriptions.insert_one(doc)
     doc.pop("_id", None)
     await db.health_bookings.update_one({"id": bid}, {"$set": {"status": "completed", "details.erx_id": doc["id"], "details.completed_at": now_iso(),
@@ -712,13 +722,13 @@ async def _save_quote(rx: dict, body: QuoteIn, by: str):
 
 
 @partner_router.get("/prescriptions")
-async def partner_rx_list(ctx: dict = Depends(get_current_partner)):
+async def partner_rx_list(ctx: dict = Depends(doctor_only)):
     rows = await db.prescriptions.find({"partner_id": ctx["partner"]["id"], "status": {"$nin": ["draft"]}}, {"_id": 0, "history": 0}).sort("created_at", -1).to_list(200)
     return {"prescriptions": rows}
 
 
 @partner_router.post("/prescriptions/{rid}/quote")
-async def partner_rx_quote(rid: str, body: QuoteIn, ctx: dict = Depends(get_current_partner)):
+async def partner_rx_quote(rid: str, body: QuoteIn, ctx: dict = Depends(doctor_only)):
     rx = await db.prescriptions.find_one({"id": rid, "partner_id": ctx["partner"]["id"], "status": {"$in": ["submitted", "reviewing", "quoted"]}}, {"_id": 0})
     if not rx:
         raise HTTPException(404, "Prescription not found or already ordered")
@@ -913,7 +923,7 @@ async def admin_mark_paid(body: PayoutIn, user: dict = Depends(require_roles("su
 
 
 @partner_router.get("/settlement")
-async def partner_settlement(ctx: dict = Depends(get_current_partner)):
+async def partner_settlement(ctx: dict = Depends(doctor_only)):
     p = ctx["partner"]
     rows = []
     async for o in db.partner_orders.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "order_no": 1, "total": 1, "created_at": 1, "payment_method": 1}).sort("created_at", -1).limit(200):
