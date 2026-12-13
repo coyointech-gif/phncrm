@@ -82,7 +82,7 @@ function Incoming({ online }) {
   );
 }
 
-const PAY = (t) => t.payment_status === "paid" ? <span className="text-[#16A34A] font-medium">Paid ✓</span> : <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] text-[#B45309] text-xs font-medium">Pay at Clinic</span>;
+const PAY = (t) => t.payment_status === "exempt" ? <span className="px-2 py-0.5 rounded-md bg-[#F3F4F6] text-xs font-medium">Exempt</span> : t.payment_status === "paid" ? <span className="text-[#16A34A] font-medium">Paid ✓</span> : <span className="px-2 py-0.5 rounded-md bg-[#FFFBEB] text-[#B45309] text-xs font-medium">Pay at Clinic</span>;
 const wait = (t) => t.checked_in_at ? `${Math.max(0, Math.round((Date.now() - new Date(t.checked_in_at)) / 60000))} min` : "—";
 
 export function QueueBoard({ compact }) {

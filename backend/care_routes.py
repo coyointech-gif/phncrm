@@ -260,7 +260,7 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         if body.status == "done":
             await db.health_bookings.update_one({"id": body.booking_id}, {"$set": {"status": "completed", "updated_at": now_iso()}})
     elif body.action == "collect":  # pay-at-clinic fee collected at the desk
-        r = await db.health_bookings.update_one({"id": body.booking_id, "partner_id": p["id"], "payment_status": {"$ne": "paid"}},
+        r = await db.health_bookings.update_one({"id": body.booking_id, "partner_id": p["id"], "payment_status": {"$nin": ["paid", "exempt"]}},
                                                 {"$set": {"payment_status": "paid", "paid_at": now_iso(), "details.payment_method": body.pay_method if body.pay_method in ("cash", "upi", "card") else "cash",
                                                           "details.collected_by": ctx["user"].get("name")}})
         if not r.matched_count:
@@ -313,7 +313,7 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         from health_booking_routes import _next_booking_no
         b = {"id": new_id(), "no": await _next_booking_no(p["tenant_id"], "DOC"), "tenant_id": p["tenant_id"], "partner_id": p["id"],
              "partner_name": p["name"], "customer_id": (cust or {}).get("id"), "customer_phone": body.phone, "type": "doctor", "status": "confirmed",
-             "amount": fee, "currency": "INR", "payment_status": "paid" if paid else "exempt" if pm == "exempt" else "pending",
+             "amount": 0.0 if pm == "exempt" else fee, "fee_waived": fee if pm == "exempt" else None, "currency": "INR", "payment_status": "paid" if paid else "exempt" if pm == "exempt" else "pending",
              "paid_at": now_iso() if paid else None,
              "details": {"mode": "clinic", "slot_date": date, "patient_name": body.name.strip(), "patient_age": body.age, "patient_gender": body.gender,
                          "walk_in": True, "emergency": emergency, "fast_track": ft, "reason": body.reason,
@@ -326,7 +326,7 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         await db.health_bookings.update_one({"id": b["id"]}, {"$set": {"details.op_status": "priority" if emergency else "checked_in"}})
         out = await partner_queue(date, ctx)
         out["ticket"] = {"booking_id": b["id"], "no": b["no"], "token_no": tok, "patient": b["details"]["patient_name"], "doctor": p["name"],
-                         "date": date, "amount": fee, "payment": b["payment_status"], "method": pm, "emergency": emergency, "fast_track": ft}
+                         "date": date, "amount": b["amount"], "payment": b["payment_status"], "method": pm, "emergency": emergency, "fast_track": ft}
         await _log_op(p, date, "emergency" if emergency else "walk_in", ctx, b["id"], reason=body.reason)
         return out
     else:

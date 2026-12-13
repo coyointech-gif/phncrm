@@ -56,11 +56,11 @@ export default function DoctorProfileEditor() {
               {[["display_name", "Display name (Dr. …)"], ["specialty", "Primary speciality"], ["department", "Department"], ["designation", "Designation"], ["experience_years", "Years of experience"], ["gender", "Gender"]].map(([k, l]) => (
                 <label key={k} className="text-xs text-[#6B7280]">{l}<input value={d[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={l} className={`${inp} text-[#111827]`} data-testid={`prof-${k}`} /></label>
               ))}
-              <input value={(d.secondary_specialties || []).join(", ")} onChange={(e) => set("secondary_specialties", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Secondary specialities (comma separated)" className={inp} data-testid="prof-secondary" />
-              <input value={(d.languages || []).join(", ")} onChange={(e) => set("languages", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Languages (comma separated)" className={inp} data-testid="prof-languages" />
+              <input value={(d.secondary_specialties || []).join(", ")} onChange={(e) => set("secondary_specialties", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Secondary specialities (comma separated)" className={inp} data-testid="prof-secondary" aria-label="Secondary specialities" />
+              <input value={(d.languages || []).join(", ")} onChange={(e) => set("languages", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Languages (comma separated)" className={inp} data-testid="prof-languages" aria-label="Languages" />
             </div>
             <textarea value={d.bio || ""} onChange={(e) => set("bio", e.target.value)} rows={3} placeholder="Professional biography" className="w-full mt-2 p-3 rounded-xl border text-sm" data-testid="prof-bio" />
-            <input value={d.previous_institutions || ""} onChange={(e) => set("previous_institutions", e.target.value)} placeholder="Previous institutions" className={`${inp} mt-2`} data-testid="prof-prev" />
+            <input value={d.previous_institutions || ""} onChange={(e) => set("previous_institutions", e.target.value)} placeholder="Previous institutions" className={`${inp} mt-2`} data-testid="prof-prev" aria-label="Previous institutions" />
           </Panel>
           <Panel title="Qualifications" icon={GraduationCap} extra={<button onClick={() => set("qualifications", [...d.qualifications, { degree: "", institution: "", year: "" }])} className="text-sm text-[#E11D2A] inline-flex items-center gap-1" data-testid="qual-add"><Plus size={14} /> Add</button>}>
             {d.qualifications.map((q, i) => (
@@ -98,8 +98,8 @@ export default function DoctorProfileEditor() {
             <div className="text-xs text-[#6B7280]">Profile link</div>
             <div className="flex items-center gap-1 text-sm"><span className="text-[#9CA3AF]">/doctor/</span><input value={d.slug || ""} onChange={(e) => set("slug", e.target.value)} className="flex-1 h-9 px-2 rounded-lg border" data-testid="prof-slug" /></div>
             <label className="flex items-center gap-2 text-sm mt-2"><input type="checkbox" checked={d.public !== false} onChange={(e) => set("public", e.target.checked)} data-testid="prof-public" /> Show my profile publicly</label>
-            <input value={d.seo_title || ""} onChange={(e) => set("seo_title", e.target.value)} placeholder="SEO title" className={`${inp} mt-2`} data-testid="prof-seo-title" />
-            <input value={d.seo_description || ""} onChange={(e) => set("seo_description", e.target.value)} placeholder="SEO description" className={`${inp} mt-2`} data-testid="prof-seo-desc" />
+            <input value={d.seo_title || ""} onChange={(e) => set("seo_title", e.target.value)} placeholder="SEO title" className={`${inp} mt-2`} data-testid="prof-seo-title" aria-label="SEO title" />
+            <input value={d.seo_description || ""} onChange={(e) => set("seo_description", e.target.value)} placeholder="SEO description" className={`${inp} mt-2`} data-testid="prof-seo-desc" aria-label="SEO description" />
             {qr && <img src={qr} alt="Profile QR" className="w-40 h-40 mx-auto mt-3" data-testid="prof-qr" />}
             <div className="grid grid-cols-2 gap-2 mt-2">
               <button onClick={() => copy(url, "Profile link copied")} className="h-9 rounded-lg border text-xs inline-flex items-center justify-center gap-1" data-testid="share-copy"><Copy size={14} /> Copy link</button>
@@ -110,7 +110,7 @@ export default function DoctorProfileEditor() {
             </div>
           </Panel>
           <Panel title="Fast-track fee (optional)" icon={Certificate}>
-            <input value={d.fast_track_fee ?? ""} onChange={(e) => set("fast_track_fee", e.target.value)} placeholder="₹ amount" type="number" className={inp} data-testid="prof-fasttrack" />
+            <input value={d.fast_track_fee ?? ""} onChange={(e) => set("fast_track_fee", e.target.value)} placeholder="₹ amount" type="number" className={inp} data-testid="prof-fasttrack" aria-label="Fast-track fee (₹)" />
             {d.pending_fast_track_fee != null && <div className="text-xs text-[#B45309] mt-1" data-testid="fasttrack-pending">Pending approval: ₹{d.pending_fast_track_fee}</div>}
             <div className="text-xs text-[#6B7280] mt-1">Changes need Rescigo approval. Fast-track never moves anyone ahead of clinical emergencies.</div>
           </Panel>

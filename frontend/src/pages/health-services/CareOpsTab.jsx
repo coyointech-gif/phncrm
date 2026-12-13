@@ -181,7 +181,10 @@ export function DoctorsVerify() {
     if (["rejected", "suspended", "info_required"].includes(status) && !reason) return;
     try { await api.post(`/crm/care/doctors/${pid}/verify`, { status, reason }); toast.success(`Marked ${status.replace("_", " ")}`); load(); } catch (e) { toast.error(formatApiError(e)); }
   };
-  const open = async (pid, path) => { const { data } = await api.get(`/crm/care/doctors/${pid}/document`, { params: { path }, responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); };
+  const open = async (pid, path) => {
+    try { const { data } = await api.get(`/crm/care/doctors/${pid}/document`, { params: { path }, responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); }
+    catch { toast.error("Couldn't open the document"); }
+  };
   return (
     <Card title="Doctor verification" testid="care-doctors">
       <select value={f} onChange={(e) => setF(e.target.value)} className="h-8 px-2 border rounded text-xs mb-3" data-testid="doctors-filter"><option value="">All statuses</option>{VST.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select>
@@ -212,7 +215,7 @@ export function FeatureSwitches() {
   if (!g) return null;
   return (
     <Card title="Feature switches" testid="care-features">
-      <div className="text-xs text-[#8A8780] mb-2">Global OFF disables a feature for everyone. Global ON makes it available; each partner can still be switched off.</div>
+      <div className="text-xs text-[#8A8780] mb-2">Global OFF disables a feature for everyone; Global ON makes it available and each partner can be switched off. Custom domain, white-label and multi-branch are off by default and can be switched on for a single partner.</div>
       <div className="flex gap-2 mb-3"><input value={pid} onChange={(e) => setPid(e.target.value)} placeholder="Partner ID for partner-level switches (optional)" className="flex-1 h-8 px-2 border rounded text-xs" data-testid="features-partner-id" />
         <button onClick={loadP} className="h-8 px-3 rounded border text-xs" data-testid="features-load-partner">Load partner</button></div>
       <table className="w-full text-sm"><thead className="text-[11px] text-[#8A8780] text-left"><tr><th>Feature</th><th>Global</th>{pf && <th>Partner</th>}{pf && <th>Effective</th>}</tr></thead>

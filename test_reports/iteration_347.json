@@ -1,0 +1,39 @@
+{
+  "summary": "Retest of the iteration 346 fixes for Rescigo Care stage 1. Backend: new regression file test_care_phase3_retest.py (42 tests, all pass) on the public URL. It covers tri-state partner features, the default slug being saved, walk-in/emergency validation, event logging, document upload 413/prefix/record, approval requested_by, the submit is_verified flip, and the public doctor fees/verified fields. Frontend (Playwright, 1920x1080): walk-in desk, emergency exempt default, next-patient reset, Collect fee select, Transfer picker, doctor profile (fast-track pending, date inputs, labels), Website /clinic link and the public /clinic/<slug> page, and the admin Feature switches tri-state select. All 10 requested items are verified working. One new minor UI bug: in the queue table, exempt emergency tokens show 'Pay at Clinic'. All test data was cleaned up and the doctor profile, partner site/flags/is_verified, care settings and the lab/pharmacy site fields were restored.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /service-partners/me/care/queue (walk_in emergency)", "issue": "An exempt emergency booking still stores amount=fee_clinic (800), so the ticket shows 'Fee ₹800 · Exempt'. Consider amount 0 or a separate due field, so reports don't count it as receivable."},
+      {"endpoint": "POST /service-partners/me/care/queue (collect)", "issue": "collect matches payment_status != 'paid', so the API can mark an exempt emergency as paid. The UI hides the control, but the backend does not guard against it."},
+      {"endpoint": "effective_features", "issue": "For default-ON features, a partner 'On' while global is OFF has no effect. This matches the spec, but the admin UI doesn't show it (the Effective column does show OFF)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PartnerCare queue table PAY()", "issue": "payment_status 'exempt' renders as the 'Pay at Clinic' badge. It should show 'Exempt' (the ticket correctly shows Exempt). PartnerCare.jsx line 85.", "selector": "op queue Payment column", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Doctor profile editor", "issues": ["Licence dates use the browser's native date picker instead of the shadcn Calendar/Popover", "Some fields still have only a placeholder and no label: secondary specialities, languages, bio, previous institutions, SEO title/description, fast-track fee amount, qualification rows"]},
+      {"screen": "Admin Feature switches", "issues": ["Helper text says 'Global ON makes it available; each partner can still be switched off'. It doesn't explain that off-by-default features (custom domain, white-label, multi-branch) can be turned on for one partner", "Partner selection is still a raw Partner ID text box"]},
+      {"screen": "Admin Doctor verification", "issues": ["View certificate open() has no try/catch, so a failed fetch fails silently"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_care_phase3_retest.py", "/app/backend/tests/snap_care3.py", "/app/test_reports/pytest/care_phase3_retest.xml"],
+  "action_items": [
+    "PartnerCare.jsx PAY(): show 'Exempt' for payment_status 'exempt'",
+    "Optional: guard collect against exempt bookings in the backend; consider amount handling for exempt emergencies",
+    "Optional: use the shadcn date picker for the licence dates; add labels to the remaining profile fields; update the feature switch helper text"
+  ],
+  "critical_code_review_comments": [
+    "care_routes.py is 1129 lines; split the queue engine into its own module",
+    "get_site now writes to the DB on a GET (saves the default slug). This works, but there is a race: two partners with the same base name loading at the same time can both pick the same slug. Add a unique index on site.slug (sparse)",
+    "The doctor_documents record has no is_deleted/owner_id fields and there is no delete route; the document read doesn't check the doctor_documents record (prefix check only)"
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase3_retest.py"],
+  "success_rate": {"backend": "100% (42/42)", "frontend": "97% (all 10 requested items pass; 1 minor display bug)"},
+  "seed_data_creation": "Temporary only: a TEST_ doctor partner (TEST_ui347 and a random TEST_ id in pytest), TEST_UI347 walk-in bookings (today) and their events, plus a fast-track/partner_features approval. All deleted by id; the snapshot was restored.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 -m pytest tests/test_care_phase3_retest.py -q -p no:cacheprovider. It snapshots/restores via snap_care3.py, restores lab/pharmacy site fields, and uses a random 2098 date. Partner token key in localStorage: rescigo_partner_token. Admin: rescigo_token + rescigo_user. Admin email hello.reactdm@gmail.com. The only other active doctor in the tenant is the TEST one you insert, so the transfer picker needs one. Today's real queue for Dr Vikram has tokens 'Emer Test'/'Cash Test' that the tests didn't create; avoid call_next in the UI on today's date."
+}
