@@ -1,0 +1,42 @@
+{
+  "summary": "Frontend test of the PartnerShell/AutoShell refactor for all partner portal pages, with doctor, pharmacy, lab and generic builder tokens. Passed: /dashboard redirects (doctor to /care, pharmacy to /rx-quotes, lab to /lab, builder stays on /dashboard). The generic dashboard shows the greeting, 6 KPI cards, Recent Orders, Quick Actions (including AirQ for builder), Next Steps and Business Profile, with no page errors. /orders, /listings, /deliveries, /health and /profile all render inside the shell with the right sidebar for each kind after a fresh load. Every sidebar link was clicked for all 4 kinds: each goes to the right page and highlights the right item. The pharmacy order drawer opens. The doctor Practice Settings edit modal opens; it was not saved, so real data was not changed. Lab and doctor bookings show no 'undefined' and use 'Walk-in / now' as the fallback. Listing create and delete work for pharmacy (TEST_ item created, then deleted). Log out clears the token and goes to /login. At 390px the hamburger opens the drawer, a link navigates and the drawer closes, with no horizontal overflow. Failed: (1) AutoShell caches the partner in a module-level variable that is never cleared, so after logging out and in as another partner without a reload, the sidebar and name are the previous partner's. (2) A generic builder partner cannot create a listing: the backend returns 500.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/service-partners/me/products", "issue": "Returns 500 KeyError: 'subcategory' (commerce_routes.py line 205, ctx['partner']['subcategory']) for partners with no subcategory, e.g. the builder partner (category=builder, subcategory=None). Generic partners cannot add listings from the new dashboard's 'Add Listing' action. Use ctx['partner'].get('subcategory').", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AutoShell (PartnerShell.jsx line 95-104)", "issue": "Module-level `let _who` cache is never cleared on logout or a partner switch. Reproduced: pharmacy opens /orders, logs out, a builder token is set, then SPA navigation to /orders still shows the pharmacy nav (Order Management/Inventory) and the subtitle 'Apollo Pharmacy MG Road'. Clear _who in clearPartnerToken/logout (or key it by token). A full reload fixes it.", "selector": "[data-testid='pnav-logout']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Generic partner > Listings > Add product", "issue": "Toast 'Request failed with status code 500' (backend KeyError above)", "affected_selectors": ["[data-testid='btn-new-product']", "[data-testid='product-submit']"]}
+    ],
+    "design_issues": [
+      {"screen": "Generic dashboard header", "issues": ["Subtitle reads 'Builder · Partner' (double space) when subcategory is empty. Drop the empty part. The sidebar sub reads 'Service Partner' for the same reason."]},
+      {"screen": "/service-partner/health for a non-health partner", "issues": ["Message reads 'Your account is configured as . Switch to...' because the subcategory is empty"]},
+      {"screen": "Business Profile card (builder)", "issues": ["Phone/Email rows render empty with no '—' fallback, unlike the other rows"]},
+      {"screen": "Doctor sidebar", "issues": ["'Practice Settings' and 'My Profile' both use the Gear icon"]},
+      {"screen": "Mobile drawer", "issues": ["No explicit close (X) button in the drawer; it can only be closed by tapping the backdrop"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix commerce_routes.partner_create_product: use .get('subcategory') (and any other required partner keys) so partners without a subcategory can create listings",
+    "Reset the AutoShell `_who` cache on logout/login (for example, export a reset function called from clearPartnerToken, or cache per token)",
+    "PartnerDashboard line 43 calls nav() during render. Move the REDIRECT navigation into the load() effect to avoid React's 'cannot update while rendering' warnings",
+    "Polish the empty-subcategory labels ('Builder · Partner', 'configured as .') and the empty Phone/Email rows in ProfileCard"
+  ],
+  "critical_code_review_comments": [
+    "PartnerShell.jsx AutoShell: the module-level cache also never refreshes, so badge counts and name edits stay stale until a reload",
+    "PartnerDashboard.jsx: navigation side effect in the render path (line 43)",
+    "PartnerHealth.jsx is 814 lines, over the 700-line guideline; consider splitting it into per-kind modules"
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only); 1 backend 500 found via UI", "frontend": "~90% (2 failing flows out of ~22 checks)"},
+  "seed_data_creation": "Created TEST_ShellListing in the pharmacy catalogue (id f3422e46-b96b-4cef-bc1c-1c3694c6f72e) and deleted it via DELETE /api/service-partners/me/products/{id}; verified it is gone. The builder create attempt failed (500), so nothing was stored.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens are in /root/{doc,ph,lab,gen}_tok.txt under the localStorage key rescigo_partner_token. The builder partner has subcategory=None and category=builder. Pharmacy has 8 orders; doctor has 6 health bookings and lab has 8. To reproduce the AutoShell cache bug: load /orders as ph, click pnav-logout, set the gen token, then history.pushState to /service-partner/orders plus a popstate event. Sidebar testids are pnav-<label-slug>."
+}

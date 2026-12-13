@@ -57,7 +57,7 @@ export default function PartnerHealth() {
           <Stethoscope size={28} color="#8A8780"/>
           <div className="font-heading text-lg mt-3">Not a health partner</div>
           <p className="text-sm text-[#5C5A55] mt-1">
-            Your account is configured as <b>{sub}</b>. Switch to Doctor, Lab or Ambulance
+            Your account is configured as <b>{sub || "a non-health partner"}</b>. Switch to Doctor, Lab or Ambulance
             to use this page.
           </p>
         </div>

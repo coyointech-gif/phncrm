@@ -1,4 +1,4 @@
-import { House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask } from "@phosphor-icons/react";
+import { UserCircle, House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask } from "@phosphor-icons/react";
 
 export const doctorNav = (d) => d?.role === "op_desk"
   ? [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/care/queue", label: "Patient Queue", icon: Users }]
@@ -8,7 +8,7 @@ export const doctorNav = (d) => d?.role === "op_desk"
      { to: "/service-partner/health", label: "Practice Settings", icon: Gear },
      { to: "/service-partner/care/staff", label: "Staff Management", icon: UserPlus },
      { to: "/service-partner/orders", label: "Orders", icon: Storefront },
-     { to: "/service-partner/profile", label: "My Profile", icon: Gear }];
+     { to: "/service-partner/profile", label: "My Profile", icon: UserCircle }];
 
 export const pharmacyNav = [{ to: "/service-partner/rx-quotes", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/orders", label: "Order Management", icon: Package },
   { to: "/service-partner/listings", label: "Inventory", icon: Cube }, { to: "/service-partner/deliveries", label: "Deliveries", icon: Truck }, { to: "/service-partner/profile", label: "Business Profile", icon: Gear }];
@@ -27,4 +27,4 @@ export const genericNav = (p) => [
 
 export const navFor = (p, role) => p?.subcategory === "doctor" ? doctorNav({ role }) : p?.subcategory === "pharmacy" ? pharmacyNav : p?.subcategory === "lab" ? labNav : genericNav(p);
 export const subFor = (p, role) => role === "op_desk" ? "Clinic OP Desk" : p?.subcategory === "doctor" ? "Doctor Workspace" : p?.subcategory === "pharmacy" ? "Pharmacy Partner Portal"
-  : p?.subcategory === "lab" ? "Laboratory Partner" : `${String(p?.subcategory || "Service").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} Partner`;
+  : p?.subcategory === "lab" ? "Laboratory Partner" : `${String(p?.subcategory || p?.category || "Service").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} Partner`;

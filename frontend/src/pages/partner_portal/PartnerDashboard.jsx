@@ -50,7 +50,7 @@ export default function PartnerDashboard({ view }) {
     </PartnerShell>
   );
   return (
-    <PartnerShell sub={subFor(p)} nav={items} title={p.business_name || p.name} subtitle={`${prettyLabel(p.category)} · ${prettyLabel(p.subcategory)} Partner`} testid="partner-dashboard">
+    <PartnerShell sub={subFor(p)} nav={items} title={p.business_name || p.name} subtitle={`${[prettyLabel(p.category), prettyLabel(p.subcategory)].filter(Boolean).join(" · ")} Partner`} testid="partner-dashboard">
       <div className="rounded-3xl bg-gradient-to-r from-[#FFF1F2] to-white border border-[#FDE2E2] p-6 mb-5 flex items-center gap-4">
         <div className="w-14 h-14 rounded-2xl bg-white shadow flex items-center justify-center"><Storefront size={32} weight="duotone" className="text-[#E11D2A]" /></div>
         <div><div className="text-2xl font-bold" data-testid="partner-greeting">Good {h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening"}!</div><div className="text-[#4B5563]">Here's your {prettyLabel(p.subcategory).toLowerCase() || "business"} at a glance.</div></div>
@@ -123,7 +123,7 @@ function ProfileCard({ p, compact }) {
     <Panel title="Business Profile" icon={GearSix} testid="business-profile">
       <div className="font-bold text-lg">{p.business_name || p.name}</div>
       <dl className="mt-2 space-y-2 text-sm">
-        <Info k="Phone" v={p.phone}/><Info k="Email" v={p.email}/>{!compact && <Info k="GST" v={p.gst_no || "—"}/>}
+        <Info k="Phone" v={p.phone || "—"}/><Info k="Email" v={p.email || "—"}/>{!compact && <Info k="GST" v={p.gst_no || "—"}/>}
         <Info k="Address" v={p.address || "—"}/><Info k="Service radius" v={`${p.service_radius_km ?? "—"} km`}/>
         <Info k="Commission" v={`${p.commission_pct ?? "—"}%`}/><Info k="Hours" v={p.hours_open ? `${p.hours_open} – ${p.hours_close}` : "Not set"}/>
       </dl>

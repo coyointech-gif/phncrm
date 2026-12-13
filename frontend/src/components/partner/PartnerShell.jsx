@@ -4,6 +4,7 @@ import { Bell, List, X, Headset, SignOut } from "@phosphor-icons/react";
 import { clearPartnerToken, partnerApi } from "../../lib/partnerApi";
 import { navFor, subFor } from "./partnerNavs";
 
+let _who = null;
 export const Logo = ({ sub }) => (
   <div className="flex items-center gap-2.5">
     <div className="w-9 h-9 rounded-xl bg-[#E11D2A] text-white font-black text-xl flex items-center justify-center -skew-x-6">R</div>
@@ -33,14 +34,14 @@ export function PartnerShell({ sub, nav, title, subtitle, right, children, testi
       </nav>
       <div className="p-3 space-y-2">
         <a href="mailto:support@rescigo.in" className="flex items-center gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-sm" data-testid="pnav-help"><Headset size={20} /> Help & Support</a>
-        <button onClick={() => { clearPartnerToken(); navi("/service-partner/login"); }} className="w-full flex items-center gap-3 px-4 py-2 rounded-xl text-sm text-white/60 hover:text-white" data-testid="pnav-logout"><SignOut size={18} /> Log out</button>
+        <button onClick={() => { clearPartnerToken(); _who = null; navi("/service-partner/login"); }} className="w-full flex items-center gap-3 px-4 py-2 rounded-xl text-sm text-white/60 hover:text-white" data-testid="pnav-logout"><SignOut size={18} /> Log out</button>
       </div>
     </aside>
   );
   return (
     <div className="min-h-screen bg-[#F7F7F9] font-body" data-testid={testid}>
       <div className="hidden lg:block fixed inset-y-0 left-0 w-[270px] z-30">{side}</div>
-      {open && <div className="lg:hidden fixed inset-0 z-50 flex"><div className="w-[270px]">{side}</div><button className="flex-1 bg-black/40" onClick={() => setOpen(false)} aria-label="Close menu" /></div>}
+      {open && <div className="lg:hidden fixed inset-0 z-50 flex"><div className="w-[270px] relative">{side}<button onClick={() => setOpen(false)} className="absolute top-3 right-3 p-2 rounded-full bg-[#F3F4F6]" aria-label="Close menu" data-testid="pnav-close"><X size={16} /></button></div><button className="flex-1 bg-black/40" onClick={() => setOpen(false)} aria-label="Close menu" /></div>}
       <div className="lg:pl-[270px]">
         <header className="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-[#EEE] px-4 lg:px-8 min-h-[84px] flex items-center gap-4">
           <button className="lg:hidden p-2 -ml-2" onClick={() => setOpen(true)} data-testid="pnav-open"><List size={24} /></button>
@@ -92,13 +93,13 @@ export const Money = ({ e, testid }) => (
 
 export const Close = X;
 
-let _who = null;
 /** Shell that resolves the partner's own sidebar (used by shared pages: orders, listings, deliveries, health). */
 export function AutoShell({ title, subtitle, children, testid, right }) {
   const [who, setWho] = useState(_who);
   useEffect(() => {
-    if (_who) return;
-    partnerApi.get("/service-partners/me/dashboard").then((r) => { _who = { p: r.data.partner, role: r.data.user?.role }; setWho(_who); }).catch(() => {});
+    const tok = localStorage.getItem("rescigo_partner_token") || "";
+    if (_who && _who.tok === tok) { setWho(_who); return; }
+    partnerApi.get("/service-partners/me/dashboard").then((r) => { _who = { p: r.data.partner, role: r.data.user?.role, tok }; setWho(_who); }).catch(() => {});
   }, []);
   return <PartnerShell sub={subFor(who?.p, who?.role)} nav={navFor(who?.p, who?.role)} title={title} subtitle={subtitle || who?.p?.business_name || who?.p?.name} right={right} testid={testid}>{children}</PartnerShell>;
 }
