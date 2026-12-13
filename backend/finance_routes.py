@@ -1560,7 +1560,7 @@ async def _statement_context(inv: dict, tid: str) -> None:
             "txn_type": {"payment": "Payment", "refund": "Refund"}.get(t.get("type"), t.get("type")) + (f" · {t['provider']}" if t.get("provider") else ""),
             "txn_id": " / ".join(x for x in [t.get("txn_no"), t.get("external_txn_no"), t.get("gateway_payment_id") or t.get("razorpay_payment_id")] if x),
             "verify_mode": "Manual" if manual else "System",
-            "verified_by": (t.get("verified_by_name") or "—") + (f" ({t['verified_by_role']})" if t.get("verified_by_role") else "")
+            "verified_by": ((t.get("verified_by_name") or "—") if manual else f"System · {str(t.get('provider') or t.get('method') or 'gateway').title()} payment gateway") + (f" ({t['verified_by_role']})" if t.get("verified_by_role") else "")
                            + (f" · collected by {t['staff_in_charge_name']}" if t.get("staff_in_charge_name") else ""),
             "login": t.get("verified_by_login") or (u or {}).get("email") or (u or {}).get("username") or (u or {}).get("phone") or ("payment gateway" if not manual else None),
             "device": dev or ("gateway" if not manual else None),
@@ -1571,13 +1571,13 @@ async def _statement_context(inv: dict, tid: str) -> None:
             continue
         pays.append({"paid_at": p.get("paid_at") or p.get("created_at"), "amount": p.get("amount"), "method": p.get("method") or "online",
                      "txn_type": f"Payment · razorpay ({p.get('purpose') or 'invoice'})", "txn_id": p.get("razorpay_payment_id") or p.get("id"),
-                     "verify_mode": "System", "verified_by": "auto · payment-gateway", "login": "payment gateway", "device": "gateway"})
+                     "verify_mode": "System", "verified_by": "System · Razorpay payment gateway", "login": "payment gateway", "device": "gateway"})
     if not pays and inv.get("payment_status") == "paid":
         manual = bool(inv.get("payment_verified_by_id"))
         u = await login_of(inv.get("payment_verified_by_id")) if manual else {}
         pays.append({"paid_at": inv.get("paid_at"), "amount": float(inv.get("total") or 0) - float(inv.get("balance_due") or 0),
                      "method": inv.get("payment_method"), "txn_type": "Payment", "txn_id": inv.get("payment_txn_no") or inv.get("paid_txn_id"),
-                     "verify_mode": "Manual" if manual else "System", "verified_by": inv.get("payment_verified_by") or "auto",
+                     "verify_mode": "Manual" if manual else "System", "verified_by": inv.get("payment_verified_by") if manual else f"System · {str(inv.get('payment_method') or 'gateway').title()}",
                      "login": (u or {}).get("email") or (u or {}).get("phone"), "device": None})
     if inv.get("prepaid_amount") and not any("prepaid" in (x["txn_type"] or "") for x in pays):
         pays.insert(0, {"paid_at": inv.get("prepaid_at") or inv.get("created_at"), "amount": inv.get("prepaid_amount"), "method": "online",

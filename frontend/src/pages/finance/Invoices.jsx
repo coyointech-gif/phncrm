@@ -473,7 +473,15 @@ export default function Invoices() {
                   <td className="px-6 py-3 font-mono text-right font-semibold">₹{inv.total?.toFixed(2)}</td>
                   <td className="px-6 py-3">
                     <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_STYLE[inv.payment_status]}`}>{inv.payment_status}</span>
-                    {inv.manual_flag && <span className="ml-1 text-[9px] uppercase tracking-[0.18em] text-[#C25D38]">MANUAL</span>}
+                    {inv.payment_status === "paid" && (() => {
+                      const m = String(inv.payment_method || "").toLowerCase();
+                      const gw = ["razorpay", "prepaid", "online", "paylink"].includes(m) || (!!inv.razorpay_payment_id && m !== "wallet");
+                      const label = gw ? `via ${m === "prepaid" ? "Razorpay · prepaid" : "Razorpay"}` : m === "wallet" ? "via Wallet" : `Manual · ${m || "offline"}`;
+                      return <span className={`ml-1 text-[9px] uppercase tracking-[0.18em] ${gw ? "text-[#1D4ED8]" : m === "wallet" ? "text-[#047857]" : "text-[#C25D38]"}`}
+                                   title={gw ? "Verified automatically by the payment gateway" : m === "wallet" ? "Paid from customer wallet" : `Marked paid by ${inv.payment_verified_by || "staff"}`}
+                                   data-testid={`inv-paid-via-${inv.id}`}>{label}</span>;
+                    })()}
+                    {inv.manual_flag && <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]" title="Invoice created manually (not from a service request)" data-testid={`inv-manual-bill-${inv.id}`}>Manual bill</div>}
                     <InvoicePrepaidCell inv={inv} onApplied={load}/>
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
