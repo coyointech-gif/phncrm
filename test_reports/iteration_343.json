@@ -1,0 +1,52 @@
+{
+  "summary": "Care phase 2 tested end-to-end. Backend: new pytest suite test_care_phase2.py, 20/20 passing. It covers the doctor, pharmacy, lab and op_desk dashboards; vitals PUT/GET, the 422 range checks and 404; e-Rx signed with vitals and notes; customer and doctor PDFs (%PDF, application/pdf), with 404 for another customer, 401 with no auth and 403/404 for the pharmacy; timeline share (days=31 gives 422), the public link, and revoke then 404; staff CRUD (409 on duplicate, 422 on bad email, soft delete); an op_desk token can use the queue (check_in sets checked_in_at, in_consult sets now_serving) and the dashboard (role op_desk), and gets 403 on calls, prescription, clinical and staff; Google status shows configured=false, connect gives 503 with a friendly message, meet gives 503; reminder_sweep sets reminded_15 and creates a customer alert only for a slot within 15 min. Frontend: doctor dashboard, OP queue (walk-in, check-in, call now, TV link), staff add, video tabs and stats, consult page (Start video/Audio only/Google Meet with a 503 toast, saving vitals and notes, a 422 toast on a bad value, rx pad), pharmacy dashboard with quote editor → Send quote (200, moves to the Quotation Sent tab), lab dashboard, op_desk redirect to 'Clinic OP Desk Dashboard' with a 2-item nav and staff page 'Not allowed', customer Health record tile → timeline (9 items, vitals shown) → share sheet QR (1/7/30 days) → public /h/{token} renders → revoke → public page shows the error state, eRx page 'Download prescription PDF' downloads ERX-00010.pdf, and the public TV page /op/{pid}. Found: one critical issue (staff added by the doctor can never sign in), two medium privacy leaks to op_desk, and several minor UI items.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/service-partners/me/care/staff", "issue": "The new op_desk user is created with no password_hash, and there is no invite, set-password or OTP-only login. POST /api/service-partners/login for opdesk.test@rescigo.in returns 401 'Invalid email or password' for any password, because verify_password checks against ''. The UI toast says 'Staff added — they sign in with this email', but they cannot sign in. The whole OP desk login feature is unusable without a manually minted token.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/service-partners/me/care/today", "issue": "Uses get_current_partner, not doctor_only, and returns full booking rows. Op_desk staff receive details.vitals, details.clinical_notes and details.erx_id (verified with the op_desk token). This breaks the 'staff can't see notes/prescriptions' rule. Strip clinical fields for role op_desk or switch to doctor_only."},
+      {"endpoint": "GET /api/service-partners/me/care/dashboard (role op_desk)", "issue": "Returns the doctor's monthly 'earnings' (gross/net) and each patient's 'reason'/symptoms in today[]. Hide earnings and clinical reason for op_desk."},
+      {"endpoint": "POST /api/service-partners/me/care/staff", "issue": "Removing staff is a soft delete (is_active=false), but the email stays taken: re-adding the same person gives a permanent 409. Reactivate on re-add instead."},
+      {"endpoint": "DELETE /api/me/care/timeline/share/{tok}", "issue": "Always returns {ok:true}, even for an unknown or someone else's token. Should return 404 when matched_count is 0."},
+      {"endpoint": "care2_routes.reminder_sweep", "issue": "Only matches details.mode == 'teleconsult' exactly. The dashboard treats a missing mode as teleconsult, so bookings without a mode field never get the 15-min reminder."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PartnerCare TV card / MeTimeline share sheet", "issue": "navigator.clipboard.writeText is not awaited or caught. When clipboard permission is denied it throws an unhandled rejection (seen as a CRA runtime error overlay), and the 'copied' toast still shows. Wrap in try/catch and show an error toast.", "selector": "[data-testid='tv-copy-link'], [data-testid='tv-copy-embed'], [data-testid='share-copy']", "priority": "LOW"},
+      {"component": "Op desk routing", "issue": "Op_desk users can open /service-partner/care/video and /service-partner/care/consult/{bid}. The consult stage and the Clinical Notes and Prescription tabs render, and polling /calls/{bid} returns repeated 403s. Guard these routes for desk users with a redirect or a 'Not allowed' message, as the staff page already does.", "selector": "[data-testid='vc-side-notes']", "priority": "MEDIUM"},
+      {"component": "Dashboard Quick Action 'Add Walk-in'", "issue": "Only goes to /care/queue and does not open the walk-in form. The user has to click Add Walk-in a second time.", "selector": "[data-testid='dqa-walkin']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/service-partner/care/video and /care/consult/{bid}", "issues": ["The tab row (Ongoing/Live, Waiting Room...) sits flush under the header with no top padding, so it looks clipped.", "On the rx pad, medicine rows are cramped in the right panel: the Food select is cut off ('After fo'), the Days input is tiny and has no label.", "A vitals 422 shows only 'Input should be greater than or equal to 20' and does not say which field. Map the loc to a field name or add client-side min/max hints."]},
+      {"screen": "/service-partner/care dashboard header", "issues": ["Sonner toasts (top-right) cover the 'Available for Instant Consults' toggle and the bell, which blocks a second toggle while a toast is visible.", "Today's Schedule shows ranges such as '02:45 – 02:45' when all bookings share one slot."]},
+      {"screen": "Pharmacy and lab charts", "issues": ["The 7-day charts use a smooth spline, which suggests values between days. The lab trend Y axis shows fractional ticks (0.5, 1.5) for integer counts. Use monotone/linear lines and allowDecimals=false."]},
+      {"screen": "Clinic OP Desk Dashboard", "issues": ["The 'Completed' stat card uses an X-circle icon, which reads as failed/cancelled. Use a check-circle."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_care_phase2.py", "/app/backend/tests/ui_fixture_care2.py", "/app/test_reports/pytest/pytest_care_phase2.xml"],
+  "action_items": [
+    "CRITICAL: give op_desk staff a way to sign in. Options: generate a temporary password returned once to the doctor, send an email invite or set-password link, or allow email-OTP-only login for role op_desk. Update the toast text to match.",
+    "Restrict GET /service-partners/me/care/today for op_desk (no vitals, clinical_notes or erx_id), and hide earnings and reason in /care/dashboard for role op_desk.",
+    "Route-guard /service-partner/care/video and /service-partner/care/consult/* for desk users in the frontend.",
+    "Allow re-adding a removed staff email by reactivating the record instead of returning 409.",
+    "Return 404 from revoke_share when no share matches; include bookings without a mode field in reminder_sweep, or default the mode on write.",
+    "Wrap clipboard writes in try/catch; fix the tab row top padding and the rx-pad medicine row layout; make the vitals error message name the field."
+  ],
+  "critical_code_review_comments": [
+    "care2_routes.add_staff inserts a user with no password_hash, and partner_login always calls verify_password(body.password, ''). This combination makes op_desk login impossible.",
+    "The doctor_only guard is applied to consult, prescription and clinical routes, but /care/today and /care/dashboard still return clinical data to op_desk. Any field-level privacy needs role-aware serialisation.",
+    "public_share increments views on every GET and returns names of loved ones and full vitals with no rate limit. It is token-protected (16 bytes, urlsafe), which is acceptable, but consider noindex and rate limits.",
+    "In the dashboard, mode() returns 'teleconsult' when mode is missing, but reminder_sweep requires an explicit 'teleconsult'. The two are inconsistent.",
+    "care_routes.py is 983 lines, over the 700-line guideline. Consider splitting the queue, call and e-Rx parts into modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase2.py", "/app/backend/tests/ui_fixture_care2.py"],
+  "success_rate": {"backend": "100% of 20 tests pass. 1 critical functional gap (staff cannot sign in) and 2 privacy leaks were found by manual checks.", "frontend": "~90% (all requested screens render and their main actions work; the issues are guards, design and clipboard handling)"},
+  "seed_data_creation": "Temporary only, and all deleted by id: TEST_ health_bookings (teleconsult/clinic/walk-in), 2 e_prescriptions plus their linked prescriptions, TEST_ staff users, health_shares tokens, 1 TEST_ customer (pytest), and the customer_alerts referencing those ids. Side effects on existing data that could not be avoided: the e-Rx counter advanced (ERX-00010 was used); op_queue_state for today for doctor b7f321c1 now has now_serving=2 / status in_session (set by the queue tests); the doctor's instant_online was toggled and restored to true.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `cd /app/backend && python -m pytest tests/test_care_phase2.py -p no:xdist -o addopts=''`. The op_desk token is minted in-test via service_partners_routes.create_service_partner_token for opdesk.test@rescigo.in (id af2a1540-...). For UI, run `python tests/ui_fixture_care2.py setup` to create a teleconsult, clinic and e-Rx fixture (ids in /tmp/care2_ui.json), and `teardown` to remove it. Customer localStorage keys: rescigo_cust_token / rescigo_cust_user; partner key: rescigo_partner_token. Recheck: staff login flow, the op_desk /care/today leak, and the desk route guard.",
+  "rca of the issue": "Staff login: add_staff (care2_routes.py:341) builds the user document with no password_hash or invite. partner_login (service_partners_routes.py:433) needs a matching password before sending the email OTP, so it fails with 401. Reproduce: POST /api/service-partners/login {email: opdesk.test@rescigo.in, password: anything} returns 401. Fix: issue a temporary password, an invite link or OTP-only login for op_desk."
+}

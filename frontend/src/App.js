@@ -338,7 +338,7 @@ function App() {
         <AuthProvider>
           <CustomerAuthProvider>
           <StaffAuthProvider>
-            <Toaster position="top-right" richColors />
+            <Toaster position="top-right" richColors offset="96px" />
             <UpdateBanner />
             {/* Iter 92 — Public "Rigo" chat widget for guest visitors.
                 Reads /public/chat/config and hides itself when the

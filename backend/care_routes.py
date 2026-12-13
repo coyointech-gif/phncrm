@@ -511,7 +511,7 @@ async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(doctor_only)):
 
 
 @partner_router.get("/today")
-async def doc_today(ctx: dict = Depends(get_current_partner)):
+async def doc_today(ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
     rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "status": {"$nin": ["cancelled"]},
                                           "$or": [{"details.slot_date": _today()}, {"details.instant": True, "status": {"$in": ["confirmed", "in_progress"]}}]},

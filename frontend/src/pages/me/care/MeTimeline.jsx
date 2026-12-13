@@ -52,7 +52,7 @@ function ShareSheet({ onClose }) {
         </> : <div className="text-center mt-3">
           <img src={s.qr} alt="Share QR" className="mx-auto w-56 h-56" data-testid="share-qr" />
           <div className="text-xs text-[#666] mt-1">Valid till {s.expires_at.slice(0, 10)}</div>
-          <button onClick={() => { navigator.clipboard.writeText(s.url); toast.success("Link copied"); }} className="mt-3 w-full py-3 rounded-full border flex items-center justify-center gap-2 text-sm" data-testid="share-copy"><Copy size={16} /> Copy link</button>
+          <button onClick={async () => { try { await navigator.clipboard.writeText(s.url); toast.success("Link copied"); } catch { toast.error("Couldn't copy — long-press the QR or try again"); } }} className="mt-3 w-full py-3 rounded-full border flex items-center justify-center gap-2 text-sm" data-testid="share-copy"><Copy size={16} /> Copy link</button>
         </div>}
       </div>
     </div>

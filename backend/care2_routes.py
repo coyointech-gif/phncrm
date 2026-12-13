@@ -80,11 +80,11 @@ async def dashboard(ctx: dict = Depends(get_current_partner)):
                       "in_consult": sum(b["status"] == "in_progress" or b["details"].get("op_status") == "in_consult" for b in live),
                       "waiting": sum(b["details"].get("op_status") in ("checked_in",) or (mode(b) != "clinic" and b["status"] == "confirmed") for b in live),
                       "followups": fu, "unread_chats": chats},
-            "earnings": await _earnings(p, "health_bookings", {"partner_id": p["id"], "payment_status": "paid", "created_at": {"$gte": ms}}, "amount"),
+            "earnings": None if out["role"] == "op_desk" else await _earnings(p, "health_bookings", {"partner_id": p["id"], "payment_status": "paid", "created_at": {"$gte": ms}}, "amount"),
             "today": [{"id": b["id"], "no": b["no"], "mode": mode(b), "status": b["status"], "slot_time": b["details"].get("slot_time"),
                        "patient": b["details"].get("patient_name") or b.get("customer_name"), "age": b["details"].get("patient_age"),
                        "gender": b["details"].get("patient_gender"), "token_no": b["details"].get("token_no"), "op_status": b["details"].get("op_status"),
-                       "payment_status": b.get("payment_status"), "reason": b["details"].get("reason") or b["details"].get("symptoms"),
+                       "payment_status": b.get("payment_status"), "reason": None if out["role"] == "op_desk" else b["details"].get("reason") or b["details"].get("symptoms"),
                        "meet_link": b["details"].get("meet_link")} for b in sorted(live, key=lambda x: x["details"].get("slot_time") or "99")],
         })
     elif sub == "pharmacy":
@@ -270,7 +270,9 @@ async def share_timeline(body: ShareIn, cust: dict = Depends(get_current_custome
 
 @cust_router.delete("/timeline/share/{tok}")
 async def revoke_share(tok: str, cust: dict = Depends(get_current_customer)):
-    await db.health_shares.update_one({"token": tok, "customer_id": cust["id"]}, {"$set": {"revoked": True}})
+    r = await db.health_shares.update_one({"token": tok, "customer_id": cust["id"]}, {"$set": {"revoked": True}})
+    if not r.matched_count:
+        raise HTTPException(404, "Share link not found")
     return {"ok": True}
 
 
@@ -290,7 +292,7 @@ async def public_share(tok: str):
 async def reminder_sweep():
     now = datetime.now(IST)
     for d in {now.strftime("%Y-%m-%d"), (now + timedelta(minutes=20)).strftime("%Y-%m-%d")}:
-        async for b in db.health_bookings.find({"type": "doctor", "details.mode": "teleconsult", "details.slot_date": d, "status": "confirmed",
+        async for b in db.health_bookings.find({"type": "doctor", "details.mode": {"$nin": ["clinic", "home"]}, "details.instant": {"$ne": True}, "details.slot_date": d, "status": "confirmed",
                                                 "details.reminded_15": {"$ne": True}}, {"_id": 0}):
             try:
                 t = datetime.strptime(f"{d} {b['details'].get('slot_time')}", "%Y-%m-%d %H:%M").replace(tzinfo=IST)
@@ -317,6 +319,7 @@ class StaffIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     email: EmailStr
     phone: Optional[str] = Field(None, max_length=15)
+    password: str = Field(..., min_length=8, max_length=72)
 
 
 def _owner(ctx: dict):
@@ -335,14 +338,20 @@ async def list_staff(ctx: dict = Depends(get_current_partner)):
 @partner_router.post("/staff")
 async def add_staff(body: StaffIn, ctx: dict = Depends(get_current_partner)):
     _owner(ctx)
+    from core import hash_password
     email = body.email.lower()
-    if await db.service_partner_users.find_one({"email": email}):
+    old = await db.service_partner_users.find_one({"email": email}, {"_id": 0, "id": 1, "partner_id": 1, "role": 1, "is_active": 1})
+    if old and not (old["partner_id"] == ctx["partner"]["id"] and old.get("role") == "op_desk" and old.get("is_active") is False):
         raise HTTPException(409, "This email already has a partner login")
-    u = {"id": new_id(), "partner_id": ctx["partner"]["id"], "tenant_id": ctx["partner"]["tenant_id"], "email": email, "name": body.name.strip(),
-         "phone": body.phone, "role": "op_desk", "is_active": True, "created_at": now_iso(), "added_by": ctx["user"]["id"]}
-    await db.service_partner_users.insert_one(u)
-    u.pop("_id", None)
-    return u
+    fields = {"name": body.name.strip(), "phone": body.phone, "password_hash": hash_password(body.password), "is_active": True, "updated_at": now_iso()}
+    if old:  # re-adding removed staff → reactivate
+        await db.service_partner_users.update_one({"id": old["id"]}, {"$set": fields})
+        uid = old["id"]
+    else:
+        uid = new_id()
+        await db.service_partner_users.insert_one({"id": uid, "partner_id": ctx["partner"]["id"], "tenant_id": ctx["partner"]["tenant_id"], "email": email,
+                                                   "role": "op_desk", "created_at": now_iso(), "added_by": ctx["user"]["id"], **fields})
+    return {"id": uid, "email": email, "name": fields["name"], "phone": body.phone, "role": "op_desk", "is_active": True}
 
 
 @partner_router.delete("/staff/{uid}")

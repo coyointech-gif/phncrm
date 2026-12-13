@@ -27,6 +27,10 @@ export function useCareDash() {
   return [d, load, setD];
 }
 
+export const copyText = async (t, msg) => {
+  try { await navigator.clipboard.writeText(t); toast.success(msg); } catch { toast.error("Couldn't copy — select and copy the text manually"); }
+};
+
 const chime = () => {
   try {
     const a = new (window.AudioContext || window.webkitAudioContext)();
@@ -88,7 +92,8 @@ const wait = (t) => t.checked_in_at ? `${Math.max(0, Math.round((Date.now() - ne
 
 export function QueueBoard({ compact }) {
   const [q, setQ] = useState(null);
-  const [walk, setWalk] = useState(null);
+  const [sp] = useSearchParams();
+  const [walk, setWalk] = useState(sp.get("walkin") ? { name: "", phone: "" } : null);
   const load = () => partnerApi.get("/service-partners/me/care/queue").then((r) => setQ(r.data)).catch(() => {});
   useEffect(() => { load(); const id = setInterval(load, 8000); return () => clearInterval(id); }, []);
   const act = async (body) => { try { const { data } = await partnerApi.post("/service-partners/me/care/queue", body); setQ(data); } catch (e) { toast.error(fmtPartnerErr(e)); } };
@@ -177,8 +182,8 @@ function TvCard({ nowServing, live }) {
         <div className="space-y-2">
           <div className={`text-xs font-semibold ${live ? "text-[#16A34A]" : "text-[#9CA3AF]"}`}>● {live ? "Live" : "Idle"}</div>
           {tv && <a href={tv} target="_blank" rel="noreferrer" className="flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E11D2A] text-[#E11D2A] text-xs font-semibold" data-testid="tv-display-link">Open Display <ArrowSquareOut size={12} /></a>}
-          {tv && <button onClick={() => { navigator.clipboard.writeText(`<iframe src="${tv}" width="100%" height="480" style="border:0"></iframe>`); toast.success("Embed code copied"); }} className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs" data-testid="tv-copy-embed"><Copy size={12} /> Copy embed</button>}
-          {tv && <button onClick={() => { navigator.clipboard.writeText(tv); toast.success("Public link copied"); }} className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs" data-testid="tv-copy-link"><Copy size={12} /> Copy link</button>}
+          {tv && <button onClick={() => copyText(`<iframe src="${tv}" width="100%" height="480" style="border:0"></iframe>`, "Embed code copied")} className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs" data-testid="tv-copy-embed"><Copy size={12} /> Copy embed</button>}
+          {tv && <button onClick={() => copyText(tv, "Public link copied")} className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs" data-testid="tv-copy-link"><Copy size={12} /> Copy link</button>}
         </div>
       </div>
     </Panel>
@@ -227,7 +232,7 @@ function DoctorHome({ d }) {
                 <button key={m} onClick={() => nav(m === "clinic" ? "/service-partner/care/queue" : "/service-partner/care/video")} className="relative w-full text-left rounded-xl p-3 flex items-center gap-3" style={{ background: `${c}0D` }} data-testid={`sched-${m}`}>
                   <span className="absolute -left-[23px] w-3 h-3 rounded-full" style={{ background: c }} />
                   <I size={26} style={{ color: c }} />
-                  <div className="flex-1"><div className="font-semibold">{l}</div><div className="text-xs text-[#6B7280]">{times.length ? `${times[0]} – ${times[times.length - 1]}` : m === "instant" ? "On-demand" : "No bookings"} · {items.length} booked</div></div>
+                  <div className="flex-1"><div className="font-semibold">{l}</div><div className="text-xs text-[#6B7280]">{times.length ? (times[0] === times[times.length - 1] ? times[0] : `${times[0]} – ${times[times.length - 1]}`) : m === "instant" ? "On-demand" : "No bookings"} · {items.length} booked</div></div>
                   {items.some((t) => t.status === "in_progress" || t.op_status === "in_consult") ? <span className="px-2.5 py-1 rounded-full bg-[#E11D2A] text-white text-xs font-semibold">Live</span> : <span className="px-2.5 py-1 rounded-full bg-[#F3F4F6] text-xs">{items.length ? "Upcoming" : "—"}</span>}
                 </button>
               );
@@ -245,7 +250,7 @@ function DoctorHome({ d }) {
         <Panel title="Earnings (This Month)" icon={Coins}><Money e={d.earnings} testid="doctor-earnings" /></Panel>
         <Panel title="Quick Actions" icon={Lightning}>
           <div className="grid grid-cols-2 gap-2">
-            <QuickAction icon={UserPlus} label="Add Walk-in" to="/service-partner/care/queue" testid="dqa-walkin" />
+            <QuickAction icon={UserPlus} label="Add Walk-in" to="/service-partner/care/queue?walkin=1" testid="dqa-walkin" />
             <QuickAction icon={VideoCamera} label="Video Consults" to="/service-partner/care/video" testid="dqa-video" />
             <QuickAction icon={UserPlus} label="Staff" to="/service-partner/care/staff" testid="dqa-staff" />
             <QuickAction icon={Gear} label="Manage Availability" to="/service-partner/health" testid="dqa-availability" />
@@ -273,12 +278,12 @@ function OpDeskHome({ d }) {
 
 function Staff() {
   const [rows, setRows] = useState([]);
-  const [f, setF] = useState({ name: "", email: "", phone: "" });
+  const [f, setF] = useState({ name: "", email: "", phone: "", password: "" });
   const load = () => partnerApi.get("/service-partners/me/care/staff").then((r) => setRows(r.data.staff)).catch((e) => toast.error(fmtPartnerErr(e)));
   useEffect(() => { load(); }, []);
   const add = async (e) => {
     e.preventDefault();
-    try { await partnerApi.post("/service-partners/me/care/staff", { ...f, phone: f.phone || null }); toast.success("Staff added — they sign in with this email"); setF({ name: "", email: "", phone: "" }); load(); }
+    try { await partnerApi.post("/service-partners/me/care/staff", { ...f, phone: f.phone || null }); toast.success("Staff added — share the email and password with them"); setF({ name: "", email: "", phone: "", password: "" }); load(); }
     catch (er) { toast.error(fmtPartnerErr(er)); }
   };
   const del = async (id) => { await partnerApi.delete(`/service-partners/me/care/staff/${id}`); load(); };
@@ -297,8 +302,8 @@ function Staff() {
       </Panel>
       <Panel title="Add Staff" icon={UserPlus}>
         <form onSubmit={add} className="space-y-2">
-          {[["name", "Full name"], ["email", "Email (used to sign in)"], ["phone", "Phone (optional)"]].map(([k, l]) => (
-            <input key={k} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={l} className="w-full h-10 px-3 rounded-xl border text-sm" data-testid={`staff-${k}`} />
+          {[["name", "Full name"], ["email", "Email (used to sign in)"], ["phone", "Phone (optional)"], ["password", "Temporary password (min 8)"]].map(([k, l]) => (
+            <input key={k} type={k === "password" ? "password" : "text"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={l} className="w-full h-10 px-3 rounded-xl border text-sm" data-testid={`staff-${k}`} />
           ))}
           <button className="w-full h-10 rounded-xl bg-[#E11D2A] text-white font-semibold text-sm" data-testid="staff-add">Add staff</button>
         </form>

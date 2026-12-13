@@ -21,8 +21,8 @@ function MedRow({ m, i, set, del }) {
     else setOpts([]);
   };
   return (
-    <div className="grid grid-cols-12 gap-1 items-start relative" data-testid={`rx-med-${i}`}>
-      <div className="col-span-3 relative">
+    <div className="grid grid-cols-6 gap-1 items-start relative p-2 rounded-lg bg-[#FAFAFA]" data-testid={`rx-med-${i}`}>
+      <div className="col-span-5 relative">
         <input value={m.name} onChange={(e) => search(e.target.value)} placeholder="Medicine" className="w-full p-1.5 border rounded text-xs" data-testid={`rx-med-name-${i}`} />
         {opts.length > 0 && (
           <div className="absolute z-10 bg-white border rounded shadow w-full max-h-40 overflow-y-auto">
@@ -31,13 +31,13 @@ function MedRow({ m, i, set, del }) {
           </div>
         )}
       </div>
-      <input value={m.strength} onChange={(e) => set(i, { ...m, strength: e.target.value })} placeholder="40mg" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-strength-${i}`} />
-      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
-      <select value={m.food} onChange={(e) => set(i, { ...m, food: e.target.value })} className="col-span-3 p-1.5 border rounded text-xs" data-testid={`rx-med-food-${i}`}>
+      <input value={m.strength} onChange={(e) => set(i, { ...m, strength: e.target.value })} placeholder="Strength" className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-strength-${i}`} />
+      <input value={m.dose} onChange={(e) => set(i, { ...m, dose: e.target.value })} placeholder="1-0-1" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-dose-${i}`} />
+      <select value={m.food} onChange={(e) => set(i, { ...m, food: e.target.value })} className="col-span-2 p-1.5 border rounded text-xs" data-testid={`rx-med-food-${i}`}>
         <option value="after">After food</option><option value="before">Before food</option>
       </select>
-      <input type="number" value={m.days} onChange={(e) => set(i, { ...m, days: +e.target.value })} title="Days" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-days-${i}`} />
-      <button type="button" onClick={() => del(i)} className="col-span-1 p-1.5 text-[#999]" data-testid={`rx-med-del-${i}`}><Trash size={14} /></button>
+      <input type="number" value={m.days} onChange={(e) => set(i, { ...m, days: +e.target.value })} title="Days" placeholder="Days" className="col-span-1 p-1.5 border rounded text-xs" data-testid={`rx-med-days-${i}`} />
+      <button type="button" onClick={() => del(i)} className="col-span-1 row-start-1 col-start-6 p-1.5 text-[#999] justify-self-end" data-testid={`rx-med-del-${i}`}><Trash size={14} /></button>
     </div>
   );
 }
@@ -93,7 +93,12 @@ function Clinical({ bid }) {
   const save = async () => {
     const body = { notes };
     ["bp", "pulse", "temp", "spo2", "weight", "sugar"].forEach((k) => { if (v[k] !== undefined && v[k] !== "") body[k] = k === "bp" ? String(v[k]) : +v[k]; });
-    try { await partnerApi.put(`/service-partners/me/care/consults/${bid}/clinical`, body); toast.success("Vitals & notes saved"); } catch (e) { toast.error(fmtPartnerErr(e)); }
+    try { await partnerApi.put(`/service-partners/me/care/consults/${bid}/clinical`, body); toast.success("Vitals & notes saved"); }
+    catch (e) {
+      const det = e?.response?.data?.detail;
+      const NAMES = { bp: "BP", pulse: "Pulse (20–250)", temp: "Temp °F (90–110)", spo2: "SpO₂ (50–100)", weight: "Weight kg (1–300)", sugar: "Sugar (20–800)" };
+      toast.error(Array.isArray(det) ? `Check ${det.map((x) => NAMES[x.loc?.[x.loc.length - 1]] || x.loc?.join(".")).join(", ")}` : fmtPartnerErr(e));
+    }
   };
   if (!c) return null;
   const F = [["bp", "BP", "mmHg"], ["pulse", "Pulse", "bpm"], ["temp", "Temp", "°F"], ["spo2", "SpO₂", "%"], ["weight", "Weight", "kg"], ["sugar", "Sugar", "mg/dL"]];
@@ -154,10 +159,11 @@ export default function PartnerConsult() {
   const vids = (d?.today || []).filter((t) => t.mode !== "clinic");
   const bid = routeBid || vids.find((t) => t.status === "in_progress")?.id || vids.find((t) => t.status === "confirmed")?.id;
   const base = `/service-partners/me/care/calls/${bid}`;
-  const call = useCareCall({ api: partnerApi, base, role: "doctor", enabled: !!bid });
+  const call = useCareCall({ api: partnerApi, base, role: "doctor", enabled: !!bid && !!d && d.role !== "op_desk" });
   const b = call.info?.booking, sm = call.info?.summary || {};
   const done = b?.status === "completed";
   const lists = { live: vids.filter((t) => t.status === "in_progress"), waiting: vids.filter((t) => t.status === "confirmed"), upcoming: vids.filter((t) => t.status === "confirmed" || t.status === "pending"), completed: vids.filter((t) => t.status === "completed") };
+  if (d?.role === "op_desk") return <PartnerShell sub="Clinic OP Desk" nav={doctorNav(d)} title="Video Consultations" testid="partner-consult"><div className="text-sm" data-testid="vc-not-allowed">OP desk staff can't open consultations.</div></PartnerShell>;
   const go = (audio) => call.start(audio).catch((e) => toast.error(e.message || "Camera / mic blocked"));
   const meet = async () => { try { const { data } = await partnerApi.post(`/service-partners/me/care/consults/${bid}/meet`); window.open(data.meet_link, "_blank"); reload(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const pdf = async () => { const { data } = await partnerApi.get(`/service-partners/me/care/rx/${b.details.erx_id}/pdf`, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); };
@@ -165,7 +171,7 @@ export default function PartnerConsult() {
   const cur = vids.find((t) => t.id === bid);
   return (
     <PartnerShell sub="Doctor Workspace" nav={doctorNav(d)} title="Video Consultations" subtitle="Conduct online consultations, manage waiting room and consultation records." testid="partner-consult">
-      <div className="flex flex-wrap gap-2 mb-4">
+      <div className="flex flex-wrap gap-2 mb-4 pt-1">
         {tabs.map(([k, l, I]) => <button key={k} onClick={() => setTab(k)} className={`flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-semibold border ${tab === k ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-white"}`} data-testid={`vc-tab-${k}`}><I size={18} />{l}</button>)}
       </div>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">

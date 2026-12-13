@@ -46,8 +46,8 @@ export const SalesChart = ({ data, testid }) => (
   <div className="h-56" data-testid={testid}>
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={(data || []).map((x) => ({ ...x, d: x.date.slice(8) + " " + new Date(x.date).toLocaleString("en", { month: "short" }) }))}>
-        <CartesianGrid stroke="#F3F4F6" vertical={false} /><XAxis dataKey="d" fontSize={11} /><YAxis fontSize={11} width={40} /><Tooltip />
-        <Line type="monotone" dataKey="value" stroke="#E11D2A" strokeWidth={2.5} dot={{ r: 4, fill: "#E11D2A" }} />
+        <CartesianGrid stroke="#F3F4F6" vertical={false} /><XAxis dataKey="d" fontSize={11} /><YAxis fontSize={11} width={40} allowDecimals={false} /><Tooltip />
+        <Line type="linear" dataKey="value" stroke="#E11D2A" strokeWidth={2.5} dot={{ r: 4, fill: "#E11D2A" }} />
       </LineChart>
     </ResponsiveContainer>
   </div>
