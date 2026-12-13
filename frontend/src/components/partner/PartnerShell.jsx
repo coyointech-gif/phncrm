@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Bell, List, X, Headset, SignOut } from "@phosphor-icons/react";
-import { clearPartnerToken } from "../../lib/partnerApi";
+import { clearPartnerToken, partnerApi } from "../../lib/partnerApi";
+import { navFor, subFor } from "./partnerNavs";
 
 export const Logo = ({ sub }) => (
   <div className="flex items-center gap-2.5">
@@ -48,7 +49,7 @@ export function PartnerShell({ sub, nav, title, subtitle, right, children, testi
             {subtitle && <div className="text-sm text-[#4B5563] truncate">{subtitle}</div>}
           </div>
           {right}
-          <Link to="/service-partner/dashboard" className="relative p-2 hidden sm:block" data-testid="pshell-bell"><Bell size={24} /><span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#E11D2A]" /></Link>
+          <Link to="/service-partner/orders" className="relative p-2 hidden sm:block" data-testid="pshell-bell"><Bell size={24} /><span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#E11D2A]" /></Link>
         </header>
         <main className="p-4 lg:p-8">{children}</main>
       </div>
@@ -90,3 +91,14 @@ export const Money = ({ e, testid }) => (
 );
 
 export const Close = X;
+
+let _who = null;
+/** Shell that resolves the partner's own sidebar (used by shared pages: orders, listings, deliveries, health). */
+export function AutoShell({ title, subtitle, children, testid, right }) {
+  const [who, setWho] = useState(_who);
+  useEffect(() => {
+    if (_who) return;
+    partnerApi.get("/service-partners/me/dashboard").then((r) => { _who = { p: r.data.partner, role: r.data.user?.role }; setWho(_who); }).catch(() => {});
+  }, []);
+  return <PartnerShell sub={subFor(who?.p, who?.role)} nav={navFor(who?.p, who?.role)} title={title} subtitle={subtitle || who?.p?.business_name || who?.p?.name} right={right} testid={testid}>{children}</PartnerShell>;
+}

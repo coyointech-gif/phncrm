@@ -558,7 +558,7 @@ async def partner_dashboard(ctx: dict = Depends(get_current_partner)):
             "pending_deliveries": 0,
         },
         "next_steps": [
-            "Add your product or service catalog (coming in Phase 3)",
+            "Add your product or service catalog",
             "Confirm your operating hours and service radius",
             "Invite your team to access the partner portal",
         ],

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Plus, Trash, House, Package, Tag, Truck, CheckCircle, Gear, ChartBar, Coins, Lightning, FileText, Storefront, Cube, ArrowSquareOut, Receipt } from "@phosphor-icons/react";
 import { PartnerShell, Stat, Panel, QuickAction, Money } from "../../components/partner/PartnerShell";
 import { useCareDash } from "./PartnerCare";
+import { pharmacyNav } from "../../components/partner/partnerNavs";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 
 function QuoteEditor({ rx, onDone }) {
@@ -68,8 +69,7 @@ export default function PartnerRxQuotes() {
   const list = (rows || []).filter((r) => { const t = TABS.find((x) => x[0] === tab)[2]; return !t || t.includes(r.status); });
   const cur = (rows || []).find((r) => r.id === sel) || list[0];
   const st = d?.stats || {};
-  const navItems = [{ to: "/service-partner/rx-quotes", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/orders", label: "Order Management", icon: Package, noActive: true },
-    { to: "/service-partner/listings", label: "Inventory", icon: Cube, noActive: true }, { to: "/service-partner/dashboard", label: "Settings", icon: Gear, noActive: true }];
+  const navItems = pharmacyNav;
   const count = (t) => (rows || []).filter((r) => !t[2] || t[2].includes(r.status)).length;
   return (
     <PartnerShell sub="Pharmacy Partner Portal" nav={navItems} title={d?.partner?.name || "Pharmacy"} subtitle={`Pharmacy Partner${d?.partner?.address ? ` • ${d.partner.address}` : ""}`} testid="partner-rx-quotes">
@@ -128,7 +128,7 @@ export default function PartnerRxQuotes() {
             <QuickAction icon={Plus} label="Add Medicine" to="/service-partner/listings" testid="pqa-add" />
             <QuickAction icon={Cube} label="Update Stock" to="/service-partner/listings" testid="pqa-stock" />
             <QuickAction icon={Package} label="Order Management" onClick={() => nav("/service-partner/orders")} testid="pqa-orders" />
-            <QuickAction icon={ArrowSquareOut} label="View Settlements" to="/service-partner/dashboard" testid="pqa-settle" />
+            <QuickAction icon={ArrowSquareOut} label="View Settlements" to="/service-partner/profile" testid="pqa-settle" />
           </div>
         </Panel>
       </div>

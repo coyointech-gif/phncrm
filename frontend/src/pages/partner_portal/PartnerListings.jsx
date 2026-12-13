@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from "react";
+import { AutoShell } from "../../components/partner/PartnerShell";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -65,30 +66,9 @@ export default function PartnerListings() {
   const rentalCount = products.filter(p => p.type === "rental").length;
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2]" data-testid="partner-listings">
-      <header className="bg-white border-b border-[#E5E2D9] sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-4">
-          <Link to="/service-partner/dashboard" className="inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
-            <ArrowLeft size={11}/> Dashboard
-          </Link>
-          <div className="ml-auto flex items-center gap-2">
-            <Link to="/service-partner/orders" data-testid="link-orders"
-                   className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
-              <ShoppingBag size={12}/> Orders
-            </Link>
-            <Link to="/service-partner/deliveries"
-                   className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
-              <Truck size={12}/> Deliveries
-            </Link>
-            <button onClick={() => { clearPartnerToken(); nav("/service-partner/login"); }}
-                     className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
-              <SignOut size={12}/> Sign out
-            </button>
-          </div>
-        </div>
-      </header>
+    <AutoShell title="Listings & Catalogue" testid="partner-listings">
 
-      <main className="max-w-6xl mx-auto px-6 py-8 space-y-6">
+      <div className="space-y-6">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
@@ -175,7 +155,7 @@ export default function PartnerListings() {
             </tbody>
           </table>
         </div>
-      </main>
+      </div>
 
       {(creating || editing) && (
         <ProductForm editing={editing}
@@ -183,7 +163,7 @@ export default function PartnerListings() {
                        onClose={() => { setCreating(false); setEditing(null); }}
                        onSaved={() => { setCreating(false); setEditing(null); load(); }}/>
       )}
-    </div>
+    </AutoShell>
   );
 }
 

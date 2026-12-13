@@ -7,14 +7,8 @@ import { House, Users, VideoCamera, Lightning, CalendarCheck, CheckCircle, Calen
 import { partnerApi, fmtPartnerErr, isPartnerAuthed } from "../../lib/partnerApi";
 import { PartnerShell, Stat, Panel, QuickAction, Money } from "../../components/partner/PartnerShell";
 
-export const doctorNav = (d) => d?.role === "op_desk"
-  ? [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/care/queue", label: "Patient Queue", icon: Users }]
-  : [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true },
-     { to: "/service-partner/care/queue", label: "OP Queue", icon: Users },
-     { to: "/service-partner/care/video", label: "Video Consultations", icon: VideoCamera, badge: d?.stats?.unread_chats },
-     { to: "/service-partner/health", label: "Practice Settings", icon: Gear },
-     { to: "/service-partner/care/staff", label: "Staff Management", icon: UserPlus },
-     { to: "/service-partner/dashboard", label: "My Profile", icon: Storefront, noActive: true }];
+export { doctorNav } from "../../components/partner/partnerNavs";
+import { doctorNav } from "../../components/partner/partnerNavs";
 
 export function useCareDash() {
   const nav = useNavigate();

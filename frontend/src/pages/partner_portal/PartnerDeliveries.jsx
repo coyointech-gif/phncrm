@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useMemo, useState } from "react";
+import { AutoShell } from "../../components/partner/PartnerShell";
 import { useRouteOrder, RouteToolbar, RouteMap } from "../../components/RouteOrder";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -92,25 +93,9 @@ export default function PartnerDeliveries() {
   if (loading) return <Loading/>;
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2]" data-testid="partner-deliveries">
-      <header className="bg-white border-b border-[#E5E2D9] sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-4">
-          <Link to="/service-partner/dashboard" className="inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
-            <ArrowLeft size={11}/> Dashboard
-          </Link>
-          <div className="ml-auto flex items-center gap-2">
-            <Link to="/service-partner/orders" className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
-              <ShoppingBag size={12}/> Orders
-            </Link>
-            <button onClick={() => { clearPartnerToken(); nav("/service-partner/login"); }}
-                     className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
-              <SignOut size={12}/> Sign out
-            </button>
-          </div>
-        </div>
-      </header>
+    <AutoShell title="Deliveries" testid="partner-deliveries">
 
-      <main className="max-w-6xl mx-auto px-6 py-8 space-y-6">
+      <div className="space-y-6">
         <div className="flex items-end justify-between gap-4 flex-wrap">
           <div>
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Last-mile</div>
@@ -211,8 +196,8 @@ export default function PartnerDeliveries() {
           <MagicLinkDialog data={linkDialog}
                             onClose={() => setLinkDialog(null)}/>
         )}
-      </main>
-    </div>
+      </div>
+    </AutoShell>
   );
 }
 

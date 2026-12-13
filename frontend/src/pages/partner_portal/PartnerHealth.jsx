@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from "react";
+import { AutoShell } from "../../components/partner/PartnerShell";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -77,20 +78,7 @@ export default function PartnerHealth() {
 // =====================================================================
 function Frame({ title, children }) {
   return (
-    <div className="min-h-screen bg-[#F7F6F2]" data-testid="partner-health">
-      <header className="bg-white border-b border-[#E5E2D9] sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-4">
-          <Link to="/service-partner/dashboard"
-                 className="inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
-            <ArrowLeft size={11}/> Dashboard
-          </Link>
-          <div className="ml-auto text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">
-            Health · {title}
-          </div>
-        </div>
-      </header>
-      <main className="max-w-6xl mx-auto px-6 py-6 space-y-6">{children}</main>
-    </div>
+    <AutoShell title={`Health · ${title}`} testid="partner-health"><div className="space-y-6">{children}</div></AutoShell>
   );
 }
 
@@ -607,9 +595,9 @@ function BookingsTable({ bookings, reload, kind }) {
             {bookings.map(b => {
               const sm = STATUS_META[b.status] || STATUS_META.requested;
               const when = b.type === "doctor"
-                ? `${b.details?.slot_date} · ${b.details?.slot_time}`
+                ? [b.details?.slot_date, b.details?.slot_time].filter(Boolean).join(" · ") || "Walk-in / now"
                 : b.type === "lab"
-                  ? `${b.details?.slot_date} · ${b.details?.slot_time}`
+                  ? [b.details?.slot_date, b.details?.slot_time].filter(Boolean).join(" · ") || "Walk-in / now"
                   : (b.details?.scheduled_at || "ASAP (emergency)");
               return (
                 <tr key={b.id} className="border-t border-[#F0ECE3] hover:bg-[#FCFBF8] cursor-pointer"
@@ -687,7 +675,7 @@ function BookingDetail({ booking, kind, onClose, onChanged }) {
         {kind === "doctor" && (
           <DetailBlock title="Appointment" rows={[
             ["Mode", d.mode],
-            ["Slot", `${d.slot_date} · ${d.slot_time}`],
+            ["Slot", [d.slot_date, d.slot_time].filter(Boolean).join(" · ") || "—"],
             ["Duration", `${d.duration_min} min`],
             ["Chief complaint", d.chief_complaint],
             ["Address", d.address],
@@ -696,7 +684,7 @@ function BookingDetail({ booking, kind, onClose, onChanged }) {
         {kind === "lab" && (
           <DetailBlock title="Visit" rows={[
             ["Visit type", d.visit_type],
-            ["Slot", `${d.slot_date} · ${d.slot_time}`],
+            ["Slot", [d.slot_date, d.slot_time].filter(Boolean).join(" · ") || "—"],
             ["Tests", (d.tests || []).map(t => t.name).join(", ")],
             ["Sample types", Array.from(new Set((d.tests || []).map(t => t.sample_type))).join(", ")],
             ["Address", d.address],

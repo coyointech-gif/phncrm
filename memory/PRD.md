@@ -14034,3 +14034,4 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - New UI: `components/partner/PartnerShell.jsx` (navy sidebar shell, Stat/Panel/QuickAction/Money); PartnerCare (doctor dashboard / OP desk / queue / staff), PartnerConsult (video consultations workspace), PartnerRxQuotes (pharmacy dashboard), PartnerLab (lab dashboard), MeTimeline, PublicHealthShare; Toaster offset 96px.
 - Rule: partner portal pages use PartnerShell.
 - Backlog: Google OAuth keys, lab quotes for prescriptions, paid video provider, auto-refund on no-show/failed call, TURN relay.
+- 2026-12-14: All partner pages use navy PartnerShell: /service-partner/dashboard redirects doctor→/care, pharmacy→/rx-quotes, lab→/lab; other kinds get new generic dashboard; Orders/Listings/Deliveries/Health wrapped in AutoShell (sidebar per partner kind, components/partner/partnerNavs.js); new /service-partner/profile.

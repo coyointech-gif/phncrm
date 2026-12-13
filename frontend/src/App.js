@@ -613,6 +613,7 @@ function App() {
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
             <Route path="/service-partner/health" element={<PartnerHealth/>}/>
+            <Route path="/service-partner/profile" element={<PartnerPortalDashboard view="profile"/>}/>
             <Route path="/service-partner/care" element={<PartnerCare/>}/>
             <Route path="/service-partner/care/queue" element={<PartnerCare view="queue"/>}/>
             <Route path="/service-partner/care/staff" element={<PartnerCare view="staff"/>}/>

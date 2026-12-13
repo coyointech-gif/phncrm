@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { House, ClipboardText, Tag, CalendarPlus, Flask, CheckCircle, ClipboardText as Clip, ChartBar, Truck, Buildings, Timer, Lightning, UploadSimple, PlusCircle, Coins, Gear, ArrowRight } from "@phosphor-icons/react";
 import { PartnerShell, Stat, Panel, QuickAction, Money } from "../../components/partner/PartnerShell";
 import { useCareDash } from "./PartnerCare";
+import { labNav } from "../../components/partner/partnerNavs";
 import { SalesChart } from "./PartnerRxQuotes";
 
 const BADGE = { pending: "bg-[#FFFBEB] text-[#B45309]", requested: "bg-[#FFFBEB] text-[#B45309]", confirmed: "bg-[#EFF6FF] text-[#2563EB]", in_progress: "bg-[#F5F3FF] text-[#6D28D9]",
@@ -14,8 +15,7 @@ export default function PartnerLab() {
   const [d] = useCareDash();
   const st = d?.stats || {};
   const h = new Date().getHours();
-  const items = [{ to: "/service-partner/lab", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/health", label: "Test Requests", icon: ClipboardText, noActive: true },
-    { to: "/service-partner/listings", label: "Lab Tests", icon: Flask, noActive: true }, { to: "/service-partner/dashboard", label: "Settings", icon: Gear, noActive: true }];
+  const items = labNav;
   return (
     <PartnerShell sub="Laboratory Partner" nav={items} title={d?.partner?.name || "Laboratory"} subtitle="Laboratory Partner Dashboard" testid="partner-lab">
       <div className="rounded-3xl bg-gradient-to-r from-[#FFF1F2] to-white border border-[#FDE2E2] p-6 mb-5 flex items-center gap-4">
@@ -73,7 +73,7 @@ export default function PartnerLab() {
               <QuickAction icon={CalendarPlus} label="Schedule Collection" to="/service-partner/health" testid="lqa-schedule" />
               <QuickAction icon={UploadSimple} label="Upload Report" to="/service-partner/health" testid="lqa-upload" />
               <QuickAction icon={PlusCircle} label="Add Test" to="/service-partner/listings" testid="lqa-add" />
-              <QuickAction icon={Coins} label="Settlements" to="/service-partner/dashboard" testid="lqa-settle" />
+              <QuickAction icon={Coins} label="Settlements" to="/service-partner/profile" testid="lqa-settle" />
             </div>
           </Panel>
           <Panel title="Earnings Overview (This Month)" icon={Coins}><Money e={d?.earnings} testid="lab-earnings" /></Panel>
