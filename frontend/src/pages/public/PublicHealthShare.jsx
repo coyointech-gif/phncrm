@@ -18,7 +18,7 @@ export default function PublicHealthShare() {
   return (
     <div className="min-h-screen bg-[#FFF7F7] font-body" data-testid="public-health-share">
       <div className="max-w-2xl mx-auto px-4 py-6">
-        <div className="text-[19px] font-extrabold">rescigo<span className="text-[#E11D2A]">health</span></div>
+        <img src="/brand/rescigo-logo.png" alt="Rescigo Health" className="h-10 w-auto" data-testid="brand-logo" />
         <h1 className="text-2xl font-semibold mt-3">{d.name}'s health record</h1>
         <div className="text-xs text-[#888]">Shared by the patient · valid till {d.expires_at.slice(0, 10)}</div>
         <div className="grid grid-cols-2 gap-2 mt-4 text-sm">

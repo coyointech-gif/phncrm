@@ -6,12 +6,9 @@ import { navFor, subFor } from "./partnerNavs";
 
 let _who = null;
 export const Logo = ({ sub }) => (
-  <div className="flex items-center gap-2.5">
-    <div className="w-9 h-9 rounded-xl bg-[#E11D2A] text-white font-black text-xl flex items-center justify-center -skew-x-6">R</div>
-    <div className="leading-tight">
-      <div className="text-[19px] font-extrabold tracking-tight text-[#111827]">rescigo<span className="text-[#E11D2A]">health</span></div>
-      <div className="text-[12px] text-[#374151]">{sub}</div>
-    </div>
+  <div className="leading-tight" data-testid="brand-logo">
+    <img src="/brand/rescigo-logo.png" alt="Rescigo Health" className="h-10 w-auto" />
+    <div className="text-[12px] text-[#374151] mt-0.5 pl-1">{sub}</div>
   </div>
 );
 

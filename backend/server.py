@@ -268,6 +268,9 @@ api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
 import care_routes  # noqa: E402
 import care2_routes  # noqa: E402
+import care3_routes  # noqa: E402
+for _r in (care3_routes.partner_router, care3_routes.admin_router, care3_routes.public_router):
+    api_router.include_router(_r)
 for _r in (care2_routes.partner_router, care2_routes.cust_router, care2_routes.public_router):
     api_router.include_router(_r)
 for _r in (care_routes.cust_router, care_routes.partner_router, care_routes.admin_router, care_routes.public_router):

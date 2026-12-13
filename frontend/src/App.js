@@ -244,6 +244,9 @@ import OpDisplay from "./pages/public/OpDisplay";
 import PublicHealthShare from "./pages/public/PublicHealthShare";
 import MeTimeline from "./pages/me/care/MeTimeline";
 import PartnerLab from "./pages/partner_portal/PartnerLab";
+import DoctorProfileEditor from "./pages/partner_portal/DoctorProfileEditor";
+import PartnerWebsite from "./pages/partner_portal/PartnerWebsite";
+import { PublicDoctor, PublicPartnerSite } from "./pages/public/PublicDoctor";
 import MeDailyCareHub from "./pages/me/MeDailyCareHub";
 import MeSettings from "./pages/me/MeSettings";
 import CustomerWalletManagement from "./pages/customers/CustomerWalletManagement";
@@ -619,6 +622,10 @@ function App() {
             <Route path="/service-partner/care/staff" element={<PartnerCare view="staff"/>}/>
             <Route path="/service-partner/care/video" element={<PartnerConsult/>}/>
             <Route path="/service-partner/lab" element={<PartnerLab/>}/>
+            <Route path="/service-partner/care/profile" element={<DoctorProfileEditor/>}/>
+            <Route path="/service-partner/website" element={<PartnerWebsite/>}/>
+            <Route path="/doctor/:slug" element={<PublicDoctor/>}/>
+            <Route path="/p/:slug" element={<PublicPartnerSite/>}/>
             <Route path="/h/:token" element={<PublicHealthShare/>}/>
             <Route path="/service-partner/care/consult/:bid" element={<PartnerConsult/>}/>
             <Route path="/service-partner/rx-quotes" element={<PartnerRxQuotes/>}/>

@@ -42,6 +42,8 @@ DEFAULTS = {
     "blocked_tele_categories": ["narcotic", "psychotropic"], "video_provider": "builtin",
     "commission": {"pharmacy": 5.0, "lab": 5.0, "doctor": 0.0}, "gst_enabled": True, "gst_rate": 18.0,
     "fee_bands": {}, "tv_enabled": True,
+    "walkin_enabled": True, "emergency_enabled": True, "emergency_fee_enabled": False, "emergency_fee": 0, "clinical_override": True, "emergency_limit": 0,
+    "features": {}
 }
 
 
@@ -111,6 +113,16 @@ class QueueAct(BaseModel):
     name: Optional[str] = Field(None, max_length=80)
     phone: Optional[str] = Field(None, max_length=20)
     date: Optional[str] = None
+    kind: Optional[str] = None       # walk_in | emergency
+    pay_method: Optional[str] = None  # cash | upi | card | exempt | later
+    fast_track: bool = False
+    age: Optional[int] = Field(None, ge=0, le=120)
+    gender: Optional[str] = Field(None, max_length=12)
+    reason: Optional[str] = Field(None, max_length=300)
+    to_partner_id: Optional[str] = None
+
+
+OP_STATUSES = ("booked", "checked_in", "called", "in_consult", "done", "no_show", "skipped", "cancelled", "priority", "referred")
 
 
 async def _doctor(ctx: dict) -> dict:
@@ -136,12 +148,66 @@ async def partner_queue(date: Optional[str] = None, ctx: dict = Depends(get_curr
     for r in rows:
         if not r["details"].get("token_no"):
             r["details"]["token_no"] = await assign_token(r)
-    rows.sort(key=lambda b: b["details"]["token_no"])
-    return {"date": date or _today(), "state": st, "tokens": [{
+    rows.sort(key=lambda b: (not b["details"].get("emergency"), b["details"]["token_no"]))
+    prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0, "consult_duration_min": 1}) or {}
+    durs = [e["mins"] async for e in db.op_queue_events.find({"partner_id": p["id"], "mins": {"$gt": 0}}, {"_id": 0, "mins": 1}).sort("at", -1).limit(30)]
+    per = round(sum(durs) / len(durs), 1) if len(durs) >= 3 else float(prof.get("consult_duration_min") or 10)
+    pos = 0
+    for r in rows:
+        if r["details"].get("op_status") in (None, "booked", "checked_in", "priority", "called"):
+            r["_eta"] = round(pos * per)
+            pos += 1
+    return {"date": date or _today(), "state": st, "avg_consult_min": per, "tokens": [{
+        "emergency": r["details"].get("emergency", False), "fast_track": r["details"].get("fast_track", False), "eta_min": r.get("_eta"),
+        "age": r["details"].get("patient_age"), "gender": r["details"].get("patient_gender"), "pay_method": r["details"].get("payment_method"),
         "id": r["id"], "no": r["no"], "token_no": r["details"]["token_no"], "op_status": r["details"].get("op_status") or "booked",
         "patient": r["details"].get("patient_name") or r.get("customer_name"), "phone": r.get("customer_phone"),
         "walk_in": r["details"].get("walk_in", False), "payment_status": r.get("payment_status"), "slot_time": r["details"].get("slot_time"),
-        "checked_in_at": r["details"].get("checked_in_at")} for r in rows]}
+        "checked_in_at": r["details"].get("checked_in_at"), "amount": r.get("amount")} for r in rows]}
+
+
+async def _log_op(p: dict, date: str, action: str, ctx: dict, booking_id: Optional[str] = None, **extra):
+    await db.op_queue_events.insert_one({"id": new_id(), "tenant_id": p["tenant_id"], "partner_id": p["id"], "date": date, "action": action,
+                                         "booking_id": booking_id, "by": ctx["user"].get("name") or ctx["user"].get("email"),
+                                         "by_role": ctx["user"].get("role") or "owner", "at": now_iso(), **extra})
+
+
+@partner_router.get("/queue/patient")
+async def desk_find_patient(phone: str, ctx: dict = Depends(get_current_partner)):
+    d10 = re.sub(r"\D", "", phone)[-10:]
+    if len(d10) != 10:
+        return {"patients": []}
+    tid = ctx["partner"]["tenant_id"]
+    out = []
+    c = await db.customers.find_one({"tenant_id": tid, "phone": {"$regex": f"{d10}$"}}, {"_id": 0, "id": 1, "name": 1, "phone": 1})
+    if c:
+        out.append({"name": c["name"], "phone": c["phone"], "customer_id": c["id"], "source": "Rescigo account"})
+        async for m in db.customer_health_profiles.find({"customer_id": c["id"]}, {"_id": 0, "family": 1}).limit(1):
+            for f in m.get("family") or []:
+                out.append({"name": f.get("name"), "phone": c["phone"], "customer_id": c["id"], "age": f.get("age"), "gender": f.get("gender"), "source": f"Family · {f.get('relation') or ''}"})
+    async for b in db.health_bookings.find({"partner_id": ctx["partner"]["id"], "customer_phone": {"$regex": f"{d10}$"}}, {"_id": 0, "details.patient_name": 1, "details.patient_age": 1, "details.patient_gender": 1, "customer_phone": 1}).sort("created_at", -1).limit(10):
+        n = (b.get("details") or {}).get("patient_name")
+        if n and not any(x["name"] == n for x in out):
+            out.append({"name": n, "phone": b["customer_phone"], "age": b["details"].get("patient_age"), "gender": b["details"].get("patient_gender"), "source": "Previous visit"})
+    return {"patients": out}
+
+
+@partner_router.get("/queue/cash")
+async def desk_cash(date: Optional[str] = None, ctx: dict = Depends(get_current_partner)):
+    d = date or _today()
+    tot, rows = {}, []
+    async for b in db.health_bookings.find({"partner_id": ctx["partner"]["id"], "details.slot_date": d, "details.mode": "clinic", "payment_status": "paid"},
+                                           {"_id": 0, "no": 1, "amount": 1, "details.payment_method": 1, "details.collected_by": 1, "details.token_no": 1}):
+        m = (b.get("details") or {}).get("payment_method") or "online"
+        tot[m] = round(tot.get(m, 0) + float(b.get("amount") or 0), 2)
+        rows.append({"no": b["no"], "token_no": b["details"].get("token_no"), "amount": b.get("amount"), "method": m, "by": b["details"].get("collected_by")})
+    return {"date": d, "by_method": tot, "total": round(sum(tot.values()), 2), "rows": rows}
+
+
+@partner_router.get("/queue/events")
+async def queue_events(date: Optional[str] = None, ctx: dict = Depends(get_current_partner)):
+    rows = await db.op_queue_events.find({"partner_id": ctx["partner"]["id"], "date": date or _today(), "action": {"$ne": "consult_time"}}, {"_id": 0}).sort("at", -1).limit(100).to_list(100)
+    return {"events": rows}
 
 
 @partner_router.post("/queue")
@@ -150,29 +216,43 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
     date = body.date or _today()
     key = {"partner_id": p["id"], "date": date}
     rows, st = await _queue(p["id"], date)
+    await _log_op(p, date, body.action, ctx, body.booking_id, status=body.status, reason=body.reason)
     if body.action == "state":
         if body.status not in ("in_session", "break", "ended"):
             raise HTTPException(400, "state must be in_session, break or ended")
         await db.op_queue_state.update_one(key, {"$set": {"status": body.status, "updated_at": now_iso()}}, upsert=True)
     elif body.action == "call_next":
-        pending = [r for r in rows if r["details"].get("op_status") in (None, "booked", "checked_in")
-                   and (r["details"].get("token_no") or 0) > (st.get("now_serving") or 0)]
+        cs = await care_settings(p["tenant_id"])
+        waiting = [r for r in rows if r["details"].get("op_status") in (None, "booked", "checked_in", "priority")]
+        pri = [r for r in waiting if r["details"].get("emergency")] if cs.get("clinical_override", True) else []
+        pending = pri or [r for r in waiting if not r["details"].get("emergency") and (r["details"].get("token_no") or 0) > (st.get("now_serving") or 0)] \
+            or [r for r in waiting if not r["details"].get("emergency")]
         if not pending:
             raise HTTPException(400, "No more patients waiting")
         nxt = pending[0]
         cur = [r for r in rows if r["details"].get("op_status") == "in_consult"]
         for c in cur:
             await db.health_bookings.update_one({"id": c["id"]}, {"$set": {"details.op_status": "done"}})
-        await db.health_bookings.update_one({"id": nxt["id"]}, {"$set": {"details.op_status": "in_consult"}})
+            if c["details"].get("consult_started_at"):
+                mins = (datetime.now(timezone.utc) - datetime.fromisoformat(c["details"]["consult_started_at"])).total_seconds() / 60
+                if 0.5 < mins < 120:
+                    await db.op_queue_events.insert_one({"id": new_id(), "partner_id": p["id"], "date": date, "action": "consult_time", "mins": round(mins, 1), "at": now_iso()})
+        await db.health_bookings.update_one({"id": nxt["id"]}, {"$set": {"details.op_status": "in_consult", "details.consult_started_at": now_iso()}})
         serving = nxt["details"]["token_no"]
         await db.op_queue_state.update_one(key, {"$set": {"now_serving": serving, "status": "in_session", "called_at": now_iso()}}, upsert=True)
         await _alert_queue(p, rows, serving)
     elif body.action == "recall":
         await db.op_queue_state.update_one(key, {"$set": {"called_at": now_iso()}}, upsert=True)
     elif body.action == "status":
-        if body.status not in ("checked_in", "in_consult", "done", "no_show", "skipped", "booked"):
+        if body.status not in OP_STATUSES:
             raise HTTPException(400, "Unknown token status")
-        extra = {"details.checked_in_at": now_iso()} if body.status == "checked_in" else {}
+        extra = {"details.checked_in_at": now_iso()} if body.status == "checked_in" else {"details.consult_started_at": now_iso()} if body.status == "in_consult" else {}
+        if body.status in ("referred", "cancelled", "priority") and not (body.reason or "").strip():
+            raise HTTPException(400, "Add a reason for this change")
+        if body.status == "priority":
+            extra["details.emergency"] = True
+        if body.reason:
+            extra["details.op_note"] = body.reason
         r = await db.health_bookings.find_one_and_update({"id": body.booking_id, "partner_id": p["id"]}, {"$set": {"details.op_status": body.status, **extra}})
         if not r:
             raise HTTPException(404, "Token not found")
@@ -182,21 +262,69 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
             await db.health_bookings.update_one({"id": body.booking_id}, {"$set": {"status": "completed", "updated_at": now_iso()}})
     elif body.action == "collect":  # pay-at-clinic fee collected at the desk
         r = await db.health_bookings.update_one({"id": body.booking_id, "partner_id": p["id"], "payment_status": {"$ne": "paid"}},
-                                                {"$set": {"payment_status": "paid", "paid_at": now_iso(), "details.payment_method": "clinic"}})
+                                                {"$set": {"payment_status": "paid", "paid_at": now_iso(), "details.payment_method": body.pay_method if body.pay_method in ("cash", "upi", "card") else "cash",
+                                                          "details.collected_by": ctx["user"].get("name")}})
         if not r.matched_count:
             raise HTTPException(400, "Already paid or token not found")
+    elif body.action == "transfer":
+        to = await db.service_partners.find_one({"id": body.to_partner_id, "tenant_id": p["tenant_id"], "subcategory": "doctor", "is_active": True}, {"_id": 0, "id": 1, "name": 1})
+        if not to or to["id"] == p["id"] or not (body.reason or "").strip():
+            raise HTTPException(400, "Pick another doctor and add a reason")
+        r = await db.health_bookings.find_one_and_update({"id": body.booking_id, "partner_id": p["id"]},
+                                                         {"$set": {"partner_id": to["id"], "partner_name": to["name"], "details.op_status": "booked", "details.token_no": None,
+                                                                   "details.transferred_from": p["id"], "details.op_note": body.reason}}, return_document=True)
+        if not r:
+            raise HTTPException(404, "Token not found")
+        r.pop("_id", None)
+        await assign_token(r)
     elif body.action == "walk_in":
         if not (body.name or "").strip():
-            raise HTTPException(400, "Enter the walk-in patient's name")
+            raise HTTPException(400, "Enter the patient's name")
+        cs = await care_settings(p["tenant_id"])
+        from care3_routes import effective_features
+        ff = await effective_features(p)
+        cs = {**cs, "walkin_enabled": cs.get("walkin_enabled", True) and ff["walk_in"]["on"], "emergency_enabled": cs.get("emergency_enabled", True) and ff["emergency_op"]["on"],
+              "emergency_fee_enabled": cs.get("emergency_fee_enabled") and ff["fast_track_fee"]["on"]}
+        emergency = body.kind == "emergency"
+        if emergency and not cs.get("emergency_enabled", True):
+            raise HTTPException(400, "Emergency OP is switched off")
+        if not emergency and not cs.get("walkin_enabled", True):
+            raise HTTPException(400, "Walk-in OP is switched off")
+        if emergency and cs.get("emergency_limit"):
+            n = sum(1 for r in rows if r["details"].get("emergency"))
+            if n >= int(cs["emergency_limit"]):
+                raise HTTPException(400, "Today's emergency ticket limit is reached — refer the patient to emergency care")
         prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0}) or {}
+        fee = float(prof.get("fee_clinic") or 0)
+        ft = bool(body.fast_track and cs.get("emergency_fee_enabled") and not emergency)
+        if ft:
+            fee += float(prof.get("fast_track_fee") or cs.get("emergency_fee") or 0)
+        pm = body.pay_method or "later"
+        if emergency and pm == "later":
+            pm = "exempt" if not fee else "later"
+        paid = pm in ("cash", "upi", "card")
+        cust = None
+        if body.phone:
+            d10 = re.sub(r"\D", "", body.phone)[-10:]
+            cust = await db.customers.find_one({"tenant_id": p["tenant_id"], "phone": {"$regex": f"{d10}$"}}, {"_id": 0, "id": 1, "name": 1}) if len(d10) == 10 else None
         from health_booking_routes import _next_booking_no
         b = {"id": new_id(), "no": await _next_booking_no(p["tenant_id"], "DOC"), "tenant_id": p["tenant_id"], "partner_id": p["id"],
-             "partner_name": p["name"], "customer_id": None, "customer_phone": body.phone, "type": "doctor", "status": "confirmed",
-             "amount": float(prof.get("fee_clinic") or 0), "currency": "INR", "payment_status": "pending",
-             "details": {"mode": "clinic", "slot_date": date, "patient_name": body.name.strip(), "walk_in": True, "payment_method": "clinic"},
-             "timeline": [{"status": "confirmed", "at": now_iso(), "note": "Walk-in"}], "created_at": now_iso(), "updated_at": now_iso()}
+             "partner_name": p["name"], "customer_id": (cust or {}).get("id"), "customer_phone": body.phone, "type": "doctor", "status": "confirmed",
+             "amount": fee, "currency": "INR", "payment_status": "paid" if paid else "exempt" if pm == "exempt" else "pending",
+             "paid_at": now_iso() if paid else None,
+             "details": {"mode": "clinic", "slot_date": date, "patient_name": body.name.strip(), "patient_age": body.age, "patient_gender": body.gender,
+                         "walk_in": True, "emergency": emergency, "fast_track": ft, "reason": body.reason,
+                         "payment_method": pm if paid else "clinic", "collected_by": ctx["user"].get("name") if paid else None,
+                         "op_status": "priority" if emergency else "checked_in", "checked_in_at": now_iso()},
+             "timeline": [{"status": "confirmed", "at": now_iso(), "note": "Emergency OP" if emergency else "Walk-in"}], "created_at": now_iso(), "updated_at": now_iso()}
         await db.health_bookings.insert_one(b)
-        await assign_token(b)
+        b.pop("_id", None)
+        tok = await assign_token(b)
+        await db.health_bookings.update_one({"id": b["id"]}, {"$set": {"details.op_status": "priority" if emergency else "checked_in"}})
+        out = await partner_queue(date, ctx)
+        out["ticket"] = {"booking_id": b["id"], "no": b["no"], "token_no": tok, "patient": b["details"]["patient_name"], "doctor": p["name"],
+                         "date": date, "amount": fee, "payment": b["payment_status"], "method": pm, "emergency": emergency, "fast_track": ft}
+        return out
     else:
         raise HTTPException(400, "Unknown action")
     return await partner_queue(date, ctx)
@@ -845,7 +973,11 @@ async def admin_care_settings_save(body: dict, user: dict = Depends(require_role
         for k in ("instant_specialties", "blocked_tele_categories"):
             if k in clean:
                 clean[k] = [str(x).strip()[:60] for x in list(clean[k]) if str(x).strip()][:40]
-        for k in ("op_enabled", "tele_enabled", "instant_enabled", "pay_at_clinic", "refill_enabled", "op_whatsapp", "gst_enabled", "tv_enabled"):
+        for k in ("emergency_fee", "emergency_limit"):
+            if k in clean:
+                clean[k] = max(0, int(float(clean[k])))
+        for k in ("op_enabled", "tele_enabled", "instant_enabled", "pay_at_clinic", "refill_enabled", "op_whatsapp", "gst_enabled", "tv_enabled",
+                  "walkin_enabled", "emergency_enabled", "emergency_fee_enabled", "clinical_override"):
             if k in clean:
                 clean[k] = bool(clean[k])
     except (TypeError, ValueError):
@@ -899,8 +1031,9 @@ async def admin_settlements(frm: Optional[str] = None, to: Optional[str] = None,
     oq = {"tenant_id": tid, "status": {"$nin": ["cancelled", "rejected"]}, **({"created_at": rng} if rng else {})}
     async for o in db.partner_orders.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "total": 1, "payment_method": 1, "partner_subcategory": 1}):
         await add(o["partner_id"], o["total"], o.get("payment_method") == "online", o.get("partner_subcategory"))
-    async for b in db.health_bookings.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "amount": 1, "type": 1, "details.payment_method": 1}):
-        await add(b.get("partner_id"), b.get("amount"), (b.get("details") or {}).get("payment_method") not in ("clinic", "cash"), b.get("type"))
+    async for b in db.health_bookings.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "amount": 1, "type": 1, "details.payment_method": 1, "details.collected_by": 1}):
+        dd = b.get("details") or {}
+        await add(b.get("partner_id"), b.get("amount"), dd.get("payment_method") not in ("clinic", "cash") and not dd.get("collected_by"), b.get("type"))
     paid = {x["partner_id"]: x for x in await db.care_payouts.find({"tenant_id": tid, "period": f"{frm or 'all'}:{to or 'all'}"}, {"_id": 0}).to_list(2000)}
     rows = [{**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "payout": paid.get(a["partner_id"])} for a in agg.values()]
     return {"rows": sorted(rows, key=lambda r: -r["gross"])}

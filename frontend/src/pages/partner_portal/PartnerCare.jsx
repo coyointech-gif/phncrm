@@ -6,6 +6,7 @@ import { House, Users, VideoCamera, Lightning, CalendarCheck, CheckCircle, Calen
   Television, Megaphone, ChartBar, Coins, Ticket, Bell, Copy, ArrowSquareOut, SkipForward, XCircle, GoogleLogo, Trash, Storefront } from "@phosphor-icons/react";
 import { partnerApi, fmtPartnerErr, isPartnerAuthed } from "../../lib/partnerApi";
 import { PartnerShell, Stat, Panel, QuickAction, Money } from "../../components/partner/PartnerShell";
+import { WalkInDesk } from "../../components/partner/WalkInDesk";
 
 export { doctorNav } from "../../components/partner/partnerNavs";
 import { doctorNav } from "../../components/partner/partnerNavs";
@@ -87,13 +88,19 @@ const wait = (t) => t.checked_in_at ? `${Math.max(0, Math.round((Date.now() - ne
 export function QueueBoard({ compact }) {
   const [q, setQ] = useState(null);
   const [sp] = useSearchParams();
-  const [walk, setWalk] = useState(sp.get("walkin") ? { name: "", phone: "" } : null);
+  const [walk, setWalk] = useState(!!sp.get("walkin"));
+  const [cash, setCash] = useState(null);
+  const [log, setLog] = useState(null);
+  const loadCash = () => partnerApi.get("/service-partners/me/care/queue/cash").then((r) => setCash(r.data)).catch(() => {});
+  useEffect(() => { loadCash(); }, []);
+  const withReason = (body, label) => { const r = window.prompt(`${label} — reason`); if (r && r.trim()) act({ ...body, reason: r.trim() }); };
   const load = () => partnerApi.get("/service-partners/me/care/queue").then((r) => setQ(r.data)).catch(() => {});
   useEffect(() => { load(); const id = setInterval(load, 8000); return () => clearInterval(id); }, []);
   const act = async (body) => { try { const { data } = await partnerApi.post("/service-partners/me/care/queue", body); setQ(data); } catch (e) { toast.error(fmtPartnerErr(e)); } };
+  useEffect(() => { if (q) loadCash(); }, [q?.tokens?.length]);
   if (!q) return <Panel title="Clinic Queue (OP)" icon={Users}><div className="text-sm text-[#6B7280]">Loading…</div></Panel>;
   const s = q.state || {};
-  const waiting = q.tokens.filter((t) => ["booked", "checked_in"].includes(t.op_status));
+  const waiting = q.tokens.filter((t) => ["booked", "checked_in", "priority", "called"].includes(t.op_status));
   const nextTok = waiting.slice(0, 5);
   const live = s.status === "in_session";
   return (
@@ -107,25 +114,31 @@ export function QueueBoard({ compact }) {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-left text-[#374151] bg-[#F9FAFB]"><tr><th className="p-2">#</th><th>Patient Name</th><th>Type</th><th>Payment</th><th>Check-in</th><th>Wait</th><th className="text-right pr-2">Action</th></tr></thead>
+              <thead className="text-left text-[#374151] bg-[#F9FAFB]"><tr><th className="p-2">#</th><th>Patient Name</th><th>Type</th><th>Payment</th><th>Status</th><th>Est. wait</th><th className="text-right pr-2">Action</th></tr></thead>
               <tbody>
                 {q.tokens.map((t) => (
-                  <tr key={t.id} className="border-t border-[#F3F4F6]" data-testid={`op-token-${t.token_no}`}>
+                  <tr key={t.id} className={`border-t border-[#F3F4F6] ${t.emergency ? "bg-[#FEF2F2]" : ""}`} data-testid={`op-token-${t.token_no}`}>
                     <td className="p-2 font-bold">{t.token_no}</td>
                     <td>{t.patient || "Patient"}{t.walk_in ? <span className="ml-1 text-[11px] text-[#6B7280]">walk-in</span> : null}</td>
-                    <td><span className="px-2 py-0.5 rounded-md bg-[#FFF1F2] text-[#E11D2A] text-xs font-semibold">OP</span></td>
+                    <td>{t.emergency ? <span className="px-2 py-0.5 rounded-md bg-[#B91C1C] text-white text-xs font-bold" data-testid={`op-emergency-${t.token_no}`}>EMERGENCY</span>
+                      : <span className="px-2 py-0.5 rounded-md bg-[#FFF1F2] text-[#E11D2A] text-xs font-semibold">{t.walk_in ? "Walk-in" : "Online"}{t.fast_track ? " · FT" : ""}</span>}</td>
                     <td>{PAY(t)}</td>
-                    <td>{["checked_in", "in_consult", "done"].includes(t.op_status) ? <span className="text-[#16A34A]">✓ Checked-in</span> : t.op_status === "booked" ? <span className="text-[#6B7280]">Waiting</span> : <span className="capitalize text-[#6B7280]">{t.op_status.replace("_", " ")}</span>}</td>
-                    <td>{t.op_status === "checked_in" ? wait(t) : "—"}</td>
+                    <td><span className="capitalize text-xs">{({ checked_in: "Arrived", booked: "Booked", in_consult: "In consultation", done: "Completed", no_show: "No-show", priority: "Priority assessment" })[t.op_status] || t.op_status.replace("_", " ")}</span>{t.op_status === "checked_in" && <div className="text-[10px] text-[#9CA3AF]">waiting {wait(t)}</div>}</td>
+                    <td>{t.eta_min != null ? `~${t.eta_min} min` : "—"}</td>
                     <td className="text-right pr-2 whitespace-nowrap space-x-1">
                       {t.op_status === "in_consult" && <span className="px-3 py-1 rounded-lg bg-[#EFF6FF] text-[#2563EB] text-xs font-semibold">Serving</span>}
                       {t.op_status === "booked" && <button onClick={() => act({ action: "status", booking_id: t.id, status: "checked_in" })} className="px-2.5 py-1 rounded-lg border text-xs" data-testid={`op-checkin-${t.token_no}`}>Check in</button>}
-                      {t.payment_status !== "paid" && <button onClick={() => act({ action: "collect", booking_id: t.id })} className="px-2.5 py-1 rounded-lg border text-xs" data-testid={`op-collect-${t.token_no}`}>Collect fee</button>}
-                      {["booked", "checked_in"].includes(t.op_status) && <button onClick={() => act({ action: "status", booking_id: t.id, status: "in_consult" })} className="px-3 py-1 rounded-lg bg-[#E11D2A] text-white text-xs font-semibold" data-testid={`op-callnow-${t.token_no}`}>Call Now</button>}
+                      {!["paid", "exempt"].includes(t.payment_status) && <button onClick={() => act({ action: "collect", booking_id: t.id, pay_method: window.prompt("Collected by cash / upi / card?", "cash") || "cash" }).then(loadCash)} className="px-2.5 py-1 rounded-lg border text-xs" data-testid={`op-collect-${t.token_no}`}>Collect fee</button>}
+                      {["booked", "checked_in", "priority", "called"].includes(t.op_status) && <button onClick={() => act({ action: "status", booking_id: t.id, status: "in_consult" })} className="px-3 py-1 rounded-lg bg-[#E11D2A] text-white text-xs font-semibold" data-testid={`op-callnow-${t.token_no}`}>Call Now</button>}
                       {["booked", "checked_in", "in_consult"].includes(t.op_status) && <>
                         <button onClick={() => act({ action: "status", booking_id: t.id, status: "skipped" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-skip-${t.token_no}`}>Skip</button>
                         <button onClick={() => act({ action: "status", booking_id: t.id, status: "no_show" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-noshow-${t.token_no}`}>No-show</button></>}
                       {t.op_status === "in_consult" && <button onClick={() => act({ action: "status", booking_id: t.id, status: "done" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-done-${t.token_no}`}>Done</button>}
+                      {!["done", "cancelled", "referred"].includes(t.op_status) && (
+                        <select value="" onChange={(e) => { const v = e.target.value; if (v === "transfer") { const id = window.prompt("Transfer to doctor (partner ID)"); if (id) withReason({ action: "transfer", booking_id: t.id, to_partner_id: id.trim() }, "Transfer"); } else if (v) withReason({ action: "status", booking_id: t.id, status: v }, v === "priority" ? "Priority assessment" : v[0].toUpperCase() + v.slice(1)); }}
+                                className="h-7 px-1 rounded-lg border text-xs bg-white" data-testid={`op-more-${t.token_no}`}>
+                          <option value="">More…</option>{!t.emergency && <option value="priority">Priority assessment</option>}<option value="referred">Refer out</option><option value="cancelled">Cancel</option><option value="transfer">Transfer</option>
+                        </select>)}
                       {t.op_status === "skipped" && <button onClick={() => act({ action: "status", booking_id: t.id, status: "checked_in" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-sendback-${t.token_no}`}>Send back</button>}
                     </td>
                   </tr>
@@ -139,7 +152,7 @@ export function QueueBoard({ compact }) {
           <div className="space-y-4">
             <Panel title="Quick Actions" icon={Lightning}>
               <div className="grid grid-cols-3 gap-2">
-                <QuickAction icon={UserPlus} label="Add Walk-in" onClick={() => setWalk({ name: "", phone: "" })} testid="op-qa-walkin" />
+                <QuickAction icon={UserPlus} label="Walk-in / Emergency" onClick={() => setWalk(true)} testid="op-qa-walkin" />
                 <QuickAction icon={Megaphone} label="Call Next" onClick={() => act({ action: "call_next" })} testid="op-call-next" />
                 <QuickAction icon={ArrowCounterClockwise} label="Recall" onClick={() => act({ action: "recall" })} testid="op-recall" />
                 {live ? <QuickAction icon={Pause} label="Pause Session" onClick={() => act({ action: "state", status: "break" })} testid="op-state-break" />
@@ -147,17 +160,15 @@ export function QueueBoard({ compact }) {
                 <QuickAction icon={Stop} label="End Session" onClick={() => act({ action: "state", status: "ended" })} testid="op-state-end" />
                 <QuickAction icon={SkipForward} label="Skip Current" onClick={() => { const c = q.tokens.find((t) => t.op_status === "in_consult"); if (c) act({ action: "status", booking_id: c.id, status: "skipped" }); }} testid="op-qa-skip" />
               </div>
-              {walk && (
-                <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); act({ action: "walk_in", ...walk }); setWalk(null); }}>
-                  <input value={walk.name} onChange={(e) => setWalk({ ...walk, name: e.target.value })} placeholder="Walk-in patient name" className="w-full h-10 px-3 rounded-xl border text-sm" data-testid="op-walkin-name" />
-                  <div className="flex gap-2">
-                    <input value={walk.phone} onChange={(e) => setWalk({ ...walk, phone: e.target.value })} placeholder="Phone" className="flex-1 h-10 px-3 rounded-xl border text-sm" data-testid="op-walkin-phone" />
-                    <button className="px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid="op-walkin-add">Add</button>
-                  </div>
-                </form>
-              )}
+              {walk && <WalkInDesk onClose={() => setWalk(false)} onDone={(d) => { setQ(d); loadCash(); }} />}
             </Panel>
             <TvCard nowServing={s.now_serving} live={live} />
+            <Panel title="Today's Collection" icon={Coins} testid="cash-card">
+              {cash && <>{Object.entries(cash.by_method).map(([m, v]) => <div key={m} className="flex justify-between text-sm py-1.5 border-b capitalize"><span>{m}</span><b>₹{v}</b></div>)}
+                <div className="flex justify-between mt-2 px-3 py-2 rounded-xl bg-[#F0FDF4] font-bold" data-testid="cash-total"><span>Total collected</span><span>₹{cash.total}</span></div></>}
+              <button onClick={() => partnerApi.get("/service-partners/me/care/queue/events").then((r) => setLog(r.data.events))} className="mt-3 text-xs underline" data-testid="queue-log-btn">View queue change log</button>
+              {log && <div className="mt-2 max-h-48 overflow-y-auto text-xs space-y-1" data-testid="queue-log">{log.map((e) => <div key={e.id}>{e.at.slice(11, 16)} · {e.by} · {e.action}{e.status ? ` → ${e.status}` : ""}{e.reason ? ` (${e.reason})` : ""}</div>)}</div>}
+            </Panel>
           </div>
         )}
       </div>
@@ -172,7 +183,7 @@ function TvCard({ nowServing, live }) {
   return (
     <Panel title="TV Display (Waiting Room)" icon={Television} testid="tv-display-card">
       <div className="grid grid-cols-[1fr_auto] gap-3 items-center">
-        <div className="rounded-xl bg-[#111827] text-white text-center py-4 border-b-4 border-[#E11D2A]"><div className="text-[11px] opacity-70">rescigohealth</div><div className="text-sm font-semibold">Now Serving</div><div className="text-4xl font-extrabold">#{nowServing || "—"}</div></div>
+        <div className="rounded-xl bg-[#111827] text-white text-center py-4 border-b-4 border-[#E11D2A]"><img src="/brand/rescigo-logo-white.png" alt="Rescigo Health" className="h-5 mx-auto opacity-80" /><div className="text-sm font-semibold">Now Serving</div><div className="text-4xl font-extrabold">#{nowServing || "—"}</div></div>
         <div className="space-y-2">
           <div className={`text-xs font-semibold ${live ? "text-[#16A34A]" : "text-[#9CA3AF]"}`}>● {live ? "Live" : "Idle"}</div>
           {tv && <a href={tv} target="_blank" rel="noreferrer" className="flex items-center gap-1 px-3 py-2 rounded-lg border border-[#E11D2A] text-[#E11D2A] text-xs font-semibold" data-testid="tv-display-link">Open Display <ArrowSquareOut size={12} /></a>}

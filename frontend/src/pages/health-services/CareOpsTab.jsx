@@ -67,6 +67,15 @@ function Settings() {
         <Num k="gst_rate" s={s} set={setS} label="GST rate %" />
         <div className="text-[11px] text-[#8A8780] mt-2">GST applies to the commission amount only.</div>
       </Card>
+      <Card title="Emergency OP" testid="care-settings-emergency">
+        <Tog k="walkin_enabled" s={s} set={setS} label="Walk-in OP" />
+        <Tog k="emergency_enabled" s={s} set={setS} label="Enable Emergency OP" />
+        <Tog k="clinical_override" s={s} set={setS} label="Clinical priority override" />
+        <Tog k="emergency_fee_enabled" s={s} set={setS} label="Optional fast-track fee" />
+        <Num k="emergency_fee" s={s} set={setS} label="Default fast-track fee (₹)" sub="Doctors can request their own; you approve" />
+        <Num k="emergency_limit" s={s} set={setS} label="Emergency tickets / doctor / day" sub="0 = no limit" />
+        <label className="flex items-center justify-between text-sm py-1.5 opacity-60" data-testid="paid-queue-jump"><span>Paid queue jump<span className="block text-[11px]">Always OFF — emergency priority is clinical, never purchased</span></span><input type="checkbox" checked={false} disabled readOnly /></label>
+      </Card>
       <div className="lg:col-span-3"><button onClick={save} className="h-10 px-5 rounded bg-[#B91C1C] text-white text-sm font-medium" data-testid="care-settings-save">Save care settings</button></div>
     </div>
   );
@@ -151,11 +160,95 @@ export default function CareOpsTab() {
   return (
     <div className="space-y-4" data-testid="care-ops-tab">
       <div className="flex gap-2">
-        {[["board", "Live board"], ["settings", "Settings"], ["settle", "Settlements"], ["refund", "Refunds"]].map(([k, l]) => (
+        {[["board", "Live board"], ["settings", "Settings"], ["doctors", "Doctor verification"], ["features", "Feature switches"], ["approvals", "Approvals"], ["settle", "Settlements"], ["refund", "Refunds"]].map(([k, l]) => (
           <button key={k} onClick={() => setV(k)} className={`h-8 px-3 rounded-full text-xs ${v === k ? "bg-[#B91C1C] text-white" : "bg-white border"}`} data-testid={`care-sub-${k}`}>{l}</button>
         ))}
       </div>
-      {v === "board" && <Board />}{v === "settings" && <Settings />}{v === "settle" && <Settlements />}{v === "refund" && <Refund />}
+      {v === "board" && <Board />}{v === "settings" && <Settings />}{v === "settle" && <Settlements />}{v === "doctors" && <DoctorsVerify />}{v === "features" && <FeatureSwitches />}{v === "approvals" && <Approvals />}{v === "refund" && <Refund />}
     </div>
+  );
+}
+
+const VST = ["draft", "submitted", "under_review", "info_required", "verified", "rejected", "suspended", "expired"];
+
+export function DoctorsVerify() {
+  const [rows, setRows] = useState(null);
+  const [f, setF] = useState("");
+  const load = () => api.get("/crm/care/doctors", { params: f ? { status: f } : {} }).then((r) => setRows(r.data.doctors)).catch((e) => toast.error(formatApiError(e)));
+  useEffect(() => { load(); }, [f]);
+  const decide = async (pid, status) => {
+    const reason = ["rejected", "suspended", "info_required"].includes(status) ? window.prompt("Reason") : null;
+    if (["rejected", "suspended", "info_required"].includes(status) && !reason) return;
+    try { await api.post(`/crm/care/doctors/${pid}/verify`, { status, reason }); toast.success(`Marked ${status.replace("_", " ")}`); load(); } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const open = async (pid, path) => { const { data } = await api.get(`/crm/care/doctors/${pid}/document`, { params: { path }, responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); };
+  return (
+    <Card title="Doctor verification" testid="care-doctors">
+      <select value={f} onChange={(e) => setF(e.target.value)} className="h-8 px-2 border rounded text-xs mb-3" data-testid="doctors-filter"><option value="">All statuses</option>{VST.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select>
+      {(rows || []).map((d) => (
+        <div key={d.id} className="border-t py-3 text-sm" data-testid={`doc-verify-${d.id}`}>
+          <div className="flex flex-wrap items-center gap-2"><b>{d.name}</b><span className="text-xs text-[#8A8780]">{d.specialty || "—"} · {d.city || ""}</span>
+            <span className={`px-2 py-0.5 rounded text-[11px] ${d.verification_status === "verified" ? "bg-green-100 text-green-800" : "bg-[#F4F4F5]"}`}>{d.verification_status.replace("_", " ")}</span></div>
+          <div className="text-xs mt-1">Licence: {d.licence?.council || "—"} · {d.licence?.reg_no || "—"} {d.licence?.valid_till ? `· valid till ${d.licence.valid_till}` : ""}
+            {d.licence?.cert_path && <button onClick={() => open(d.id, d.licence.cert_path)} className="ml-2 underline" data-testid={`doc-cert-${d.id}`}>View certificate</button>}</div>
+          <div className="text-xs">Qualifications: {(d.qualifications || []).map((q, i) => <span key={i} className="mr-2">{q.degree}{q.year ? ` (${q.year})` : ""}{q.cert_path && <button onClick={() => open(d.id, q.cert_path)} className="ml-1 underline">doc</button>}</span>)}</div>
+          <div className="flex flex-wrap gap-1 mt-2">{["under_review", "verified", "info_required", "rejected", "suspended", "expired"].map((s) => (
+            <button key={s} onClick={() => decide(d.id, s)} className={`h-7 px-2 rounded text-[11px] border ${s === "verified" ? "bg-[#16A34A] text-white border-[#16A34A]" : ""}`} data-testid={`doc-${s}-${d.id}`}>{s.replace("_", " ")}</button>))}</div>
+        </div>
+      ))}
+      {rows && !rows.length && <div className="text-xs text-[#8A8780]">No doctors.</div>}
+    </Card>
+  );
+}
+
+export function FeatureSwitches() {
+  const [g, setG] = useState(null);
+  const [pid, setPid] = useState("");
+  const [pf, setPf] = useState(null);
+  useEffect(() => { api.get("/crm/care/features").then((r) => setG(r.data.global)).catch((e) => toast.error(formatApiError(e))); }, []);
+  const setGlobal = async (k, on) => { try { const { data } = await api.put("/crm/care/features", { flags: { [k]: on } }); setG(data.global); toast.success("Saved"); } catch (e) { toast.error(formatApiError(e)); } };
+  const loadP = async () => { try { const { data } = await api.get("/crm/care/features", { params: { partner_id: pid.trim() } }); setPf(data.partner); } catch (e) { toast.error(formatApiError(e)); } };
+  const setPartner = async (k, on) => { try { const { data } = await api.put("/crm/care/features", { flags: { [k]: on } }, { params: { partner_id: pid.trim() } }); setPf(data.partner); toast.success("Saved"); } catch (e) { toast.error(formatApiError(e)); } };
+  if (!g) return null;
+  return (
+    <Card title="Feature switches" testid="care-features">
+      <div className="text-xs text-[#8A8780] mb-2">Global OFF disables a feature for everyone. Global ON makes it available; each partner can still be switched off.</div>
+      <div className="flex gap-2 mb-3"><input value={pid} onChange={(e) => setPid(e.target.value)} placeholder="Partner ID for partner-level switches (optional)" className="flex-1 h-8 px-2 border rounded text-xs" data-testid="features-partner-id" />
+        <button onClick={loadP} className="h-8 px-3 rounded border text-xs" data-testid="features-load-partner">Load partner</button></div>
+      <table className="w-full text-sm"><thead className="text-[11px] text-[#8A8780] text-left"><tr><th>Feature</th><th>Global</th>{pf && <th>Partner</th>}{pf && <th>Effective</th>}</tr></thead>
+        <tbody>{Object.entries(g).map(([k, v]) => (
+          <tr key={k} className="border-t"><td className="py-1.5">{v.label}</td>
+            <td><input type="checkbox" checked={v.on} onChange={(e) => setGlobal(k, e.target.checked)} data-testid={`feat-global-${k}`} /></td>
+            {pf && <td><input type="checkbox" checked={pf[k].partner} onChange={(e) => setPartner(k, e.target.checked)} data-testid={`feat-partner-${k}`} /></td>}
+            {pf && <td className={pf[k].on ? "text-green-700" : "text-[#8A8780]"}>{pf[k].on ? "ON" : "OFF"}</td>}</tr>
+        ))}</tbody></table>
+    </Card>
+  );
+}
+
+export function Approvals() {
+  const [rows, setRows] = useState(null);
+  const [st, setSt] = useState("pending");
+  const load = () => api.get("/crm/care/approvals", { params: st ? { status: st } : {} }).then((r) => setRows(r.data.approvals)).catch((e) => toast.error(formatApiError(e)));
+  useEffect(() => { load(); }, [st]);
+  const decide = async (id, approve) => {
+    const reason = approve ? null : window.prompt("Reason for rejecting");
+    if (!approve && !reason) return;
+    try { await api.post(`/crm/care/approvals/${id}`, { approve, reason }); toast.success(approve ? "Approved" : "Rejected"); load(); } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const fmt = (v) => (v == null ? "—" : typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}:${x}`).join(", ") : String(v));
+  return (
+    <Card title="Approvals & audit trail" testid="care-approvals">
+      <div className="flex gap-1 mb-3">{[["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"], ["", "All"]].map(([k, l]) => <button key={k} onClick={() => setSt(k)} className={`h-7 px-3 rounded-full text-xs ${st === k ? "bg-[#B91C1C] text-white" : "border"}`} data-testid={`appr-tab-${k || "all"}`}>{l}</button>)}</div>
+      {(rows || []).map((a) => (
+        <div key={a.id} className="border-t py-2 text-sm" data-testid={`appr-${a.id}`}>
+          <div className="flex justify-between"><b className="capitalize">{a.type.replace(/_/g, " ")} · {a.partner_name}</b><span className="text-xs capitalize">{a.status}</span></div>
+          <div className="text-xs text-[#555]">Before: {fmt(a.before)} → After: {fmt(a.after)}</div>
+          <div className="text-[11px] text-[#8A8780]">Requested by {a.requested_by} · {a.requested_at?.slice(0, 16).replace("T", " ")}{a.decided_by ? ` · decided by ${a.decided_by} ${a.decided_at?.slice(0, 16).replace("T", " ")}` : ""}{a.reason ? ` · "${a.reason}"` : ""}</div>
+          {a.status === "pending" && <div className="flex gap-2 mt-1"><button onClick={() => decide(a.id, true)} className="h-7 px-3 rounded bg-[#16A34A] text-white text-xs" data-testid={`appr-approve-${a.id}`}>Approve</button><button onClick={() => decide(a.id, false)} className="h-7 px-3 rounded border text-xs" data-testid={`appr-reject-${a.id}`}>Reject</button></div>}
+        </div>
+      ))}
+      {rows && !rows.length && <div className="text-xs text-[#8A8780]">Nothing here.</div>}
+    </Card>
   );
 }
