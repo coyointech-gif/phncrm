@@ -12,6 +12,9 @@ export const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("rescigo_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  let dev = localStorage.getItem("rescigo_device_id");
+  if (!dev) { dev = `WEB-${Math.random().toString(36).slice(2, 10).toUpperCase()}`; localStorage.setItem("rescigo_device_id", dev); }
+  config.headers["X-Device-Id"] = dev;
   config.metadata = { start: performance.now() };
   return config;
 });

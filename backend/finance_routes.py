@@ -1535,6 +1535,83 @@ async def get_invoice(iid: str, request: Request,
     return inv
 
 
+async def _statement_context(inv: dict, tid: str) -> None:
+    """Payments audit, bags (this invoice + remaining stock) and dues for the detailed PDF."""
+    staff_logins: dict = {}
+
+    async def login_of(uid):
+        if not uid:
+            return None
+        if uid not in staff_logins:
+            u = await db.users.find_one({"id": uid}, {"_id": 0, "email": 1, "username": 1, "phone": 1}) \
+                or await db.staff.find_one({"id": uid}, {"_id": 0, "phone": 1, "email": 1, "device_id": 1}) or {}
+            staff_logins[uid] = u
+        return staff_logins[uid]
+
+    pays = []
+    async for t in db.transactions.find({"tenant_id": tid, "invoice_id": inv["id"], "status": {"$in": ["paid", "refunded", "captured"]}},
+                                        {"_id": 0}).sort("created_at", 1):
+        manual = t.get("provider") == "manual" or t.get("verify_mode") == "manual"
+        u = await login_of(t.get("verified_by_id")) if manual else {}
+        dev = " / ".join(x for x in [t.get("device_id") or (u or {}).get("device_id"), t.get("client_ip")] if x)
+        pays.append({
+            "paid_at": t.get("paid_at") or t.get("created_at"), "amount": t.get("amount"),
+            "method": t.get("method") or t.get("provider"),
+            "txn_type": {"payment": "Payment", "refund": "Refund"}.get(t.get("type"), t.get("type")) + (f" · {t['provider']}" if t.get("provider") else ""),
+            "txn_id": " / ".join(x for x in [t.get("txn_no"), t.get("external_txn_no"), t.get("gateway_payment_id") or t.get("razorpay_payment_id")] if x),
+            "verify_mode": "Manual" if manual else "System",
+            "verified_by": (t.get("verified_by_name") or "—") + (f" ({t['verified_by_role']})" if t.get("verified_by_role") else "")
+                           + (f" · collected by {t['staff_in_charge_name']}" if t.get("staff_in_charge_name") else ""),
+            "login": t.get("verified_by_login") or (u or {}).get("email") or (u or {}).get("username") or (u or {}).get("phone") or ("payment gateway" if not manual else None),
+            "device": dev or ("gateway" if not manual else None),
+        })
+    async for p in db.payments.find({"tenant_id": tid, "$or": [{"invoice_no": inv["invoice_no"]}, {"invoice_id": inv["id"]}],
+                                     "status": {"$in": ["captured", "paid"]}}, {"_id": 0}):
+        if any(p.get("razorpay_payment_id") and p["razorpay_payment_id"] in (x["txn_id"] or "") for x in pays):
+            continue
+        pays.append({"paid_at": p.get("paid_at") or p.get("created_at"), "amount": p.get("amount"), "method": p.get("method") or "online",
+                     "txn_type": f"Payment · razorpay ({p.get('purpose') or 'invoice'})", "txn_id": p.get("razorpay_payment_id") or p.get("id"),
+                     "verify_mode": "System", "verified_by": "auto · payment-gateway", "login": "payment gateway", "device": "gateway"})
+    if not pays and inv.get("payment_status") == "paid":
+        manual = bool(inv.get("payment_verified_by_id"))
+        u = await login_of(inv.get("payment_verified_by_id")) if manual else {}
+        pays.append({"paid_at": inv.get("paid_at"), "amount": float(inv.get("total") or 0) - float(inv.get("balance_due") or 0),
+                     "method": inv.get("payment_method"), "txn_type": "Payment", "txn_id": inv.get("payment_txn_no") or inv.get("paid_txn_id"),
+                     "verify_mode": "Manual" if manual else "System", "verified_by": inv.get("payment_verified_by") or "auto",
+                     "login": (u or {}).get("email") or (u or {}).get("phone"), "device": None})
+    if inv.get("prepaid_amount") and not any("prepaid" in (x["txn_type"] or "") for x in pays):
+        pays.insert(0, {"paid_at": inv.get("prepaid_at") or inv.get("created_at"), "amount": inv.get("prepaid_amount"), "method": "online",
+                        "txn_type": "Prepaid on booking", "txn_id": inv.get("prepaid_txn_id"), "verify_mode": "System",
+                        "verified_by": "auto · payment-gateway", "login": "payment gateway", "device": "gateway"})
+    inv["_payments"] = pays
+
+    q = {"tenant_id": tid, "$or": [{"invoice_id": inv["id"]}] + ([{"qr_code": {"$in": inv["field_bag_codes"]}}] if inv.get("field_bag_codes") else [])}
+    seen = {b.get("qr_code") for b in inv.get("_qr_bags") or []}
+    extra = [b async for b in db.qr_bags.find(q, {"_id": 0}).limit(300) if b.get("qr_code") not in seen]
+    inv["_qr_bags"] = (inv.get("_qr_bags") or []) + extra
+    cid = inv.get("customer_id")
+    inv["_remaining_bags"] = await db.qr_bags.find(
+        {"tenant_id": tid, "customer_id": cid, "status": {"$in": ["assigned", "delivered"]}},
+        {"_id": 0, "qr_code": 1, "waste_category": 1, "status": 1, "assigned_at": 1, "delivered_at": 1, "created_at": 1},
+    ).sort("qr_code", 1).to_list(500) if cid else []
+
+    this_due = 0.0 if inv.get("payment_status") == "paid" else payable(inv)
+    others = []
+    if cid:
+        async for o in db.invoices.find({"tenant_id": tid, "customer_id": cid, "id": {"$ne": inv["id"]},
+                                         "payment_status": {"$in": ["unpaid", "partial", "overdue"]}, "status": {"$nin": ["draft", "rejected", "cancelled", "void"]}},
+                                        {"_id": 0, "invoice_no": 1, "date": 1, "due_date": 1, "total": 1, "balance_due": 1}).sort("date", 1).limit(100):
+            o["due"] = payable(o)
+            if o["due"] > 0:
+                others.append(o)
+    cust = await db.customers.find_one({"id": cid, "tenant_id": tid}, {"_id": 0, "wallet_balance": 1}) if cid else None
+    other_sum = round(sum(o["due"] for o in others), 2)
+    rows = ([{"invoice_no": inv["invoice_no"], "date": inv.get("date"), "due_date": inv.get("due_date"), "total": inv.get("total"), "due": this_due}]
+            if this_due > 0 else []) + others
+    inv["_dues"] = {"this_invoice": this_due, "others": other_sum, "wallet": float((cust or {}).get("wallet_balance") or 0),
+                    "total": round(this_due + other_sum, 2), "invoices": rows}
+
+
 @router.get("/finance/invoices/{iid}/pdf")
 async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                        paper: str = "a4",
@@ -1633,6 +1710,7 @@ async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                 b["waste_category"] = b.get("waste_category") or wt.get("category")
                 b["waste_name"] = b.get("waste_name") or wt.get("waste_name") or wt.get("name")
             inv["_qr_bags"] = qr_bags
+        await _statement_context(inv, user["tenant_id"])
     pdf_cfg = await _get_pdf_settings(user["tenant_id"])
     if paper == "thermal":
         from pdf_service import generate_invoice_thermal_pdf
@@ -1889,6 +1967,11 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
         "verified_by_id": user["id"],
         "verified_by_name": user.get("name") or user.get("email"),
         "verified_by_role": user.get("role"),
+        "verified_by_login": user.get("email") or user.get("username") or user.get("phone"),
+        "verify_mode": "manual",
+        "client_ip": (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "") or "").split(",")[0].strip(),
+        "device_id": (request.headers.get("x-device-id") or "")[:64] or None,
+        "user_agent": (request.headers.get("user-agent") or "")[:200],
         "verified_at": now,
         "paid_at": now,
         "notes": body.notes,

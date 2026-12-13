@@ -100,6 +100,9 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
                 writer.add_page(p)
             for p in PdfReader(addl).pages:
                 writer.add_page(p)
+            from invoice_statement_pdf import build_statement_pdf
+            for p in PdfReader(_io.BytesIO(build_statement_pdf(invoice, tenant))).pages:
+                writer.add_page(p)
             out = _io.BytesIO(); writer.write(out); return out.getvalue()
         return pdf_bytes
     return _generate_invoice_pdf_legacy(
