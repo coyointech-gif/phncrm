@@ -163,10 +163,14 @@ export default function PartnerConsult() {
   const b = call.info?.booking, sm = call.info?.summary || {};
   const done = b?.status === "completed";
   const lists = { live: vids.filter((t) => t.status === "in_progress"), waiting: vids.filter((t) => t.status === "confirmed"), upcoming: vids.filter((t) => t.status === "confirmed" || t.status === "pending"), completed: vids.filter((t) => t.status === "completed") };
-  if (d?.role === "op_desk") return <PartnerShell sub="Clinic OP Desk" nav={doctorNav(d)} title="Video Consultations" testid="partner-consult"><div className="text-sm" data-testid="vc-not-allowed">OP desk staff can't open consultations.</div></PartnerShell>;
+  if (!d) return <PartnerShell sub="Doctor Workspace" nav={doctorNav(null)} title="Video Consultations" testid="partner-consult"><div className="text-sm text-[#6B7280]">Loading…</div></PartnerShell>;
+  if (d.role === "op_desk") return <PartnerShell sub="Clinic OP Desk" nav={doctorNav(d)} title="Video Consultations" testid="partner-consult"><div className="text-sm" data-testid="vc-not-allowed">OP desk staff can't open consultations.</div></PartnerShell>;
   const go = (audio) => call.start(audio).catch((e) => toast.error(e.message || "Camera / mic blocked"));
   const meet = async () => { try { const { data } = await partnerApi.post(`/service-partners/me/care/consults/${bid}/meet`); window.open(data.meet_link, "_blank"); reload(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
-  const pdf = async () => { const { data } = await partnerApi.get(`/service-partners/me/care/rx/${b.details.erx_id}/pdf`, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); };
+  const pdf = async () => {
+    try { const { data } = await partnerApi.get(`/service-partners/me/care/rx/${b.details.erx_id}/pdf`, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); }
+    catch { toast.error("Couldn't open the prescription PDF"); }
+  };
   const tabs = [["live", "Ongoing / Live", VideoCamera], ["waiting", `Waiting Room (${lists.waiting.length})`, Users], ["upcoming", `Upcoming (${lists.upcoming.length})`, Clock], ["completed", "Completed", CheckCircle]];
   const cur = vids.find((t) => t.id === bid);
   return (

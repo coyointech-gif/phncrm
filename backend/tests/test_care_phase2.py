@@ -20,6 +20,7 @@ DOC_PID = "b7f321c1-3c1d-4c91-a21f-7b8e85292b6a"
 TEN = "tenant_rescigo_default"
 IST = timezone(timedelta(hours=5, minutes=30))
 T = 60
+LOOP = asyncio.new_event_loop()  # motor client binds to one loop
 P = f"{BASE}/service-partners/me/care"
 
 
@@ -81,6 +82,7 @@ def cleanup():
         mdb.prescriptions.delete_one({"id": r})
     for s in STATE["staff"]:
         mdb.service_partner_users.delete_one({"id": s})
+        mdb.service_partner_login_otps.delete_many({"partner_user_id": s})
     for t in STATE["shares"]:
         mdb.health_shares.delete_one({"token": t})
     for c in STATE["customers"]:
@@ -188,13 +190,13 @@ class TestTimeline:
 class TestStaff:
     def test_staff_crud(self):
         email = f"test_{uuid.uuid4().hex[:8]}@example.com"
-        r = requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email}, headers=DR, timeout=T)
+        r = requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email, "password": "TestPass@123"}, headers=DR, timeout=T)
         assert r.status_code == 200, r.text
         uid = r.json()["id"]
         STATE["staff"].append(uid)
         assert r.json()["role"] == "op_desk"
-        assert requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email}, headers=DR, timeout=T).status_code == 409
-        assert requests.post(f"{P}/staff", json={"name": "T", "email": "bad"}, headers=DR, timeout=T).status_code == 422
+        assert requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email, "password": "TestPass@123"}, headers=DR, timeout=T).status_code == 409
+        assert requests.post(f"{P}/staff", json={"name": "T", "email": "bad", "password": "TestPass@123"}, headers=DR, timeout=T).status_code == 422
         assert any(s["id"] == uid for s in requests.get(f"{P}/staff", headers=DR, timeout=T).json()["staff"])
         assert requests.delete(f"{P}/staff/{uid}", headers=DR, timeout=T).status_code == 200
         assert mdb.service_partner_users.find_one({"id": uid})["is_active"] is False
@@ -218,7 +220,7 @@ class TestStaff:
         assert requests.get(f"{P}/consults/{bid}/clinical", headers=OP, timeout=T).status_code == 403
         assert requests.put(f"{P}/consults/{bid}/clinical", json={"pulse": 70}, headers=OP, timeout=T).status_code == 403
         assert requests.get(f"{P}/staff", headers=OP, timeout=T).status_code == 403
-        assert requests.post(f"{P}/staff", json={"name": "TEST_x", "email": "test_x@example.com"}, headers=OP, timeout=T).status_code == 403
+        assert requests.post(f"{P}/staff", json={"name": "TEST_x", "email": "test_x@example.com", "password": "TestPass@123"}, headers=OP, timeout=T).status_code == 403
 
 
 # Google Meet not configured
@@ -240,8 +242,102 @@ class TestReminder:
         bid = _mk_booking(slot_date=n.strftime("%Y-%m-%d"), slot_time=n.strftime("%H:%M"))
         far = _mk_booking(slot_time=(_now() + timedelta(hours=3)).strftime("%H:%M"))
         import care2_routes
-        asyncio.run(care2_routes.reminder_sweep())
+        LOOP.run_until_complete(care2_routes.reminder_sweep())
         assert mdb.health_bookings.find_one({"id": bid})["details"].get("reminded_15") is True
         assert not mdb.health_bookings.find_one({"id": far})["details"].get("reminded_15")
         found = [c for c in mdb.list_collection_names() if mdb[c].find_one({"ref_id": bid, "customer_id": CID})]
         assert found, "no customer alert created"
+
+
+# Iteration 344 retest: staff password + login, reactivation, op_desk privacy, share 404, reminder w/o mode
+class TestIter344:
+    def test_staff_password_required_and_login(self):
+        email = f"test_{uuid.uuid4().hex[:8]}@example.com"
+        assert requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email}, headers=DR, timeout=T).status_code == 422
+        assert requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email, "password": "short1"}, headers=DR, timeout=T).status_code == 422
+        r = requests.post(f"{P}/staff", json={"name": "TEST_Desk", "email": email, "password": "TestPass@123"}, headers=DR, timeout=T)
+        assert r.status_code == 200, r.text
+        uid = r.json()["id"]
+        STATE["staff"].append(uid)
+        assert "password" not in r.json() and "password_hash" not in r.json()
+        assert mdb.service_partner_users.find_one({"id": uid})["password_hash"].startswith("$2")
+        lg = requests.post(f"{BASE}/service-partners/login", json={"email": email, "password": "TestPass@123"}, timeout=T)
+        assert lg.status_code == 200, lg.text
+        assert lg.json()["requires_otp"] is True and lg.json()["challenge_id"]
+        assert requests.post(f"{BASE}/service-partners/login", json={"email": email, "password": "WrongPass@1"}, timeout=T).status_code == 401
+        # full OTP verify using a known otp hash on our own challenge
+        from core import hash_password
+        mdb.service_partner_login_otps.update_one({"id": lg.json()["challenge_id"]}, {"$set": {"otp_hash": hash_password("123456")}})
+        v = requests.post(f"{BASE}/service-partners/login/verify-otp", json={"challenge_id": lg.json()["challenge_id"], "otp": "123456"}, timeout=T)
+        assert v.status_code == 200, v.text
+        tok = _h(v.json()["access_token"])
+        d = requests.get(f"{P}/dashboard", headers=tok, timeout=T)
+        assert d.status_code == 200 and d.json()["role"] == "op_desk"
+        STATE["s344"] = (uid, email, tok)
+
+    def test_existing_opdesk_login(self):
+        lg = requests.post(f"{BASE}/service-partners/login", json={"email": "opdesk.test@rescigo.in", "password": "OpDesk@123"}, timeout=T)
+        assert lg.status_code == 200 and lg.json()["requires_otp"] is True, lg.text
+
+    def test_reactivate_and_cross_partner(self):
+        uid, email, tok = STATE["s344"]
+        assert requests.delete(f"{P}/staff/{uid}", headers=DR, timeout=T).status_code == 200
+        assert requests.get(f"{P}/dashboard", headers=tok, timeout=T).status_code in (401, 403)
+        assert requests.post(f"{BASE}/service-partners/login", json={"email": email, "password": "TestPass@123"}, timeout=T).status_code == 403
+        # another partner can't claim it
+        assert requests.post(f"{P}/staff", json={"name": "TEST_X", "email": email, "password": "TestPass@123"}, headers=PH, timeout=T).status_code == 409
+        r = requests.post(f"{P}/staff", json={"name": "TEST_Desk2", "email": email.upper(), "password": "NewPass@123"}, headers=DR, timeout=T)
+        assert r.status_code == 200, r.text
+        assert r.json()["id"] == uid and r.json()["is_active"] is True
+        u = mdb.service_partner_users.find_one({"id": uid})
+        assert u["is_active"] is True and u["name"] == "TEST_Desk2"
+        assert mdb.service_partner_users.count_documents({"email": email}) == 1
+        assert requests.post(f"{BASE}/service-partners/login", json={"email": email, "password": "NewPass@123"}, timeout=T).status_code == 200
+        # active staff re-add still 409, other partner's doctor email 409
+        assert requests.post(f"{P}/staff", json={"name": "TEST_Desk2", "email": email, "password": "NewPass@123"}, headers=DR, timeout=T).status_code == 409
+        ph_email = mdb.service_partner_users.find_one({"role": {"$ne": "op_desk"}, "partner_id": {"$ne": DOC_PID}}, {"email": 1})["email"]
+        assert requests.post(f"{P}/staff", json={"name": "TEST_Y", "email": ph_email, "password": "NewPass@123"}, headers=DR, timeout=T).status_code == 409
+
+    def test_today_403_for_opdesk(self):
+        assert requests.get(f"{P}/today", headers=OP, timeout=T).status_code == 403
+        assert requests.get(f"{P}/today", headers=DR, timeout=T).status_code == 200
+
+    def test_dashboard_redaction(self):
+        bid = _mk_booking(mode="clinic")
+        mdb.health_bookings.update_one({"id": bid}, {"$set": {"details.reason": "TEST_secret_reason"}})
+        d = requests.get(f"{P}/dashboard", headers=OP, timeout=T).json()
+        assert d["earnings"] is None
+        row = [t for t in d["today"] if t["id"] == bid][0]
+        assert row["reason"] is None
+        assert all(t["reason"] is None for t in d["today"])
+        dd = requests.get(f"{P}/dashboard", headers=DR, timeout=T).json()
+        assert dd["earnings"] and [t for t in dd["today"] if t["id"] == bid][0]["reason"] == "TEST_secret_reason"
+
+    def test_share_revoke_unknown_404(self):
+        assert requests.delete(f"{BASE}/me/care/timeline/share/nope_{uuid.uuid4().hex}", headers=CU, timeout=T).status_code == 404
+        s = requests.post(f"{BASE}/me/care/timeline/share", json={"days": 1}, headers=CU, timeout=T).json()["token"]
+        STATE["shares"].append(s)
+        cid = "TEST_cust_" + uuid.uuid4().hex[:8]
+        mdb.customers.insert_one({"id": cid, "tenant_id": TEN, "phone": "9000000124", "name": "TEST_Other2", "created_at": datetime.now(timezone.utc).isoformat()})
+        STATE["customers"].append(cid)
+        other = _h(_mint_customer(cid, "9000000124"))
+        assert requests.delete(f"{BASE}/me/care/timeline/share/{s}", headers=other, timeout=T).status_code == 404
+        assert requests.get(f"{BASE}/public/health-share/{s}", timeout=T).status_code == 200
+
+    def test_reminder_missing_mode(self):
+        n = _now() + timedelta(minutes=10)
+        ids = {}
+        for m in ("none", "clinic", "home", "instant"):
+            bid = _mk_booking(slot_date=n.strftime("%Y-%m-%d"), slot_time=n.strftime("%H:%M"))
+            if m == "none":
+                mdb.health_bookings.update_one({"id": bid}, {"$unset": {"details.mode": ""}})
+            elif m == "instant":
+                mdb.health_bookings.update_one({"id": bid}, {"$set": {"details.instant": True}})
+            else:
+                mdb.health_bookings.update_one({"id": bid}, {"$set": {"details.mode": m}})
+            ids[m] = bid
+        import care2_routes
+        LOOP.run_until_complete(care2_routes.reminder_sweep())
+        g = lambda b: mdb.health_bookings.find_one({"id": b})["details"].get("reminded_15")  # noqa: E731
+        assert g(ids["none"]) is True
+        assert not g(ids["clinic"]) and not g(ids["home"]) and not g(ids["instant"])

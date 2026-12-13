@@ -319,12 +319,12 @@ class StaffIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     email: EmailStr
     phone: Optional[str] = Field(None, max_length=15)
-    password: str = Field(..., min_length=8, max_length=72)
+    password: str = Field(..., max_length=72)
 
 
 def _owner(ctx: dict):
-    if (ctx["user"].get("role") or "") == "op_desk":
-        raise HTTPException(403, "Only the doctor can manage staff")
+    if (ctx["user"].get("role") or "") == "op_desk" or ctx["partner"].get("subcategory") != "doctor":
+        raise HTTPException(403, "Only the doctor can manage OP desk staff")
 
 
 @partner_router.get("/staff")
@@ -339,6 +339,8 @@ async def list_staff(ctx: dict = Depends(get_current_partner)):
 async def add_staff(body: StaffIn, ctx: dict = Depends(get_current_partner)):
     _owner(ctx)
     from core import hash_password
+    if len(body.password) < 8:
+        raise HTTPException(400, "Password must be at least 8 characters")
     email = body.email.lower()
     old = await db.service_partner_users.find_one({"email": email}, {"_id": 0, "id": 1, "partner_id": 1, "role": 1, "is_active": 1})
     if old and not (old["partner_id"] == ctx["partner"]["id"] and old.get("role") == "op_desk" and old.get("is_active") is False):

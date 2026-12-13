@@ -314,7 +314,9 @@ function Staff() {
 
 /** /service-partner/care[/queue|/staff] — doctor workspace & OP desk. */
 export default function PartnerCare({ view = "home" }) {
+  const nav = useNavigate();
   const [d, reload] = useCareDash();
+  useEffect(() => { if (d && d.kind !== "doctor") nav(d.kind === "pharmacy" ? "/service-partner/rx-quotes" : d.kind === "lab" ? "/service-partner/lab" : "/service-partner/dashboard", { replace: true }); }, [d]);
   const desk = d?.role === "op_desk";
   const title = view === "queue" ? (desk ? "Patient Queue" : "OP Queue") : view === "staff" ? "Staff Management"
     : desk ? "Clinic OP Desk Dashboard" : `Good ${new Date().getHours() < 12 ? "Morning" : new Date().getHours() < 17 ? "Afternoon" : "Evening"}, ${d?.partner?.name || "Doctor"}`;
@@ -322,7 +324,7 @@ export default function PartnerCare({ view = "home" }) {
   return (
     <PartnerShell sub={desk ? "Clinic OP Desk" : "Doctor Workspace"} nav={doctorNav(d)} title={title} subtitle={subtitle} testid="partner-care"
                   right={!desk && d ? <OnlineSwitch d={d} reload={reload} /> : null}>
-      {!d ? <div className="text-sm text-[#6B7280]">Loading…</div>
+      {!d || d.kind !== "doctor" ? <div className="text-sm text-[#6B7280]">Loading…</div>
         : view === "queue" ? <QueueBoard /> : view === "staff" ? (desk ? <div>Not allowed</div> : <Staff />) : desk ? <OpDeskHome d={d} /> : <DoctorHome d={d} />}
       {!desk && <Incoming online={!!d?.profile?.instant_online} />}
     </PartnerShell>

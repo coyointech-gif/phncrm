@@ -1,0 +1,35 @@
+{
+  "summary": "Retest of the iteration 343 fixes for Care phase 2. Backend: test_care_phase2.py now has 27 tests, all passing. Seven are new (TestIter344). Two old tests were updated to send the now-required password, and the reminder tests now share one asyncio loop. Verified: (1) staff POST gives 422 with no password or one under 8 characters; with a valid password it gives 200, stores a bcrypt $2 hash and never returns the password; the new op_desk user can call /service-partners/login and gets requires_otp; the full OTP verify works (a known OTP hash was planted on the test's own challenge) and the token reaches the dashboard with role op_desk; a wrong password gives 401. The existing opdesk.test@rescigo.in / OpDesk@123 login gets requires_otp. (2) Once removed, a staff token gives 401/403 and login gives 403. Another partner (pharmacy) re-adding the email gives 409. The same doctor re-adding it (uppercase email) reactivates the same id with the new name and password, with no duplicate doc, and login works again. Re-adding active staff gives 409, and an existing partner owner's email gives 409. (3) /care/today gives 403 for op_desk and 200 for the doctor. (4) The op_desk dashboard has earnings=null and every today[].reason=null; the doctor still sees both. (5) DELETE on an unknown share token gives 404, and on another customer's token gives 404 (the link stays live). (6) reminder_sweep marks a booking with no mode and skips clinic, home and instant=true. Frontend (Playwright): op_desk on /care/video and /care/consult/{bid} sees vc-not-allowed, with no side tabs and 0 /calls requests. Dashboard dqa-walkin goes to /care/queue?walkin=1 with op-walkin-name already shown. With the clipboard denied, tv-copy-link, tv-copy-embed and share-copy each show an error toast, with no pageerror. The staff form has staff-password (type=password): a short password shows the 422 toast, a valid one adds the staff, lists them and clears the field. A consult vitals 422 shows the toast 'Check Pulse (20–250), SpO₂ (50–100)'. The rx pad row has the name at 262px full width, the food select with no overflow ('Before food' fits) and a Days placeholder. Toaster offset is 96px, below the 68px header. Schedule shows the single time '03:57 · 1 booked'. Pharmacy and lab charts use straight lines (L segments) with integer y ticks (0/15/30/45/60 and 0–4). One new defect: a pharmacy or lab partner who opens /service-partner/care directly crashes the page.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/service-partners/me/care/staff", "issue": "_owner() only blocks op_desk, so a pharmacy or lab partner owner can also create op_desk staff under their own partner. Restrict to doctor partners (doctor_only)."},
+      {"endpoint": "StaffIn validation", "issue": "The 422 for a short password shows the raw Pydantic text 'String should have at least 8 characters' in the toast, without naming the field. Map it to 'Password must be at least 8 characters'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PartnerCare (route /service-partner/care)", "issue": "A pharmacy or lab partner who opens /service-partner/care gets a CRA crash overlay: 'Cannot read properties of undefined (reading filter)' in DoctorHome. The dashboard returns kind=pharmacy or lab with no today[] or schedule. Redirect non-doctor kinds to /service-partner/rx-quotes or /service-partner/lab, or guard d.today.", "selector": "[data-testid='partner-care']", "priority": "MEDIUM"},
+      {"component": "PartnerConsult", "issue": "Until the dashboard loads (d is null), the full doctor workspace renders briefly for op_desk users. Show a loading state when !d.", "selector": "[data-testid='partner-consult']", "priority": "LOW"},
+      {"component": "PartnerConsult pdf()", "issue": "The Prescription PDF button has no try/catch, so an API error becomes an unhandled rejection.", "selector": "[data-testid='vc-rx-pdf']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_care_phase2.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Guard /service-partner/care (PartnerCare/DoctorHome) for non-doctor partner kinds: redirect or null-safe d.today.",
+    "Optional: limit staff management to doctor partners; give a friendlier password-length 422 message; show loading in PartnerConsult when !d; wrap pdf() in try/catch."
+  ],
+  "critical_code_review_comments": [
+    "care2_routes.add_staff: _owner allows any non-op_desk partner type (pharmacy/lab) to create op_desk users.",
+    "PartnerCare default export renders DoctorHome for any kind other than op_desk, with no check on d.kind.",
+    "reminder_sweep: the $nin on clinic/home matches a missing mode correctly; instant is excluded through details.instant."
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase2.py"],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "~95% (all requested fixes verified; 1 new medium crash on a non-doctor direct route)"},
+  "seed_data_creation": "None kept. Test bookings, staff, OTP challenges, shares and customers are removed by id in the module teardown. Removed by hand after the UI run: staff test_ui_d0652e@example.com, booking TEST_ui344, and one share token made in the UI.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: /root/doc_tok.txt, ph_tok.txt, lab_tok.txt, ctok2.json (customer) and /root/op_tok.txt (op_desk, minted with create_service_partner_token). The partner token goes in localStorage rescigo_partner_token; the customer token in rescigo_cust_token / rescigo_cust_user. Pharmacy dashboard is /service-partner/rx-quotes; lab is /service-partner/lab. Login sends a real OTP email, so use @example.com test emails. The tests plant a known otp_hash on their own challenge to verify. Call reminder_sweep with LOOP.run_until_complete, because motor binds to one loop."
+}
