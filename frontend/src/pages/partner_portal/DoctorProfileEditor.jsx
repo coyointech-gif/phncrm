@@ -54,7 +54,7 @@ export default function DoctorProfileEditor() {
           <Panel title="Professional identity" icon={IdentificationCard}>
             <div className="grid md:grid-cols-2 gap-2">
               {[["display_name", "Display name (Dr. …)"], ["specialty", "Primary speciality"], ["department", "Department"], ["designation", "Designation"], ["experience_years", "Years of experience"], ["gender", "Gender"]].map(([k, l]) => (
-                <input key={k} value={d[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={l} className={inp} data-testid={`prof-${k}`} />
+                <label key={k} className="text-xs text-[#6B7280]">{l}<input value={d[k] ?? ""} onChange={(e) => set(k, e.target.value)} placeholder={l} className={`${inp} text-[#111827]`} data-testid={`prof-${k}`} /></label>
               ))}
               <input value={(d.secondary_specialties || []).join(", ")} onChange={(e) => set("secondary_specialties", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Secondary specialities (comma separated)" className={inp} data-testid="prof-secondary" />
               <input value={(d.languages || []).join(", ")} onChange={(e) => set("languages", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} placeholder="Languages (comma separated)" className={inp} data-testid="prof-languages" />
@@ -77,7 +77,8 @@ export default function DoctorProfileEditor() {
           <Panel title="Medical registration (legal verification)" icon={Certificate}>
             <div className="grid md:grid-cols-2 gap-2">
               {[["council", "Issuing medical council"], ["reg_no", "Registration number"], ["reg_date", "Registration date (YYYY-MM-DD)"], ["valid_till", "Valid till (YYYY-MM-DD)"]].map(([k, l]) => (
-                <input key={k} value={lic[k] || ""} onChange={(e) => set("licence", { ...lic, [k]: e.target.value })} placeholder={l} className={inp} data-testid={`lic-${k}`} />
+                <label key={k} className="text-xs text-[#6B7280]">{l.replace(" (YYYY-MM-DD)", "")}
+                  <input type={k.includes("date") || k === "valid_till" ? "date" : "text"} value={lic[k] || ""} onChange={(e) => set("licence", { ...lic, [k]: e.target.value })} placeholder={l} className={`${inp} text-[#111827]`} data-testid={`lic-${k}`} /></label>
               ))}
             </div>
             <div className="flex items-center gap-3 mt-3"><Upload value={lic.cert_path} onDone={(pth) => set("licence", { ...lic, cert_path: pth })} testid="lic-cert" />
@@ -110,6 +111,7 @@ export default function DoctorProfileEditor() {
           </Panel>
           <Panel title="Fast-track fee (optional)" icon={Certificate}>
             <input value={d.fast_track_fee ?? ""} onChange={(e) => set("fast_track_fee", e.target.value)} placeholder="₹ amount" type="number" className={inp} data-testid="prof-fasttrack" />
+            {d.pending_fast_track_fee != null && <div className="text-xs text-[#B45309] mt-1" data-testid="fasttrack-pending">Pending approval: ₹{d.pending_fast_track_fee}</div>}
             <div className="text-xs text-[#6B7280] mt-1">Changes need Rescigo approval. Fast-track never moves anyone ahead of clinical emergencies.</div>
           </Panel>
           <div className="grid grid-cols-2 gap-2">

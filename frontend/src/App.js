@@ -625,7 +625,7 @@ function App() {
             <Route path="/service-partner/care/profile" element={<DoctorProfileEditor/>}/>
             <Route path="/service-partner/website" element={<PartnerWebsite/>}/>
             <Route path="/doctor/:slug" element={<PublicDoctor/>}/>
-            <Route path="/p/:slug" element={<PublicPartnerSite/>}/>
+            <Route path="/clinic/:slug" element={<PublicPartnerSite/>}/>
             <Route path="/h/:token" element={<PublicHealthShare/>}/>
             <Route path="/service-partner/care/consult/:bid" element={<PartnerConsult/>}/>
             <Route path="/service-partner/rx-quotes" element={<PartnerRxQuotes/>}/>

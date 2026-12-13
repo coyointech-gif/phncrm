@@ -22,13 +22,13 @@ export default function PartnerWebsite() {
   };
   const addDomain = async () => { try { const { data } = await partnerApi.post("/service-partners/me/care/site/domain", { domain: dom }); setDns(data); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const verify = async () => { try { const { data } = await partnerApi.post("/service-partners/me/care/site/domain/verify"); data.verified ? toast.success(data.message) : toast.error(data.message); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
-  const url = `${window.location.origin}/p/${s.slug}`;
+  const url = `${window.location.origin}/clinic/${s.slug}`;
   const domOn = s.features?.custom_domain?.on;
   return (
     <AutoShell title="Website & Domain" testid="partner-website">
       <div className="grid xl:grid-cols-2 gap-4">
         <Panel title="Your Rescigo page" icon={Globe}>
-          <div className="flex items-center gap-1 text-sm"><span className="text-[#9CA3AF]">/p/</span><input value={s.slug || ""} onChange={(e) => set("slug", e.target.value)} className="flex-1 h-9 px-2 rounded-lg border" data-testid="site-slug" /></div>
+          <div className="flex items-center gap-1 text-sm"><span className="text-[#9CA3AF]">/clinic/</span><input value={s.slug || ""} onChange={(e) => set("slug", e.target.value)} className="flex-1 h-9 px-2 rounded-lg border" data-testid="site-slug" /></div>
           <input value={s.banner_text || ""} onChange={(e) => set("banner_text", e.target.value)} placeholder="Banner headline" className={`${inp} mt-2`} data-testid="site-banner" />
           <textarea value={s.about || ""} onChange={(e) => set("about", e.target.value)} rows={4} placeholder="About your clinic / hospital" className="w-full mt-2 p-3 rounded-xl border text-sm" data-testid="site-about" />
           <div className="grid grid-cols-2 gap-2 mt-2">

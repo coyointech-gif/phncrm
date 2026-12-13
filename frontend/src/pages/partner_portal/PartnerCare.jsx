@@ -93,6 +93,9 @@ export function QueueBoard({ compact }) {
   const [log, setLog] = useState(null);
   const loadCash = () => partnerApi.get("/service-partners/me/care/queue/cash").then((r) => setCash(r.data)).catch(() => {});
   useEffect(() => { loadCash(); }, []);
+  const [xfer, setXfer] = useState(null);
+  const [docs, setDocs] = useState([]);
+  useEffect(() => { if (xfer && !docs.length) partnerApi.get("/service-partners/me/care/queue/doctors").then((r) => setDocs(r.data.doctors)).catch(() => {}); }, [xfer]);
   const withReason = (body, label) => { const r = window.prompt(`${label} — reason`); if (r && r.trim()) act({ ...body, reason: r.trim() }); };
   const load = () => partnerApi.get("/service-partners/me/care/queue").then((r) => setQ(r.data)).catch(() => {});
   useEffect(() => { load(); const id = setInterval(load, 8000); return () => clearInterval(id); }, []);
@@ -112,6 +115,16 @@ export function QueueBoard({ compact }) {
             <div className="rounded-2xl border border-[#EEE] p-4"><div className="text-sm font-semibold mb-2">Next Tokens</div>
               <div className="flex flex-wrap gap-2">{nextTok.length ? nextTok.map((t) => <span key={t.id} className="px-3 py-1.5 rounded-lg bg-[#FFF1F2] text-[#E11D2A] font-bold">#{t.token_no}</span>) : <span className="text-sm text-[#9CA3AF]">No one waiting</span>}</div></div>
           </div>
+          {xfer && (
+            <div className="mb-3 p-3 rounded-xl border bg-[#F9FAFB] flex flex-wrap gap-2 items-center text-sm" data-testid="transfer-box">
+              <b>Transfer #{xfer.token}</b>
+              <select value={xfer.to} onChange={(e) => setXfer({ ...xfer, to: e.target.value })} className="h-9 px-2 rounded-lg border bg-white" data-testid="transfer-doctor">
+                <option value="">Choose doctor…</option>{docs.map((x) => <option key={x.id} value={x.id}>{x.name}{x.city ? ` · ${x.city}` : ""}</option>)}</select>
+              <input value={xfer.reason} onChange={(e) => setXfer({ ...xfer, reason: e.target.value })} placeholder="Reason" className="h-9 px-2 rounded-lg border flex-1 min-w-[140px]" data-testid="transfer-reason" />
+              <button disabled={!xfer.to || !xfer.reason.trim()} onClick={() => { act({ action: "transfer", booking_id: xfer.booking_id, to_partner_id: xfer.to, reason: xfer.reason }); setXfer(null); }} className="h-9 px-3 rounded-lg bg-[#E11D2A] text-white disabled:opacity-50" data-testid="transfer-confirm">Transfer</button>
+              <button onClick={() => setXfer(null)} className="h-9 px-3 rounded-lg border" data-testid="transfer-cancel">Cancel</button>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-[#374151] bg-[#F9FAFB]"><tr><th className="p-2">#</th><th>Patient Name</th><th>Type</th><th>Payment</th><th>Status</th><th>Est. wait</th><th className="text-right pr-2">Action</th></tr></thead>
@@ -128,14 +141,15 @@ export function QueueBoard({ compact }) {
                     <td className="text-right pr-2 whitespace-nowrap space-x-1">
                       {t.op_status === "in_consult" && <span className="px-3 py-1 rounded-lg bg-[#EFF6FF] text-[#2563EB] text-xs font-semibold">Serving</span>}
                       {t.op_status === "booked" && <button onClick={() => act({ action: "status", booking_id: t.id, status: "checked_in" })} className="px-2.5 py-1 rounded-lg border text-xs" data-testid={`op-checkin-${t.token_no}`}>Check in</button>}
-                      {!["paid", "exempt"].includes(t.payment_status) && <button onClick={() => act({ action: "collect", booking_id: t.id, pay_method: window.prompt("Collected by cash / upi / card?", "cash") || "cash" }).then(loadCash)} className="px-2.5 py-1 rounded-lg border text-xs" data-testid={`op-collect-${t.token_no}`}>Collect fee</button>}
+                      {!["paid", "exempt"].includes(t.payment_status) && <select value="" onChange={(e) => e.target.value && act({ action: "collect", booking_id: t.id, pay_method: e.target.value }).then(loadCash)} className="h-7 px-1 rounded-lg border text-xs bg-white" data-testid={`op-collect-${t.token_no}`}>
+                        <option value="">Collect fee…</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select>}
                       {["booked", "checked_in", "priority", "called"].includes(t.op_status) && <button onClick={() => act({ action: "status", booking_id: t.id, status: "in_consult" })} className="px-3 py-1 rounded-lg bg-[#E11D2A] text-white text-xs font-semibold" data-testid={`op-callnow-${t.token_no}`}>Call Now</button>}
                       {["booked", "checked_in", "in_consult"].includes(t.op_status) && <>
                         <button onClick={() => act({ action: "status", booking_id: t.id, status: "skipped" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-skip-${t.token_no}`}>Skip</button>
                         <button onClick={() => act({ action: "status", booking_id: t.id, status: "no_show" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-noshow-${t.token_no}`}>No-show</button></>}
                       {t.op_status === "in_consult" && <button onClick={() => act({ action: "status", booking_id: t.id, status: "done" })} className="px-2 py-1 rounded-lg border text-xs" data-testid={`op-done-${t.token_no}`}>Done</button>}
                       {!["done", "cancelled", "referred"].includes(t.op_status) && (
-                        <select value="" onChange={(e) => { const v = e.target.value; if (v === "transfer") { const id = window.prompt("Transfer to doctor (partner ID)"); if (id) withReason({ action: "transfer", booking_id: t.id, to_partner_id: id.trim() }, "Transfer"); } else if (v) withReason({ action: "status", booking_id: t.id, status: v }, v === "priority" ? "Priority assessment" : v[0].toUpperCase() + v.slice(1)); }}
+                        <select value="" onChange={(e) => { const v = e.target.value; if (v === "transfer") { setXfer({ booking_id: t.id, token: t.token_no, to: "", reason: "" }); } else if (v) withReason({ action: "status", booking_id: t.id, status: v }, v === "priority" ? "Priority assessment" : v[0].toUpperCase() + v.slice(1)); }}
                                 className="h-7 px-1 rounded-lg border text-xs bg-white" data-testid={`op-more-${t.token_no}`}>
                           <option value="">More…</option>{!t.emergency && <option value="priority">Priority assessment</option>}<option value="referred">Refer out</option><option value="cancelled">Cancel</option><option value="transfer">Transfer</option>
                         </select>)}

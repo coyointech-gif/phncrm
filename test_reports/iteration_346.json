@@ -1,0 +1,70 @@
+{
+  "summary": "Tested Rescigo Care stage 1 (queue engine, walk-in/emergency desk, doctor profile and verification, public doctor page, Super Admin features and approvals, partner site and custom domain) on the backend (new pytest file, 35 tests: 34 passed) and the frontend (Playwright: doctor portal, admin Health Ops, public pages). Most features work end to end. Found 1 critical frontend bug: the /p/:slug partner page cannot be reached because an older /p/:partnerId route matches first. Found 1 high backend issue: a per-partner switch cannot turn on custom_domain or white_label while the global switch is OFF, so a feature can only be enabled for one partner by enabling it for everyone. Also found a field mismatch that makes the public profile show 'Video consultation: Not offered' even though the doctor has a teleconsult fee of 400. All test data was cleaned up and the snapshot was restored (doctor profile, partner site/flags/is_verified, care settings incl. global features; custom_domain/white_label are off again, emergency/walk-in back to defaults).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "care3_routes.effective_features (affects POST /site/domain, PUT /site white_label, all per-partner flags)", "issue": "The effective value is global AND partner. A per-partner override can only turn a feature OFF. custom_domain and white_label default to OFF globally, so PUT /crm/care/features?partner_id=<doc> {custom_domain:true} does nothing: POST /site/domain still returns 400 'Custom domains aren't enabled'. The admin has to turn it ON globally, which enables it for every partner. This contradicts the request ('enable for the doctor partner via admin features'). Fix: store partner overrides as tri-state (unset/true/false) and use the partner value when set, otherwise the global value.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/public/doctors/{slug}", "issue": "The video fee/mode reads d.fee_video or d.fee_tele, but doctor_profiles stores fee_teleconsult (set by PartnerHealth / health_booking_routes). The live profile has fee_teleconsult=400 yet the page shows 'Video consultation: Not offered' while the 'Consult Online' button is still shown. Use fee_teleconsult."},
+      {"endpoint": "GET /api/public/doctors/{slug}", "issue": "'verified' is null instead of false when the doctor is unverified and partner.is_verified is missing (the expression short-circuits). Wrap it in bool()."},
+      {"endpoint": "POST /service-partners/me/care/queue (walk_in kind=emergency)", "issue": "The spec says payment is not required for emergency, but if the doctor has a fee_clinic, an emergency ticket gets payment_status 'pending' and Fee 800. The UI also keeps the previously selected pay method (cash/upi) when you switch to Emergency, so the desk can mark an emergency as paid by default. Consider defaulting emergency to exempt or later in the UI and/or the backend."},
+      {"endpoint": "POST /service-partners/me/care/queue", "issue": "_log_op runs before validation, so rejected actions (400 for an unknown status, missing reason, emergency switched off, limit reached) are still written to the audit log as if they happened. walk_in events also have booking_id=None because they are logged before the booking is created. Log after success and include the booking id."},
+      {"endpoint": "POST /service-partners/me/care/queue (walk_in)", "issue": "pay_method and kind are not validated: pay_method='bitcoin' is accepted and stored (pending); kind='weird' is treated as a normal walk-in; an emergency without a reason is accepted by the backend (only the UI enforces it)."},
+      {"endpoint": "POST /service-partners/me/care/profile/document", "issue": "Oversize files get 400 instead of 413. The storage path prefix is 'rescigo/...' rather than APP_NAME 'rescigo-health'. No file record is kept in the DB. storage.put_object/get_object use blocking requests inside async handlers, which blocks the event loop for up to 120s; wrap them in run_in_threadpool."},
+      {"endpoint": "PUT /crm/care/features (doctor_verification approvals)", "issue": "Doctor verification approval records have requested_by='system' instead of the doctor or admin. POST /profile/submit on an already verified doctor sets the status to submitted but leaves service_partners.is_verified=true, so the two fields disagree."},
+      {"endpoint": "GET /service-partners/me/care/site", "issue": "The default slug is computed but not saved, so /p/<default-slug> returns 404 until the partner saves the site once (also applies to pharmacy/lab/builder)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "App.js routes", "issue": "Route conflict: <Route path='/p/:partnerId' element={<PublicPartner/>}> (line ~398) is declared before <Route path='/p/:slug' element={<PublicPartnerSite/>}> (line ~628). /p/test-vikram-ui-site renders the old PublicPartner page ('Partner not found'), so the new partner website is never shown, even though GET /api/public/partner-site/{slug} returns the data. The 'Open page' and share links on /service-partner/website lead to a not-found page.", "selector": "[data-testid='public-partner-site']", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "Queue More… → Transfer", "issue": "Transfer asks for a raw partner ID in window.prompt; there is no picker for doctors in the tenant. Not usable at a reception desk.", "affected_selectors": ["[data-testid^='op-more-']"]},
+      {"flow": "Doctor profile fast-track fee", "issue": "After saving a fast-track fee (which creates a pending approval) the field is empty on reload, with no 'pending approval: ₹120' indicator.", "affected_selectors": ["[data-testid='prof-fasttrack']"]}
+    ],
+    "design_issues": [
+      {"screen": "OP Queue", "issues": ["'Collect fee' uses window.prompt to pick cash/upi/card; use a small menu instead", "The TV display tile uses /brand/rescigo-logo-white.png; the user asked for /brand/rescigo-logo.png everywhere (confirm the white variant is acceptable)"]},
+      {"screen": "Doctor profile editor", "issues": ["Inputs have placeholders only and no labels (identity, licence fields)", "Registration date and Valid till are free-text YYYY-MM-DD fields instead of a date picker"]},
+      {"screen": "WalkInDesk", "issues": ["The pay method selection carries over to the next patient and to Emergency mode"]}
+    ]
+  },
+  "passed": [
+    "Walk-in with cash/upi/card → paid + ticket; later → pending; empty name → 400",
+    "Emergency → op_status priority, emergency true, sorted first, eta 0; blocked by emergency_enabled=false (400) and by per-partner emergency_op=false (400); walk-in blocked when walkin_enabled=false; emergency_limit enforced",
+    "call_next takes the emergency first, then the next normal token; previous in_consult marked done",
+    "status referred/cancelled/priority need a reason (400); called and priority work; priority sets emergency",
+    "Transfer needs a reason; moves the booking to the other doctor and assigns a new token",
+    "GET /queue/events logs walk_in/call_next/status/transfer; eta_min and avg_consult_min returned",
+    "Desk: GET /queue/patient finds a Rescigo account (10-digit phone) and previous visits; collect records method + collected_by; second collect → 400; /queue/cash totals by method",
+    "Profile GET/PUT, 403 for pharmacy, slug 409, PNG/PDF upload + download bytes match + content-type, text/plain → 400, unauth → 401/403, admin can read the cert",
+    "Submit needs a cert (400), then submitted; public reg_no hidden until verified; verify rejects missing reasons and bad status; non-admin → 403; verification recorded in approvals",
+    "Verified badge + reg_no shown once verified; hidden socials excluded; editing the licence resets to submitted; public=false → 404; doctor_profile feature off → 404",
+    "fast_track_fee change → pending approval; reject without reason → 400; approve applies the fee; double decide → 404; reject leaves the fee unchanged",
+    "Features GET global/partner, unknown partner → 404; site PUT/GET, white_label blocked; slug conflict across partners → 409; domain blocked when off, TXT name/value returned when on, invalid domain → 400, verify → verified:false + message",
+    "UI: sidebar My Practice + Website & Domain + brand logo; WalkInDesk search/register/ticket print/WhatsApp; emergency needs a reason, red rows + EMERGENCY badge; More… priority; Today's Collection + change log; profile editor save/upload/qual add/socials visibility/submit/QR/share; public doctor page (desktop + 390px, no overflow) + 404; admin sub tabs Doctor verification (info_required with reason prompt, verified), Feature switches (global + partner), Approvals (approve, tabs); Emergency OP card with Paid queue jump locked OFF; Website & Domain for doctor (domain steps, DNS pending toast) and pharmacy"
+  ],
+  "test_report_links": ["/app/backend/tests/test_care_phase3.py", "/app/backend/tests/snap_care3.py", "/app/backend/tests/probe_care3.py", "/app/test_reports/pytest/care_phase3.xml"],
+  "action_items": [
+    "CRITICAL: fix the /p/:partnerId vs /p/:slug route conflict in App.js (rename one route, or make PublicPartner fall back to the partner-site slug)",
+    "HIGH: let per-partner feature overrides turn a feature ON when it is globally OFF (tri-state partner flags), at least for custom_domain and white_label",
+    "Public doctor: use fee_teleconsult for the video fee/mode; return verified as a bool",
+    "Decide the emergency payment default (exempt/later) in the UI and backend; reset pay_method when switching to Emergency",
+    "Write queue events only after an action succeeds and include the created booking id for walk_in",
+    "Validate pay_method/kind on the backend and require a reason for emergency",
+    "Upload: return 413 for oversize files; run storage I/O in a threadpool",
+    "Show the pending fast-track fee in the profile editor; add a doctor picker for Transfer"
+  ],
+  "critical_code_review_comments": [
+    "care_routes.py is 1100+ lines; split the queue engine into its own module",
+    "storage.py uses sync requests inside async FastAPI handlers (blocks the event loop)",
+    "put_profile replaces every field from model_dump(), so an API client sending a partial body wipes fields it left out (bio, socials, etc.)",
+    "admin_verify upserts doctor_profiles without a slug when none exists"
+  ],
+  "updated_files": ["/app/backend/tests/test_care_phase3.py", "/app/backend/tests/snap_care3.py", "/app/backend/tests/probe_care3.py"],
+  "success_rate": {"backend": "97% (34/35; plus untested-by-assert issues listed)", "frontend": "90% (partner public page /p/:slug broken)"},
+  "seed_data_creation": "None kept. A temporary TEST_ doctor partner was created for the transfer test, plus TEST_ walk-in bookings on a far-future date and 2 UI walk-ins today; all were deleted by id. The approvals and queue events created by the tests were deleted. The doctor profile, partner site/flags/is_verified and care settings were restored from the snapshot (/root/care3_snapshot.json). Uploaded cert files remain in object storage (no delete API). The main agent's pre-existing pending fast_track_fee 150 approval was left untouched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 -m pytest tests/test_care_phase3.py -q (it saves and restores state through snap_care3.py and uses a random 2098 queue date). The phone of the ctok2 customer is only 9 digits (123456789), so patient lookup returns []; use 9895770409 for the Rescigo account path. Admin UI: localStorage rescigo_token + rescigo_user ({id,email,role:'superadmin',tenant_id}); go to /health-services → health-tab-care → care-sub-{settings,doctors,features,approvals}. Feature checkboxes are controlled, so use click and wait, not check(). The doctor has fee_clinic 800 and fee_teleconsult 400."
+}

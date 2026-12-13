@@ -45,13 +45,13 @@ export function WalkInDesk({ onClose, onDone }) {
               <button onClick={() => window.print()} className="h-11 rounded-xl border font-semibold inline-flex items-center justify-center gap-2" data-testid="ticket-print"><Printer size={18} /> Print</button>
               {f.phone ? <a href={wa} target="_blank" rel="noreferrer" className="h-11 rounded-xl bg-[#16A34A] text-white font-semibold inline-flex items-center justify-center gap-2" data-testid="ticket-whatsapp"><WhatsappLogo size={18} /> WhatsApp</a> : <span />}
             </div>
-            <button onClick={() => { setTicket(null); setF({ ...f, phone: "", name: "", age: "", reason: "" }); setFound(null); }} className="mt-3 text-sm underline" data-testid="ticket-next">Register next patient</button>
+            <button onClick={() => { setTicket(null); setF({ phone: "", name: "", age: "", gender: "", kind: "walk_in", pay_method: "cash", reason: "", fast_track: false }); setFound(null); }} className="mt-3 text-sm underline" data-testid="ticket-next">Register next patient</button>
           </div>
         ) : (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               {[["walk_in", "Walk-in OP"], ["emergency", "Emergency OP"]].map(([k, l]) => (
-                <button key={k} onClick={() => set("kind", k)} className={`h-11 rounded-xl border font-semibold text-sm ${f.kind === k ? (k === "emergency" ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-[#14213D] text-white") : ""}`} data-testid={`walkin-kind-${k}`}>{l}</button>
+                <button key={k} onClick={() => setF((x) => ({ ...x, kind: k, pay_method: k === "emergency" ? "exempt" : "cash", fast_track: false }))} className={`h-11 rounded-xl border font-semibold text-sm ${f.kind === k ? (k === "emergency" ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-[#14213D] text-white") : ""}`} data-testid={`walkin-kind-${k}`}>{l}</button>
               ))}
             </div>
             {emergency && <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-3 text-xs text-[#991B1B]" data-testid="emergency-note">Clinical priority — payment is never required first. For suspected life-threatening symptoms, start emergency care / call 108 immediately.</div>}

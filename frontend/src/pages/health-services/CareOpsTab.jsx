@@ -219,7 +219,8 @@ export function FeatureSwitches() {
         <tbody>{Object.entries(g).map(([k, v]) => (
           <tr key={k} className="border-t"><td className="py-1.5">{v.label}</td>
             <td><input type="checkbox" checked={v.on} onChange={(e) => setGlobal(k, e.target.checked)} data-testid={`feat-global-${k}`} /></td>
-            {pf && <td><input type="checkbox" checked={pf[k].partner} onChange={(e) => setPartner(k, e.target.checked)} data-testid={`feat-partner-${k}`} /></td>}
+            {pf && <td><select value={pf[k].partner == null ? "" : pf[k].partner ? "on" : "off"} onChange={(e) => setPartner(k, e.target.value === "" ? null : e.target.value === "on")} className="h-7 px-1 border rounded text-xs" data-testid={`feat-partner-${k}`}>
+              <option value="">Follow global</option><option value="on">On</option><option value="off">Off</option></select></td>}
             {pf && <td className={pf[k].on ? "text-green-700" : "text-[#8A8780]"}>{pf[k].on ? "ON" : "OFF"}</td>}</tr>
         ))}</tbody></table>
     </Card>

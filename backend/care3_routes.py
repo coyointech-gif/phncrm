@@ -28,8 +28,13 @@ VSTATES = ("draft", "submitted", "under_review", "info_required", "verified", "r
 async def effective_features(p: dict) -> dict:
     g = (await care_settings(p["tenant_id"])).get("features") or {}
     own = p.get("feature_flags") or {}
-    return {k: {"label": lbl, "global": g.get(k, k not in OFF_BY_DEFAULT), "partner": own.get(k, True),
-                "on": g.get(k, k not in OFF_BY_DEFAULT) and own.get(k, True)} for k, lbl in FEATURES.items()}
+    out = {}
+    for k, lbl in FEATURES.items():
+        gv = g.get(k, k not in OFF_BY_DEFAULT)
+        pv = own.get(k)  # None = follow global; True/False = partner override
+        on = (pv if pv is not None else gv) if k in OFF_BY_DEFAULT else (gv and (pv if pv is not None else True))
+        out[k] = {"label": lbl, "global": gv, "partner": pv, "on": on}
+    return out
 
 
 async def record_approval(tid: str, kind: str, partner: dict, before, after, requested_by: str, status: str = "pending",
@@ -97,6 +102,8 @@ async def get_profile(ctx: dict = Depends(get_current_partner)):
     d.setdefault("slug", _slugify(p["name"]))
     d.setdefault("verification_status", "verified" if p.get("is_verified") else "draft")
     d["features"] = await effective_features(p)
+    pend = await db.care_approvals.find_one({"partner_id": p["id"], "type": "fast_track_fee", "status": "pending"}, {"_id": 0, "after": 1}, sort=[("requested_at", -1)])
+    d["pending_fast_track_fee"] = (pend or {}).get("after")
     return d
 
 
@@ -131,6 +138,7 @@ async def submit_profile(ctx: dict = Depends(get_current_partner)):
     lic = d.get("licence") or {}
     if not (lic.get("reg_no") and lic.get("council") and lic.get("cert_path") and d.get("qualifications")):
         raise HTTPException(400, "Add registration number, medical council, registration certificate and at least one qualification")
+    await db.service_partners.update_one({"id": p["id"]}, {"$set": {"is_verified": False}})
     await db.doctor_profiles.update_one({"partner_id": p["id"]}, {"$set": {"verification_status": "submitted"},
                                                                  "$push": {"verification_history": {"status": "submitted", "by": ctx["user"].get("email"), "at": now_iso()}}})
     return {"ok": True, "status": "submitted"}
@@ -142,20 +150,24 @@ async def upload_doc(file: UploadFile = File(...), ctx: dict = Depends(get_curre
     p = await _doc(ctx)
     data = await file.read()
     if len(data) > 8 * 1024 * 1024:
-        raise HTTPException(400, "File must be under 8 MB")
+        raise HTTPException(413, "File must be under 8 MB")
     if (file.content_type or "") not in ("application/pdf", "image/jpeg", "image/png", "image/webp"):
         raise HTTPException(400, "Upload a PDF or image")
-    path = f"rescigo/doctor-docs/{p['id']}/{new_id()}-{re.sub(r'[^A-Za-z0-9._-]', '_', file.filename or 'doc')[:60]}"
-    put_object(path, data, file.content_type)
+    path = f"rescigo-health/doctor-docs/{p['id']}/{new_id()}-{re.sub(r'[^A-Za-z0-9._-]', '_', file.filename or 'doc')[:60]}"
+    from starlette.concurrency import run_in_threadpool
+    await run_in_threadpool(put_object, path, data, file.content_type)
+    await db.doctor_documents.insert_one({"id": new_id(), "partner_id": p["id"], "path": path, "name": file.filename, "size": len(data), "content_type": file.content_type,
+                                          "uploaded_by": ctx["user"].get("email"), "created_at": now_iso()})
     return {"path": path}
 
 
 @partner_router.get("/profile/document")
 async def get_doc(path: str, ctx: dict = Depends(get_current_partner)):
     from storage import get_object
-    if not path.startswith(f"rescigo/doctor-docs/{ctx['partner']['id']}/"):
+    if not path.startswith((f"rescigo/doctor-docs/{ctx['partner']['id']}/", f"rescigo-health/doctor-docs/{ctx['partner']['id']}/")):
         raise HTTPException(404, "Not found")
-    data, ct = get_object(path)
+    from starlette.concurrency import run_in_threadpool
+    data, ct = await run_in_threadpool(get_object, path)
     return Response(data, media_type=ct)
 
 
@@ -173,11 +185,11 @@ async def public_doctor(slug: str):
             "specialty": d.get("specialty"), "secondary_specialties": d.get("secondary_specialties"), "department": d.get("department"), "designation": d.get("designation"),
             "experience_years": d.get("experience_years"), "languages": d.get("languages"), "bio": d.get("bio"),
             "qualifications": [{"degree": q.get("degree"), "institution": q.get("institution"), "year": q.get("year")} for q in d.get("qualifications") or []],
-            "verified": d.get("verification_status") == "verified" or (p.get("is_verified") and not d.get("verification_status")),
+            "verified": bool(d.get("verification_status") == "verified" or (p.get("is_verified") and not d.get("verification_status"))),
             "council": lic.get("council"), "reg_no": lic.get("reg_no") if d.get("verification_status") == "verified" else None,
             "clinic": {"name": p.get("business_name") or p["name"], "address": p.get("address"), "city": p.get("city")},
-            "fees": {"clinic": d.get("fee_clinic"), "video": d.get("fee_video") or d.get("fee_tele"), "home": d.get("fee_home")},
-            "modes": {"clinic": bool(d.get("fee_clinic")), "video": bool(d.get("fee_video") or d.get("fee_tele")), "home": bool(d.get("fee_home"))},
+            "fees": {"clinic": d.get("fee_clinic"), "video": d.get("fee_teleconsult") or d.get("fee_video"), "home": d.get("fee_home")},
+            "modes": {"clinic": bool(d.get("fee_clinic")), "video": bool(d.get("fee_teleconsult") or d.get("fee_video")), "home": bool(d.get("fee_home"))},
             "rating": round(rat[0]["a"], 1) if rat else None, "ratings": rat[0]["n"] if rat else 0, "consultations": done,
             "socials": {k: v for k, v in (d.get("socials") or {}).items() if v and vis.get(k, True)},
             "seo_title": d.get("seo_title"), "seo_description": d.get("seo_description"), "slug": slug}
@@ -206,9 +218,10 @@ async def admin_doctors(status: Optional[str] = None, user: dict = SA):
 @admin_router.get("/doctors/{pid}/document")
 async def admin_doc(pid: str, path: str, user: dict = SA):
     from storage import get_object
-    if not path.startswith(f"rescigo/doctor-docs/{pid}/") or not await db.service_partners.find_one({"id": pid, "tenant_id": user["tenant_id"]}):
+    if not path.startswith((f"rescigo/doctor-docs/{pid}/", f"rescigo-health/doctor-docs/{pid}/")) or not await db.service_partners.find_one({"id": pid, "tenant_id": user["tenant_id"]}):
         raise HTTPException(404, "Not found")
-    data, ct = get_object(path)
+    from starlette.concurrency import run_in_threadpool
+    data, ct = await run_in_threadpool(get_object, path)
     return Response(data, media_type=ct)
 
 
@@ -225,7 +238,7 @@ async def admin_verify(pid: str, body: VerifyIn, user: dict = SA):
     await db.doctor_profiles.update_one({"partner_id": pid}, {"$set": {"verification_status": body.status, "verification_note": body.reason},
                                                              "$push": {"verification_history": {"status": body.status, "by": user.get("email"), "reason": body.reason, "at": now_iso()}}}, upsert=True)
     await db.service_partners.update_one({"id": pid}, {"$set": {"is_verified": body.status == "verified"}})
-    await record_approval(user["tenant_id"], "doctor_verification", p, d.get("verification_status"), body.status, "system", "approved" if body.status == "verified" else body.status,
+    await record_approval(user["tenant_id"], "doctor_verification", p, d.get("verification_status"), body.status, user.get("email"), "approved" if body.status == "verified" else body.status,
                           user.get("email"), body.reason)
     return {"ok": True}
 
@@ -249,13 +262,16 @@ async def admin_features(partner_id: Optional[str] = None, user: dict = SA):
 
 @admin_router.put("/features")
 async def admin_set_features(body: FlagsIn, partner_id: Optional[str] = None, user: dict = SA):
-    flags = {k: bool(v) for k, v in body.flags.items() if k in FEATURES}
+    flags = {k: bool(v) for k, v in body.flags.items() if k in FEATURES and v is not None}
     if partner_id:
         p = await db.service_partners.find_one({"id": partner_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
         if not p:
             raise HTTPException(404, "Partner not found")
         before = p.get("feature_flags") or {}
-        await db.service_partners.update_one({"id": partner_id}, {"$set": {**{f"feature_flags.{k}": v for k, v in flags.items()}}})
+        await db.service_partners.update_one({"id": partner_id}, {"$set": {f"feature_flags.{k}": v for k, v in flags.items()}})
+        reset = [k for k, v in body.flags.items() if k in FEATURES and v is None]
+        if reset:
+            await db.service_partners.update_one({"id": partner_id}, {"$unset": {f"feature_flags.{k}": "" for k in reset}})
         await record_approval(user["tenant_id"], "partner_features", p, before, {**before, **flags}, user.get("email"), "approved", user.get("email"), body.reason)
     else:
         cur = (await care_settings(user["tenant_id"])).get("features") or {}
@@ -309,7 +325,11 @@ class SiteIn(BaseModel):
 async def get_site(ctx: dict = Depends(get_current_partner)):
     p = ctx["partner"]
     s = p.get("site") or {}
-    s.setdefault("slug", _slugify(p.get("business_name") or p["name"]))
+    if not s.get("slug"):
+        base = _slugify(p.get("business_name") or p["name"]) or p["id"][:8]
+        slug = base if not await db.service_partners.find_one({"site.slug": base, "id": {"$ne": p["id"]}}) else f"{base}-{p['id'][:4]}"
+        await db.service_partners.update_one({"id": p["id"]}, {"$set": {"site.slug": slug}})
+        s["slug"] = slug
     return {**s, "features": await effective_features(p)}
 
 

@@ -216,7 +216,6 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
     date = body.date or _today()
     key = {"partner_id": p["id"], "date": date}
     rows, st = await _queue(p["id"], date)
-    await _log_op(p, date, body.action, ctx, body.booking_id, status=body.status, reason=body.reason)
     if body.action == "state":
         if body.status not in ("in_session", "break", "ended"):
             raise HTTPException(400, "state must be in_session, break or ended")
@@ -280,6 +279,10 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
     elif body.action == "walk_in":
         if not (body.name or "").strip():
             raise HTTPException(400, "Enter the patient's name")
+        if body.kind not in (None, "walk_in", "emergency") or body.pay_method not in (None, "cash", "upi", "card", "later", "exempt"):
+            raise HTTPException(400, "Unknown OP type or payment method")
+        if body.kind == "emergency" and not (body.reason or "").strip():
+            raise HTTPException(400, "Add the presenting complaint for triage")
         cs = await care_settings(p["tenant_id"])
         from care3_routes import effective_features
         ff = await effective_features(p)
@@ -300,8 +303,8 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         if ft:
             fee += float(prof.get("fast_track_fee") or cs.get("emergency_fee") or 0)
         pm = body.pay_method or "later"
-        if emergency and pm == "later":
-            pm = "exempt" if not fee else "later"
+        if emergency and not body.pay_method:
+            pm = "exempt"
         paid = pm in ("cash", "upi", "card")
         cust = None
         if body.phone:
@@ -324,10 +327,19 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         out = await partner_queue(date, ctx)
         out["ticket"] = {"booking_id": b["id"], "no": b["no"], "token_no": tok, "patient": b["details"]["patient_name"], "doctor": p["name"],
                          "date": date, "amount": fee, "payment": b["payment_status"], "method": pm, "emergency": emergency, "fast_track": ft}
+        await _log_op(p, date, "emergency" if emergency else "walk_in", ctx, b["id"], reason=body.reason)
         return out
     else:
         raise HTTPException(400, "Unknown action")
+    await _log_op(p, date, body.action, ctx, body.booking_id, status=body.status, reason=body.reason, to=body.to_partner_id)
     return await partner_queue(date, ctx)
+
+
+@partner_router.get("/queue/doctors")
+async def queue_doctors(ctx: dict = Depends(get_current_partner)):
+    rows = await db.service_partners.find({"tenant_id": ctx["partner"]["tenant_id"], "subcategory": "doctor", "is_active": True, "id": {"$ne": ctx["partner"]["id"]}},
+                                          {"_id": 0, "id": 1, "name": 1, "city": 1}).limit(200).to_list(200)
+    return {"doctors": rows}
 
 
 @public_router.get("/{slug}")
