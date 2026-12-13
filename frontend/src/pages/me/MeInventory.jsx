@@ -4,6 +4,7 @@
  *   Predictive "N days of X left" alerts. Ties to Rescigo pickup.
  */
 import React, { useEffect, useState } from "react";
+import { SheetSelect } from "../../components/me/SheetSelect";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
@@ -136,12 +137,12 @@ export function HomeInventory() {
         <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6] space-y-2" data-testid="inv-form">
           <div>
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Category</label>
-            <select value={form.category}
+            <SheetSelect value={form.category}
                     onChange={e => setForm(s => ({ ...s, category: e.target.value }))}
                     data-testid="inv-category"
                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               {CATEGORIES.map(c => <option key={c.v} value={c.v}>{c.e} {c.l}</option>)}
-            </select>
+            </SheetSelect>
           </div>
           <div>
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Product name *</label>

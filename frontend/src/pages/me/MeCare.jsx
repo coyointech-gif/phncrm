@@ -8,6 +8,7 @@
  * Emergency uses "tel:" links for one-touch dial on mobile.
  */
 import React, { useEffect, useMemo, useState } from "react";
+import { SheetSelect } from "../../components/me/SheetSelect";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
@@ -693,14 +694,14 @@ export function EmergencyContacts() {
         <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6] space-y-2" data-testid="emg-form">
           <div>
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Type</label>
-            <select value={form.label}
+            <SheetSelect value={form.label}
                     onChange={e => setForm(s => ({ ...s, label: e.target.value }))}
                     data-testid="emg-label"
                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               {Object.keys(EMERGENCY_META).map(k => (
                 <option key={k} value={k}>{EMERGENCY_META[k].label}</option>
               ))}
-            </select>
+            </SheetSelect>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input value={form.name}

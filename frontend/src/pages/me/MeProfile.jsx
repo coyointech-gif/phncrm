@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { SheetSelect } from "../../components/me/SheetSelect";
 import { SavedPlacesManager } from "../../components/SavedPlaces";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
@@ -363,12 +364,12 @@ export default function MeProfile() {
         {(editing || me.vehicle_type) && (
           <Field label="Vehicle type">
             {editing ? (
-              <select value={form.vehicle_type}
+              <SheetSelect value={form.vehicle_type}
                        onChange={e => setForm(s => ({ ...s, vehicle_type: e.target.value }))}
                        data-testid="mp-veh-type"
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white">
                 {VEHICLE_TYPES.map(v => <option key={v} value={v}>{v ? v.replace(/_/g, " ") : "Select…"}</option>)}
-              </select>
+              </SheetSelect>
             ) : (me.vehicle_type ? me.vehicle_type.replace(/_/g, " ") : "—")}
           </Field>
         )}
@@ -854,14 +855,14 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
         </div>
         <div className="col-span-2">
           <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Relation</label>
-          <select value={form.relation}
+          <SheetSelect value={form.relation}
                   onChange={e => setForm(s => ({ ...s, relation: e.target.value }))}
                   data-testid="mp-lo-relation"
                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
             {RELATIONS.map(r => (
               <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
             ))}
-          </select>
+          </SheetSelect>
         </div>
         <div className="col-span-2">
           <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Care kind · unlocks tracker</label>
@@ -887,24 +888,24 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
         <div className="col-span-2 grid grid-cols-2 gap-2">
           <div>
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Gender</label>
-            <select value={form.gender || ""}
+            <SheetSelect value={form.gender || ""}
                     onChange={e => setForm(s => ({ ...s, gender: e.target.value }))}
                     data-testid="mp-lo-gender"
                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               <option value="">—</option>
               <option value="male">Male</option>
               <option value="female">Female</option>
-            </select>
+            </SheetSelect>
           </div>
           <div>
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Blood group</label>
-            <select value={form.blood_group || ""}
+            <SheetSelect value={form.blood_group || ""}
                     onChange={e => setForm(s => ({ ...s, blood_group: e.target.value }))}
                     data-testid="mp-lo-blood"
                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               <option value="">—</option>
               {BLOOD_GROUPS.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
+            </SheetSelect>
           </div>
         </div>
         {form.kind === "pregnant" && (
@@ -1003,13 +1004,13 @@ function PetSpecificFields({ form, setForm }) {
                  placeholder="Enter breed"
                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
         ) : (
-          <select value={form.breed || ""}
+          <SheetSelect value={form.breed || ""}
                   onChange={e => setForm(s => ({ ...s, breed: e.target.value }))}
                   data-testid="mp-lo-breed"
                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
             <option value="">Select breed…</option>
             {breeds.map(b => <option key={b} value={b}>{b}</option>)}
-          </select>
+          </SheetSelect>
         )}
       </div>
       <div>

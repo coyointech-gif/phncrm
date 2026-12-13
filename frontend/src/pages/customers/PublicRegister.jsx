@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { SheetSelect } from "../../components/me/SheetSelect";
 import { LIGHT_TILES } from "../../lib/mapStyle";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
@@ -614,10 +615,10 @@ const TxtField = ({ label, value, onChange, type = "text", required, testid }) =
 const SelField = ({ label, value, onChange, options, disabled, testid }) => (
   <label className="block">
     <span className="text-[12px] font-bold text-[#0B1340] block mb-1">{label}</span>
-    <select value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled} data-testid={testid}
+    <SheetSelect value={value || ""} onChange={(e) => onChange(e.target.value)} disabled={disabled} data-testid={testid}
             className="w-full h-11 px-3 rounded-xl border border-[#E5E7EB] bg-white outline-none focus:border-[#E11D2E] text-[14px] disabled:bg-[#F9FAFB] disabled:opacity-60">
       {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+    </SheetSelect>
   </label>
 );
 const Q = ({ label, children }) => (

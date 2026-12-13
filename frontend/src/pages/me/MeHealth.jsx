@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useMemo, useState } from "react";
+import { SheetSelect } from "../../components/me/SheetSelect";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
@@ -153,13 +154,13 @@ export function DoctorList() {
                   placeholder="Search by name or specialty"
                   className="h-9 w-full pl-7 pr-3 border border-[#E5E2D9] rounded text-sm"/>
         </div>
-        <select value={mode} onChange={e => setMode(e.target.value)} data-testid="doctor-mode-filter"
+        <SheetSelect value={mode} onChange={e => setMode(e.target.value)} data-testid="doctor-mode-filter"
                  className="h-9 border border-[#E5E2D9] rounded px-2 text-sm">
           <option value="">All modes</option>
           <option value="teleconsult">Teleconsult</option>
           <option value="clinic">Clinic visit</option>
           <option value="home">Home visit</option>
-        </select>
+        </SheetSelect>
       </div>
 
       {loading && <Skeleton/>}
@@ -356,13 +357,13 @@ export function DoctorDetail() {
           <Field label="Age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <div>
             <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Gender</label>
-            <select value={form.patient_gender} onChange={e => setForm({ ...form, patient_gender: e.target.value })}
+            <SheetSelect value={form.patient_gender} onChange={e => setForm({ ...form, patient_gender: e.target.value })}
                      className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm">
               <option value="">—</option>
               <option value="male">Male</option>
               <option value="female">Female</option>
               <option value="other">Other</option>
-            </select>
+            </SheetSelect>
           </div>
           <Field label="Contact phone" v={form.phone} onChange={v => setForm({ ...form, phone: v })}/>
           <Field label="Chief complaint" v={form.chief_complaint} onChange={v => setForm({ ...form, chief_complaint: v })} wide multiline/>

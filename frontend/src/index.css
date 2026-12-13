@@ -2,6 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
+html { color-scheme: light; }
+
 /* Fonts: Work Sans (headings) + IBM Plex Sans (body) */
 @import url('https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
