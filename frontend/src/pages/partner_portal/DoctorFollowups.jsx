@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { CalendarCheck, CheckCircle, Clock, Warning, ArrowsClockwise, Plus, Stack, Bell, MagnifyingGlass, Trash, XCircle } from "@phosphor-icons/react";
 import { AutoShell, Panel, Stat } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
+import { ReschedDialog } from "../../components/partner/ReschedDialog";
 
 const STATE = { due_today: ["Due Today", "#B45309", "#FEF3C7"], upcoming: ["Upcoming", "#1D4ED8", "#DBEAFE"], overdue: ["Overdue", "#B91C1C", "#FEE2E2"], completed: ["Completed", "#166534", "#DCFCE7"], missed: ["Missed", "#6B7280", "#F3F4F6"], cancelled: ["Cancelled", "#6B7280", "#F3F4F6"] };
 const inp = "h-10 px-3 rounded-xl border border-[#E5E7EB] bg-white text-sm";
@@ -34,13 +35,14 @@ export default function DoctorFollowups() {
   const [tab, setTab] = useState("all");
   const [q, setQ] = useState("");
   const [add, setAdd] = useState(false);
+  const [resched, setResched] = useState(null);
   const [plan, setPlan] = useState({ name: "", every_days: 30 });
   const load = () => partnerApi.get("/service-partners/me/care/followups", { params: { tab, q: q || undefined } }).then((r) => setD(r.data)).catch((e) => toast.error(fmtPartnerErr(e)));
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [tab, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const act = async (f, status) => {
-    const body = { status };
-    if (status === "reschedule") { body.reschedule_date = window.prompt("New follow-up date (YYYY-MM-DD)", f.due_date); if (!body.reschedule_date) return; }
-    try { await partnerApi.post(`/service-partners/me/care/followups/${f.id}/status`, body); load(); } catch (e) { toast.error(fmtPartnerErr(e)); }
+  const act = async (f, status, date) => {
+    if (status === "reschedule" && !date) return setResched(f);
+    const body = { status, reschedule_date: date };
+    try { await partnerApi.post(`/service-partners/me/care/followups/${f.id}/status`, body); setResched(null); if (date) toast.success(`Follow-up moved to ${date}`); load(); } catch (e) { toast.error(fmtPartnerErr(e)); }
   };
   const reminders = async () => { try { await partnerApi.put("/service-partners/me/care/followups/reminders", { enabled: !d.reminders }); setD({ ...d, reminders: !d.reminders }); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const addPlan = async () => { try { await partnerApi.post("/service-partners/me/care/followups/plans", plan); setPlan({ name: "", every_days: 30 }); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
@@ -90,9 +92,9 @@ export default function DoctorFollowups() {
             <div className="px-5 pb-4 space-y-2 text-sm">
               {d.plans.map((p) => <div key={p.id} className="flex items-center gap-2 border-b py-1.5" data-testid={`fu-plan-${p.id}`}><span className="flex-1 font-semibold">{p.name}</span><span className="text-[#6B7280]">Every {p.every_days} days</span>
                 <button type="button" onClick={() => delPlan(p.id)} aria-label="Delete plan" data-testid={`fu-plan-del-${p.id}`}><Trash size={15} className="text-[#DC2626]" /></button></div>)}
-              <div className="flex gap-2 pt-1"><input value={plan.name} onChange={(e) => setPlan({ ...plan, name: e.target.value })} placeholder="Plan name" className={`${inp} flex-1`} data-testid="fu-plan-name" />
-                <input type="number" min={1} value={plan.every_days} onChange={(e) => setPlan({ ...plan, every_days: +e.target.value })} className={`${inp} w-20`} aria-label="Every days" data-testid="fu-plan-days" />
-                <button type="button" disabled={plan.name.length < 2} onClick={addPlan} className="h-10 px-3 rounded-xl bg-[#E11D2A] text-white disabled:opacity-50" aria-label="Add plan" data-testid="fu-plan-add"><Plus size={16} /></button></div>
+              <div className="flex gap-2 pt-1"><input value={plan.name} onChange={(e) => setPlan({ ...plan, name: e.target.value })} placeholder="Plan name" className={`${inp} flex-1 min-w-0`} data-testid="fu-plan-name" />
+                <input type="number" min={1} value={plan.every_days} onChange={(e) => setPlan({ ...plan, every_days: +e.target.value })} className={`${inp} w-16 shrink-0`} aria-label="Every days" data-testid="fu-plan-days" />
+                <button type="button" disabled={plan.name.length < 2} onClick={addPlan} className="h-10 px-3 shrink-0 rounded-xl bg-[#E11D2A] text-white disabled:opacity-50" aria-label="Add plan" data-testid="fu-plan-add"><Plus size={16} /></button></div>
             </div>
           </Panel>
           <Panel title="Follow-up Reminders" icon={Bell} testid="fu-reminders" extra={<button type="button" onClick={reminders} aria-pressed={d.reminders} data-testid="fu-reminders-toggle" className={`w-11 h-6 rounded-full relative ${d.reminders ? "bg-[#16A34A]" : "bg-[#D1D5DB]"}`}><span className={`absolute left-0 top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${d.reminders ? "translate-x-5" : "translate-x-0.5"}`} /></button>}>
@@ -106,6 +108,7 @@ export default function DoctorFollowups() {
           </Panel>
         </div>
       </div>
+      {resched && <ReschedDialog item={resched} onClose={() => setResched(null)} onSave={(dt) => act(resched, "reschedule", dt)} />}
       {add && <AddDialog plans={d.plans} onClose={(ok) => { setAdd(false); if (ok) load(); }} />}
     </AutoShell>
   );

@@ -1,10 +1,12 @@
 """Doctor workspace stage: schedule & availability, follow-ups, prescription drafts, MR numbers and partner Rx lookup."""
 import asyncio
+import hmac
 import logging
+import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from core import db, new_id, now_iso, get_current_customer
 from customer_alerts import EVENTS, notify_customer
@@ -17,7 +19,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 WD = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 EVENTS.update({
-    "followup_due": ("booking", "Follow-up due", "Your follow-up with {who} is due on {ref}.", True, "Book follow-up", "Booking early keeps your treatment on track."),
+    "followup_due": ("booking", "Follow-up due", "Your follow-up with{who} is due on {ref}.", True, "Book follow-up", "Booking early keeps your treatment on track."),
 })
 
 
@@ -399,19 +401,44 @@ async def followup_sweep():
         s = await db.doctor_schedules.find_one({"partner_id": f["doctor_id"]}, {"settings": 1}) or {}
         if (s.get("settings") or {}).get("followup_reminders", True) is False:
             continue
-        await notify_customer(tenant_id=f["tenant_id"], customer_id=f["customer_id"], event="followup_due", dedupe_key=f"fu:{f['id']}:{f['due_date']}",
+        await notify_customer(tenant_id=f["tenant_id"], customer_id=f["customer_id"], event="followup_due", dedupe_key=f"fu:{f['id']}:{today.isoformat()}",
                               link="/me/care", ref_type="followup", ref_id=f["id"], ref_no=f["due_date"], who=f" {f.get('doctor_name') or 'your doctor'}")
 
 
 async def care4_loop():
     while True:
         try:
-            await followup_sweep()
             async for c in db.customers.find({"mr_no": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "tenant_id": 1}).limit(500):
                 await ensure_mr(c)
         except Exception:
             log.exception("care4 sweep failed")
         await asyncio.sleep(1800)
+
+
+_bg_tasks = set()
+
+
+@router.post("/cron/followup-reminders")
+async def cron_followup_reminders(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    secret = os.environ.get("WEBHOOK_CRON_SECRET") or ""
+    hdr = request.headers.get("Authorization", "")
+    if not secret or not hdr.startswith("Bearer ") or not hmac.compare_digest(hdr[7:], secret):
+        raise HTTPException(401, "Unauthorized")
+    try:
+        env = await request.json()
+    except Exception:
+        env = None
+    if env is not None and not isinstance(env, dict):
+        raise HTTPException(400, "Invalid body")
+    run_id = request.headers.get("X-Webhook-Id") or (env or {}).get("run_id") or f"fu-{_today().isoformat()}"
+    if await db.cron_runs.find_one({"_id": run_id}):
+        return {"accepted": True, "duplicate": True}
+    await db.cron_runs.insert_one({"_id": run_id, "job": "followup-reminders", "at": now_iso()})
+    t = asyncio.create_task(followup_sweep())
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+    return {"accepted": True}
 
 
 # ---------------- Prescription builder drafts ----------------
@@ -433,6 +460,28 @@ async def rx_builder(bid: str, ctx=Depends(doctor_only)):
     return {"booking": {"id": bid, "no": b.get("no"), "status": b.get("status"), "mode": d.get("mode"), "slot_date": d.get("slot_date"), "patient_name": d.get("patient_name"),
                         "patient_age": d.get("patient_age"), "patient_gender": d.get("patient_gender"), "vitals": d.get("vitals") or {}, "notes": d.get("clinical_notes"), "reason": d.get("reason") or d.get("symptoms")},
             "customer": cust or None, "health": hp or {}, "draft": d.get("rx_draft") or {}, "versions": d.get("rx_versions") or [], "past": past, "final": erx or None}
+
+
+@router.get("/service-partners/me/care/consults/{bid}/history")
+async def visit_history(bid: str, ctx=Depends(doctor_only)):
+    p = _doc(ctx)
+    b = await db.health_bookings.find_one({"id": bid, "partner_id": p["id"]}, {"_id": 0, "customer_id": 1, "tenant_id": 1})
+    if not b:
+        raise HTTPException(404, "Consultation not found")
+    cid = b.get("customer_id")
+    if not cid:
+        return {"prescriptions": [], "vitals": []}
+    rx = await db.e_prescriptions.find({"customer_id": cid, "tenant_id": b["tenant_id"], "booking_id": {"$ne": bid}},
+                                       {"_id": 0, "id": 1, "rx_no": 1, "doctor_name": 1, "doctor_id": 1, "diagnosis": 1, "complaints": 1, "medicines": 1, "tests": 1, "advice": 1, "followup_date": 1, "created_at": 1}
+                                       ).sort("created_at", -1).to_list(20)
+    for r in rx:
+        r["mine"] = r.pop("doctor_id", None) == p["id"]
+    vit = []
+    async for v in db.health_bookings.find({"customer_id": cid, "tenant_id": b["tenant_id"], "type": "doctor", "details.vitals": {"$exists": True, "$ne": {}}},
+                                           {"_id": 0, "id": 1, "no": 1, "details.vitals": 1, "details.slot_date": 1, "created_at": 1}).sort("created_at", -1).limit(15):
+        vit.append({"booking_id": v["id"], "no": v.get("no"), "date": (v.get("details") or {}).get("slot_date") or v["created_at"][:10],
+                    "current": v["id"] == bid, **{k: x for k, x in v["details"]["vitals"].items() if k != "at"}})
+    return {"prescriptions": rx, "vitals": vit}
 
 
 @router.put("/service-partners/me/care/consults/{bid}/rx-draft")
@@ -479,9 +528,96 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
         items = e.get("medicines") if kind == "pharmacy" else [{"name": t} for t in e.get("tests") or []]
         if not items or e.get("request_pharmacy" if kind == "pharmacy" else "request_lab") is False:
             continue
-        out.append({"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
+        if kind == "pharmacy":
+            items = [{**m, **(await _price(p["id"], m))} for m in items]
+        mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1})
+        out.append({"fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"], "order_no": (mirror or {}).get("order_no"),
+                    "id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
                     "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "followup_date": e.get("followup_date")})
     await db.audit_logs.insert_one({"id": new_id(), "tenant_id": p["tenant_id"], "user_id": ctx["user"].get("id"), "action": "rx.lookup", "target": cust["id"],
                                     "meta": {"partner_id": p["id"], "kind": kind, "by": ctx["user"].get("email")}, "ip": "", "timestamp": now_iso()})
     ph = cust.get("phone") or ""
     return {"kind": kind, "patient": {"name": cust.get("name"), "mr_no": mr, "phone": ("•" * max(len(ph) - 4, 0) + ph[-4:]) if ph else None}, "prescriptions": out}
+
+
+async def _price(pid, m):
+    from mdb_stock import saleable_q, saleable_qty
+    mid = m.get("medicine_id")
+    if mid:
+        b = await db.mdb_pharmacy_stock.find_one(saleable_q(pid, mid), {"_id": 0, "selling_rate": 1, "mrp": 1}, sort=[("exp_date", 1)])
+        if b:
+            return {"unit_price": b.get("selling_rate") or b.get("mrp") or 0, "in_stock": await saleable_qty(pid, mid)}
+    pr = await db.partner_products.find_one({"partner_id": pid, "is_active": True, **({"mdb_medicine_id": mid} if mid else {"name": {"$regex": "^" + re.escape(m.get("name") or "-"), "$options": "i"}})},
+                                           {"_id": 0, "price": 1, "stock": 1})
+    return {"unit_price": (pr or {}).get("price") or 0, "in_stock": (pr or {}).get("stock")}
+
+
+class FillLine(BaseModel):
+    name: str = Field(min_length=1, max_length=140)
+    medicine_id: Optional[str] = None
+    qty: int = Field(ge=1, le=1000)
+    unit_price: float = Field(ge=0, le=100000)
+
+
+class FillIn(BaseModel):
+    mode: str = Field(pattern="^(app|counter)$")
+    items: List[FillLine] = Field(min_length=1, max_length=40)
+    fulfilment: str = Field("pickup", pattern="^(pickup|delivery)$")
+    delivery_address: Optional[str] = Field(None, max_length=300)
+    delivery_fee: float = Field(0, ge=0, le=5000)
+    payment_method: str = Field("cash", pattern="^(cash|upi|card)$")
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/service-partners/me/rx-fill/{eid}")
+async def rx_fill(eid: str, body: FillIn, ctx=Depends(get_current_partner)):
+    from care_routes import QuoteIn, QuoteLine, _save_quote, money_split
+    from commerce_routes import _next_order_no
+    p = ctx["partner"]
+    if p.get("subcategory") not in ("pharmacy", "medicine_delivery"):
+        raise HTTPException(403, "Only pharmacy partners can fill prescriptions")
+    e = await db.e_prescriptions.find_one({"id": eid, "tenant_id": p["tenant_id"]}, {"_id": 0})
+    if not e or not e.get("customer_id") or not e.get("medicines") or e.get("request_pharmacy") is False:
+        raise HTTPException(404, "Prescription not found")
+    if e["created_at"] < (datetime.now(timezone.utc) - timedelta(days=180)).isoformat():
+        raise HTTPException(400, "This prescription is older than 6 months")
+    rx = await db.prescriptions.find_one({"erx_id": eid, "reorder_of": None}, {"_id": 0})
+    if not rx:
+        raise HTTPException(404, "Prescription not found")
+    if rx["status"] == "ordered":
+        raise HTTPException(409, f"Already filled — order {rx.get('order_no')}")
+    if body.mode == "app" and body.fulfilment == "delivery" and not (body.delivery_address or "").strip():
+        raise HTTPException(400, "Add the delivery address")
+    fee = body.delivery_fee if body.fulfilment == "delivery" else 0
+    await db.prescriptions.update_one({"id": rx["id"]}, {"$set": {"partner_id": p["id"], "partner_name": p["name"], "fulfilment": body.fulfilment,
+                                                                   "delivery_address": body.delivery_address, "updated_at": now_iso()}})
+    rx.update(partner_id=p["id"], partner_name=p["name"], fulfilment=body.fulfilment, delivery_address=body.delivery_address)
+    if body.mode == "app":
+        q = QuoteIn(items=[QuoteLine(name=i.name, qty=i.qty, unit_price=i.unit_price) for i in body.items], delivery_fee=fee, note=body.note)
+        r = await _save_quote(rx, q, p["name"])
+        return {"mode": "app", "total": r["total"], "prescription_id": rx["id"]}
+    cust = await db.customers.find_one({"id": e["customer_id"]}, {"_id": 0, "id": 1, "name": 1, "phone": 1})
+    items = [{"product_id": None, "medicine_id": i.medicine_id, "name": i.name, "type": "sale", "qty": i.qty, "unit_price": i.unit_price,
+              "line_total": round(i.qty * i.unit_price, 2)} for i in body.items]
+    sub = round(sum(i["line_total"] for i in items), 2)
+    total = round(sub + fee, 2)
+    oid, no = new_id(), await _next_order_no(p["tenant_id"])
+    by = ctx["user"].get("id")
+    order = {"id": oid, "order_no": no, "tenant_id": p["tenant_id"], "partner_id": p["id"], "partner_name": p["name"], "partner_category": p.get("category"),
+             "partner_subcategory": p.get("subcategory"), "customer_id": cust["id"], "customer_name": cust.get("name") or cust.get("phone"), "customer_phone": cust.get("phone"),
+             "delivery_address": body.delivery_address or "Counter sale", "delivery_phone": cust.get("phone"), "customer_notes": body.note, "items": items,
+             "subtotal": sub, "delivery_fee": fee, "deposit_total": 0.0, "total": total, "payment_method": "cod", "counter_payment": body.payment_method,
+             "payment_status": "paid", "paid_at": now_iso(), "status": "delivered", "fulfilment": "counter", "money": await money_split(p["tenant_id"], p, total),
+             "events": [{"status": "delivered", "at": now_iso(), "by": by, "by_kind": "partner", "note": f"Counter sale · paid by {body.payment_method.upper()}"}],
+             "has_rental": False, "prescription": {"id": rx["id"], "rx_no": rx["rx_no"], "patient_name": rx.get("patient_name"), "patient_age": rx.get("patient_age"),
+                                                    "doctor_name": rx.get("doctor_name"), "files": 0},
+             "created_at": now_iso(), "updated_at": now_iso()}
+    await db.partner_orders.insert_one(order)
+    order.pop("_id", None)
+    await db.prescriptions.update_one({"id": rx["id"]}, {"$set": {"status": "ordered", "order_id": oid, "order_no": no, "quote_amount": total, "updated_at": now_iso()},
+                                                         "$push": {"history": {"status": "ordered", "at": now_iso(), "by": p["name"], "note": f"Counter sale {no}"}}})
+    from mdb_stock import consume_fefo
+    for i in body.items:
+        if i.medicine_id:
+            await consume_fefo(p["id"], i.medicine_id, i.qty, oid)
+    return {"mode": "counter", "order": order}

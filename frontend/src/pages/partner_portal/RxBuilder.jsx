@@ -5,6 +5,7 @@ import { Prescription, Heartbeat, Flask, ClipboardText, Plus, Trash, FloppyDisk,
 import { AutoShell, Panel } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { MasterSearch } from "./PartnerStock";
+import { VisitHistory } from "../../components/partner/VisitHistory";
 
 const TESTS = ["Complete Blood Count (CBC)", "Fasting Blood Sugar (FBS)", "HbA1c", "Lipid Profile", "Serum Creatinine", "Thyroid Profile (T3, T4, TSH)", "Liver Function Test", "Urine Routine", "ECG (Resting)", "Chest X-Ray (PA View)"];
 const FREQ = ["1-0-0", "0-0-1", "1-0-1", "1-1-1", "0-1-0", "SOS"];
@@ -63,6 +64,7 @@ export default function RxBuilder() {
         <span className="px-3 py-1 rounded-lg bg-[#FEE2E2] text-[#B91C1C] text-xs font-bold">{b.mode === "teleconsult" ? "VIDEO" : b.mode === "instant" ? "INSTANT" : "OP"}</span>
         <button type="button" onClick={() => nav(-1)} className="ml-auto h-10 px-4 rounded-xl border text-sm font-semibold inline-flex items-center gap-1" data-testid="rx-back"><ArrowLeft size={15} />Back</button>
       </div>
+      <VisitHistory bid={bid} canRepeat={!final} onRepeat={(ms) => { set({ medicines: [...f.medicines, ...ms.filter((m) => !f.medicines.some((x) => x.name === m.name)).map((m) => ({ ...m }))] }); toast.success("Medicines added — review doses before signing"); }} />
       <fieldset disabled={final} className="grid xl:grid-cols-[300px_1fr_320px] gap-4">
         <div className="space-y-4">
           <Panel title="Clinical Details" icon={ClipboardText} testid="rx-clinical">

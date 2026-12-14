@@ -252,6 +252,7 @@ import DoctorFollowups from "./pages/partner_portal/DoctorFollowups";
 import DoctorVerification from "./pages/partner_portal/DoctorVerification";
 import RxBuilder from "./pages/partner_portal/RxBuilder";
 import PartnerRxLookup from "./pages/partner_portal/PartnerRxLookup";
+import PartnerChangePassword from "./pages/partner_portal/PartnerChangePassword";
 import PartnerStock from "./pages/partner_portal/PartnerStock";
 import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
 import MdbHome from "./pages/mdb/MdbHome";
@@ -636,6 +637,7 @@ function App() {
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}
             <Route path="/service-partner/login" element={<PartnerPortalLogin/>}/>
+            <Route path="/service-partner/change-password" element={<PartnerChangePassword/>}/>
             <Route path="/service-partner/dashboard" element={<PartnerPortalDashboard/>}/>
             <Route path="/service-partner/listings" element={<PartnerListings/>}/>
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>

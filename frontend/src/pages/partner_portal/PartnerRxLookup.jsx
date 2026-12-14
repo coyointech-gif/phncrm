@@ -3,11 +3,13 @@ import { toast } from "sonner";
 import { MagnifyingGlass, Pill, Flask, UserCircle } from "@phosphor-icons/react";
 import { AutoShell, Panel } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
+import { FillDialog } from "../../components/partner/FillDialog";
 
 export default function PartnerRxLookup() {
   const [q, setQ] = useState("");
   const [d, setD] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [fill, setFill] = useState(null);
   const find = async (e) => {
     e?.preventDefault();
     setBusy(true);
@@ -31,15 +33,19 @@ export default function PartnerRxLookup() {
           {d.prescriptions.length === 0 && <div className="bg-white rounded-2xl border p-6 text-center text-sm text-[#6B7280]" data-testid="rxl-empty">No {d.kind === "lab" ? "test" : "medicine"} prescriptions in the last 6 months.</div>}
           {d.prescriptions.map((r) => (
             <Panel key={r.id} title={`${r.rx_no} · ${new Date(r.date).toLocaleDateString("en-IN")}`} icon={I} testid={`rxl-rx-${r.rx_no}`}
-              extra={<span className="text-sm text-[#6B7280]">Dr. {(r.doctor_name || "").replace(/^Dr\.?\s*/i, "")}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>}>
+              extra={<div className="flex items-center gap-3"><span className="text-sm text-[#6B7280]">Dr. {(r.doctor_name || "").replace(/^Dr\.?\s*/i, "")}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>
+                {d.kind === "pharmacy" && (r.fill_status === "ordered"
+                  ? <span className="px-2 py-1 rounded-md bg-[#DCFCE7] text-[#15803D] text-xs font-bold" data-testid={`rxl-filled-${r.rx_no}`}>Filled · {r.order_no}</span>
+                  : <button type="button" onClick={() => setFill(r)} className="h-9 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid={`rxl-fill-${r.rx_no}`}>{r.fill_status === "quoted" && r.filled_here ? "Update price" : "Fill"}</button>)}</div>}>
               <table className="w-full text-sm mx-2 mb-3"><tbody>
-                {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.name} {m.strength || ""}</td>
-                  {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td></>}</tr>)}
+                {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.strength && !m.name.includes(m.strength) ? `${m.name} ${m.strength}` : m.name}</td>
+                  {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td><td className="px-3 text-[#6B7280]">{m.unit_price ? `₹${m.unit_price}` : ""}</td></>}</tr>)}
               </tbody></table>
             </Panel>
           ))}
         </div>
       )}
+      {fill && <FillDialog rx={fill} onClose={() => setFill(null)} onDone={() => { setFill(null); find(); }} />}
     </AutoShell>
   );
 }
