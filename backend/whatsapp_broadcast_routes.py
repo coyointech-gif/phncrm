@@ -187,7 +187,7 @@ async def create(body: BroadcastIn, user: dict = Depends(STAFF)):
     is_super = user.get("role") == "superadmin"
     doc = {"id": new_id(), "tenant_id": tid, **body.model_dump(exclude={"schedule_at"}), "schedule_at": sched,
            "template_name": tpl["name"], "template_body": tpl["body"], "estimated": count,
-           "status": ("scheduled" if sched else "approved") if is_super else "pending_approval",
+           "status": ("scheduled" if sched and sched > datetime.now(timezone.utc).isoformat() else "approved") if is_super else "pending_approval",
            "created_by": user["id"], "created_by_name": user.get("name") or user.get("email"), "created_at": now_iso(),
            **({"approved_by_name": user.get("name") or user.get("email"), "approved_at": now_iso()} if is_super else {})}
     await db.wa_broadcasts.insert_one(dict(doc))
@@ -268,7 +268,9 @@ async def reject(bid: str, body: RejectIn, user: dict = Depends(SUPER)):
 async def cancel(bid: str, user: dict = Depends(STAFF)):
     tid = user["tenant_id"]
     b = await db.wa_broadcasts.find_one({"id": bid, "tenant_id": tid}, {"_id": 0})
-    if not b or b["status"] not in ("pending_approval", "scheduled"):
+    if not b:
+        raise HTTPException(404, "Broadcast not found")
+    if b["status"] not in ("pending_approval", "scheduled"):
         raise HTTPException(400, "Only waiting or scheduled broadcasts can be cancelled")
     if user.get("role") != "superadmin" and b["created_by"] != user["id"]:
         raise HTTPException(403, "Only the creator or the superadmin can cancel this")
@@ -297,7 +299,9 @@ async def run_broadcast(bid: str):
                 sent += m.get("status") == "sent"
                 failed += m.get("status") == "failed"
             await asyncio.sleep(0.15)
-        await db.wa_broadcasts.update_one({"id": bid}, {"$set": {"status": "sent", "finished_at": now_iso(), "total": len(rows),
+        final = "failed" if rows and not sent else "sent"
+        await db.wa_broadcasts.update_one({"id": bid}, {"$set": {"status": final, "finished_at": now_iso(), "total": len(rows),
+                                                                **({"error": "Every send failed — see each recipient's reason"} if final == "failed" else {}),
                                                                 "sent_count": sent, "failed_count": failed}})
     except Exception as e:  # noqa: BLE001
         W.log.warning("broadcast %s failed: %s", bid, e)

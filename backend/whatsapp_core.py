@@ -17,7 +17,7 @@ from core import db, now_iso, new_id
 log = logging.getLogger("whatsapp_crm")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # 2Factor's path carries the key
 TWOF_URL = "https://2factor.in/API/V1/{key}/ADDON_SERVICES/SEND/WHATSAPP"
-DEFAULT_CLOUD = "https://graph.facebook.com/v21.0"
+DEFAULT_CLOUD = "https://api.2factor.in"
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION_MSG = ("Free-text replies and files need 2Factor's session-message access. Switch the connection type to "
                "'Cloud API compatible' in WhatsApp Settings once 2Factor enables it — approved templates still work.")
@@ -67,6 +67,11 @@ def wa_phone(p) -> str:
     return "91" + d[-10:] if len(d) >= 10 else ""
 
 
+def auth_headers(s: dict, key: str) -> dict:
+    # 2Factor's Cloud-API proxy takes the key in an `apikey` header; Meta's Graph API uses a bearer token
+    return {"apikey": key} if "2factor.in" in (s.get("cloud_base") or DEFAULT_CLOUD) else {"Authorization": f"Bearer {key}"}
+
+
 def creds() -> dict:
     return {"key": os.environ.get("TWOFACTOR_WA_API_KEY", ""), "waba": os.environ.get("TWOFACTOR_WA_WABA_ID", ""),
             "phone_id": os.environ.get("TWOFACTOR_WA_PHONE_NUMBER_ID", "")}
@@ -101,7 +106,7 @@ async def get_settings(tid: str) -> dict:
     for k in EVENTS:
         auto["events"][k].update((saved.get("events") or {}).get(k) or {})
     auto["due"].update(saved.get("due") or {})
-    return {"mode": "2factor", "sender": "", "cloud_base": DEFAULT_CLOUD, **s, "auto": auto}
+    return {"mode": "cloud", "sender": "", "cloud_base": DEFAULT_CLOUD, **s, "auto": auto}
 
 
 def session_supported(s: dict) -> bool:
@@ -163,14 +168,16 @@ async def provider_send(s: dict, to: str, *, template=None, values=None, text=No
                 else:
                     p.update(type="text", text={"preview_url": True, "body": text[:4096]})
                 base = (s.get("cloud_base") or DEFAULT_CLOUD).rstrip("/")
-                r = await hx.post(f"{base}/{c['phone_id']}/messages", json=p, headers={"Authorization": f"Bearer {c['key']}"})
+                r = await hx.post(f"{base}/{c['phone_id']}/messages", json=p, headers=auth_headers(s, c["key"]))
                 data = _json(r)
                 if r.status_code in (401, 403):
                     raise WaError("WhatsApp rejected the API key — update it in WhatsApp Settings")
                 if r.status_code == 429:
                     raise WaError("WhatsApp rate limit reached — try again shortly")
                 if not r.is_success:
-                    raise WaError(f"WhatsApp: {(data.get('error') or {}).get('message') or ('HTTP %s' % r.status_code)}"[:220])
+                    err = data.get("error")
+                    msg = (err.get("error_user_msg") or err.get("message")) if isinstance(err, dict) else (err or data.get("message"))
+                    raise WaError(f"WhatsApp: {msg or ('HTTP %s' % r.status_code)}"[:220])
                 return str(((data.get("messages") or [{}])[0]).get("id") or "")
             if not template:
                 raise WaError(SESSION_MSG)
@@ -336,8 +343,8 @@ def public_base() -> str:
     return os.environ["PUBLIC_APP_URL"].rstrip("/")
 
 
-def doc_link(kind: str, *parts: str) -> str:
-    return f"{public_base()}/api/public/wa-doc/{sign_doc(kind, *parts)}"
+def doc_link(kind: str, *parts: str, days: int = 30) -> str:
+    return f"{public_base()}/api/public/wa-doc/{sign_doc(kind, *parts, days=days)}"
 
 
 # ---------- event hooks (called from existing flows; never raise) ----------

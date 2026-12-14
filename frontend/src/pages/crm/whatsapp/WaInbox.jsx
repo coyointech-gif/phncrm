@@ -26,12 +26,12 @@ const useChats = (filter, q) => {
   return [rows, load];
 };
 
-const useThread = (id) => {
+const useThread = (id, onOpened) => {
   const [data, setData] = useState(null);
   const [panel, setPanel] = useState(null);
   const load = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}`).then(r => setData(r.data)).catch(() => {}), [id]);
   const loadPanel = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}/panel`).then(r => setPanel(r.data)).catch(() => {}), [id]);
-  useEffect(() => { setData(null); setPanel(null); load(); loadPanel(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load, loadPanel]);
+  useEffect(() => { setData(null); setPanel(null); load()?.then?.(onOpened); loadPanel(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load, loadPanel]); // eslint-disable-line react-hooks/exhaustive-deps
   return { data, panel, load, loadPanel };
 };
 
@@ -40,7 +40,7 @@ export default function WaInbox() {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(null);
   const [rows, reloadList] = useChats(filter, q);
-  const { data, panel, load, loadPanel } = useThread(active);
+  const { data, panel, load, loadPanel } = useThread(active, reloadList);
   const [tplOpen, setTplOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -57,7 +57,7 @@ export default function WaInbox() {
     <AppShell title="WhatsApp CRM" subtitle="Read and reply to WhatsApp chats — every reply carries your name">
       <WaTabs/>
       <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] xl:grid-cols-[320px_1fr_300px] h-[calc(100vh-230px)] min-h-[520px] border border-[#E5E2D9] rounded-lg overflow-hidden" data-testid="wa-inbox">
-        <ChatList rows={rows} activeId={active} onPick={setActive} filter={filter} setFilter={setFilter} q={q} setQ={setQ}/>
+        <div className={active ? "hidden md:block min-h-0" : "min-h-0"}><ChatList rows={rows} activeId={active} onPick={setActive} filter={filter} setFilter={setFilter} q={q} setQ={setQ}/></div>
         {!conv ? (
           <div className="hidden md:flex flex-col items-center justify-center bg-[#F7F6F2] text-center p-8 xl:col-span-2" data-testid="wa-no-chat">
             <WhatsappLogo size={44} className="text-[#2D5A27]"/>
@@ -67,7 +67,8 @@ export default function WaInbox() {
         ) : <>
           <div className="flex flex-col min-w-0">
             <div className="flex items-center justify-between px-4 py-2.5 bg-white border-b border-[#E5E2D9]">
-              <div className="min-w-0">
+              <button onClick={() => setActive(null)} data-testid="wa-back-to-list" className="md:hidden mr-2 text-xs text-[#0B2B66]">← Chats</button>
+              <div className="min-w-0 flex-1">
                 <div className="font-medium truncate" data-testid="wa-thread-name">{conv.name}</div>
                 <div className="text-[11px] text-[#8A8780]">+{conv.phone} · {data.session_open ? "24-hour window open" : "Template only"}{conv.opted_out ? " · opted out of broadcasts" : ""}</div>
               </div>

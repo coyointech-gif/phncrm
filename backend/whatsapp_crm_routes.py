@@ -84,6 +84,59 @@ async def save_settings(body: SettingsIn, user: dict = Depends(SUPER)):
     return _public_settings(await W.get_settings(tid))
 
 
+@router.get("/settings/check")
+async def check_connection(user: dict = Depends(SUPER)):
+    s, c = await W.get_settings(user["tenant_id"]), W.creds()
+    if s["mode"] != "cloud":
+        raise HTTPException(400, "Switch the connection type to 'Cloud API compatible' to check the number")
+    if not (c["key"] and c["phone_id"]):
+        raise HTTPException(400, "Add the API key and Phone Number ID first")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=6.0)) as hx:
+            r = await hx.get(f"{(s.get('cloud_base') or W.DEFAULT_CLOUD).rstrip('/')}/{c['phone_id']}", headers=W.auth_headers(s, c["key"]))
+    except httpx.HTTPError:
+        raise HTTPException(502, "WhatsApp provider unreachable") from None
+    d = W._json(r)
+    if not r.is_success:
+        return {"ok": False, "message": "The provider rejected the key or Phone Number ID" if r.status_code in (401, 403) else f"HTTP {r.status_code}"}
+    return {"ok": True, "verified_name": d.get("verified_name"), "number": d.get("display_phone_number"),
+            "quality": d.get("quality_rating"), "status": d.get("code_verification_status"), "platform": d.get("platform_type")}
+
+
+@router.post("/templates/sync")
+async def sync_templates(user: dict = Depends(SUPER)):
+    tid = user["tenant_id"]
+    s, c = await W.get_settings(tid), W.creds()
+    if s["mode"] != "cloud" or not (c["key"] and c["waba"]):
+        raise HTTPException(400, "Needs the Cloud API compatible connection, API key and WABA ID")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=6.0)) as hx:
+            r = await hx.get(f"{(s.get('cloud_base') or W.DEFAULT_CLOUD).rstrip('/')}/{c['waba']}/message_templates",
+                             params={"limit": 200}, headers=W.auth_headers(s, c["key"]))
+    except httpx.HTTPError:
+        raise HTTPException(502, "WhatsApp provider unreachable") from None
+    if not r.is_success:
+        raise HTTPException(502, f"Could not read templates (HTTP {r.status_code})")
+    added = updated = 0
+    for t in W._json(r).get("data") or []:
+        if str(t.get("status") or "").upper() != "APPROVED" or not t.get("name"):
+            continue
+        comps = {x.get("type"): x for x in t.get("components") or []}
+        fmt = str((comps.get("HEADER") or {}).get("format") or "").upper()
+        body = (comps.get("BODY") or {}).get("text") or ""
+        doc = {"name": t["name"], "language": t.get("language") or "en", "category": str(t.get("category") or "utility").lower(),
+               "header_type": {"DOCUMENT": "document", "IMAGE": "image"}.get(fmt, "none"), "body": body,
+               "var_count": _var_count(body), "provider_id": t.get("id"), "synced_at": now_iso()}
+        if doc["category"] not in ("utility", "marketing", "authentication"):
+            doc["category"] = "utility"
+        res = await db.wa_templates.update_one({"tenant_id": tid, "name": doc["name"], "language": doc["language"]},
+                                               {"$set": doc, "$setOnInsert": {"id": new_id(), "tenant_id": tid, "created_at": now_iso(), "created_by": user["id"]}}, upsert=True)
+        added += bool(res.upserted_id)
+        updated += bool(res.modified_count)
+    await audit(tid, user["id"], "whatsapp.template.sync", "wa_templates", meta={"added": added, "updated": updated})
+    return {"added": added, "updated": updated, "total_approved": added + updated}
+
+
 @router.post("/settings/rotate-webhook")
 async def rotate_webhook(user: dict = Depends(SUPER)):
     import secrets
@@ -583,14 +636,18 @@ async def quick_replies(user: dict = Depends(STAFF)):
 
 @router.post("/quick-replies")
 async def add_quick(body: QuickIn, user: dict = Depends(STAFF)):
-    doc = {"id": new_id(), "tenant_id": user["tenant_id"], **body.model_dump(), "created_by": _uname(user), "created_at": now_iso()}
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"], **body.model_dump(), "created_by": _uname(user), "created_by_id": user["id"], "created_at": now_iso()}
     await db.wa_quick_replies.insert_one(dict(doc))
     return doc
 
 
 @router.delete("/quick-replies/{qid}")
 async def del_quick(qid: str, user: dict = Depends(STAFF)):
-    await db.wa_quick_replies.delete_one({"id": qid, "tenant_id": user["tenant_id"]})
+    q = {"id": qid, "tenant_id": user["tenant_id"]}
+    if user.get("role") != "superadmin":
+        q["created_by_id"] = user["id"]
+    if not (await db.wa_quick_replies.delete_one(q)).deleted_count:
+        raise HTTPException(403, "Only the person who saved this reply or the superadmin can remove it")
     return {"ok": True}
 
 
@@ -603,7 +660,7 @@ async def media(mid: str, user: dict = Depends(STAFF)):
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=6.0), follow_redirects=True) as hx:
             url = m.get("doc_url")
-            hdr = {"Authorization": f"Bearer {c['key']}"} if c["key"] and s["mode"] == "cloud" else {}
+            hdr = W.auth_headers(s, c["key"]) if c["key"] and s["mode"] == "cloud" else {}
             if m.get("media_id"):
                 meta = await hx.get(f"{(s.get('cloud_base') or W.DEFAULT_CLOUD).rstrip('/')}/{m['media_id']}", headers=hdr)
                 url = (meta.json() if meta.is_success else {}).get("url")
@@ -626,7 +683,7 @@ async def dashboard(user: dict = Depends(STAFF)):
     start = datetime.now(W.IST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
     base = {"tenant_id": tid, "created_at": {"$gte": start}}
     inbound = await db.wa_messages.count_documents({**base, "direction": "in"})
-    outbound = await db.wa_messages.count_documents({**base, "direction": "out", "status": {"$ne": "skipped"}})
+    outbound = await db.wa_messages.count_documents({**base, "direction": "out", "status": {"$in": ["sent", "delivered", "read"]}})
     per_staff = await db.wa_messages.aggregate([
         {"$match": {**base, "direction": "out", "auto": {"$ne": True}, "broadcast_id": None, "sent_by_id": {"$ne": None}, "status": {"$ne": "failed"}}},
         {"$group": {"_id": "$sent_by_name", "count": {"$sum": 1}}}, {"$sort": {"count": -1}}]).to_list(50)
@@ -748,6 +805,12 @@ async def webhook_verify(token: str, request: Request):
 async def webhook_receive(token: str, request: Request):
     tid = await _tenant_for(token)
     raw = await request.body()
+    app_secret = os.environ.get("TWOFACTOR_WA_APP_SECRET", "")
+    if app_secret:
+        sig = request.headers.get("x-hub-signature-256", "")
+        expected = "sha256=" + hmac.new(app_secret.encode(), raw, "sha256").hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            raise HTTPException(401, "Invalid signature")
     try:
         body = json.loads(raw) if raw else {}
     except ValueError:

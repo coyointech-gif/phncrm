@@ -44,8 +44,8 @@ export default function WaDashboard() {
               <div className="flex justify-between text-sm py-1"><span>Sent</span><b data-testid="wa-dash-auto-sent">{d.auto.sent}</b></div>
               <div className="flex justify-between text-sm py-1"><span>Failed</span><b className="text-[#C8102E]">{d.auto.failed}</b></div>
               <div className="flex justify-between text-sm py-1"><span>Skipped (opted out / no number)</span><b>{d.auto.skipped}</b></div>
-              <div className="flex justify-between text-sm py-1 border-t border-[#F0EEE6] mt-1 pt-2"><span>Replied STOP</span><b>{d.opted_out}</b></div>
-              <div className="flex justify-between text-sm py-1"><span>Auto turned off by staff</span><b>{d.auto_opt_out_customers}</b></div>
+              <div className="flex justify-between text-sm py-1 border-t border-[#F0EEE6] mt-1 pt-2"><span>Replied STOP (all time)</span><b>{d.opted_out}</b></div>
+              <div className="flex justify-between text-sm py-1"><span>Auto turned off by staff (all time)</span><b>{d.auto_opt_out_customers}</b></div>
             </div>
             <Link to="/crm/whatsapp/broadcasts" data-testid="wa-dash-pending" className="block bg-[#FFF7E0] border border-[#F9E4B7] rounded-lg p-5 hover:shadow-md transition-shadow">
               <div className="text-[11px] uppercase tracking-[0.16em] text-[#7A5A11]">Broadcasts waiting for approval</div>

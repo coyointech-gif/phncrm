@@ -16,7 +16,9 @@ const Connection = ({ s, setS }) => {
   const [form, setForm] = useState({ mode: s.mode, sender: s.sender, cloud_base: s.cloud_base });
   const [test, setTest] = useState({ phone: "", template_id: "" });
   const [tpls, setTpls] = useState([]);
+  const [num, setNum] = useState(null);
   useEffect(() => { api.get("/crm/whatsapp/templates").then(r => setTpls(r.data || [])).catch(() => {}); }, []);
+  const check = async () => { try { const r = await api.get("/crm/whatsapp/settings/check"); setNum(r.data); } catch (e) { setNum({ ok: false, message: formatApiError(e) }); } };
   const save = async () => { try { const r = await api.put("/crm/whatsapp/settings", form); setS({ ...s, ...r.data }); toast.success("Saved"); } catch (e) { toast.error(formatApiError(e)); } };
   const rotate = async () => { if (!window.confirm("Create a new webhook address? The old one stops working.")) return; const r = await api.post("/crm/whatsapp/settings/rotate-webhook"); setS({ ...s, ...r.data }); };
   const runTest = async () => { try { const r = await api.post("/crm/whatsapp/settings/test", test); r.data.ok ? toast.success(r.data.message) : toast.error(r.data.message); setS({ ...s, last_test: r.data }); } catch (e) { toast.error(formatApiError(e)); } };
@@ -30,11 +32,16 @@ const Connection = ({ s, setS }) => {
         <p className="text-xs text-[#5C5A55]">Keys are entered through the secure key card in the builder chat — never in this page.</p>
         <label className="block text-xs text-[#5C5A55]">Connection type
           <select value={form.mode} onChange={e => setForm({ ...form, mode: e.target.value })} data-testid="wa-mode-select" className={inp + " mt-1"}>
-            <option value="2factor">2Factor templates (default)</option><option value="cloud">Cloud API compatible (two-way chat, files)</option></select></label>
+            <option value="cloud">2Factor WhatsApp API — two-way chat, files (recommended)</option><option value="2factor">2Factor legacy template path</option></select></label>
         {form.mode === "2factor"
           ? <label className="block text-xs text-[#5C5A55]">WhatsApp sender number<input value={form.sender} onChange={e => setForm({ ...form, sender: e.target.value })} placeholder="91XXXXXXXXXX" data-testid="wa-sender-input" className={inp + " mt-1"}/></label>
-          : <label className="block text-xs text-[#5C5A55]">API base address (from 2Factor)<input value={form.cloud_base} onChange={e => setForm({ ...form, cloud_base: e.target.value })} data-testid="wa-cloud-base-input" className={inp + " mt-1"}/></label>}
-        <button onClick={save} data-testid="wa-settings-save" className="px-4 py-2 rounded-md bg-[#0B2B66] text-white text-sm">Save connection</button>
+          : <label className="block text-xs text-[#5C5A55]">API base address (default https://api.2factor.in)<input value={form.cloud_base} onChange={e => setForm({ ...form, cloud_base: e.target.value })} data-testid="wa-cloud-base-input" className={inp + " mt-1"}/></label>}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={save} data-testid="wa-settings-save" className="px-4 py-2 rounded-md bg-[#0B2B66] text-white text-sm">Save connection</button>
+          <button onClick={check} data-testid="wa-check-number" className="px-4 py-2 rounded-md border border-[#0B2B66] text-[#0B2B66] text-sm">Check number</button>
+        </div>
+        {num && <div className={`text-xs rounded-md px-3 py-2 ${num.ok ? "bg-[#DCEFD6] text-[#2D5A27]" : "bg-[#FBE3E3] text-[#A1121F]"}`} data-testid="wa-number-result">
+          {num.ok ? `Connected · ${num.verified_name} · ${num.number} · quality ${num.quality} · ${num.status}` : num.message}</div>}
         <div className="border-t border-[#F0EEE6] pt-3 space-y-2">
           <div className="text-sm font-medium">Connection test</div>
           <div className="flex gap-2">
@@ -73,6 +80,7 @@ const TemplateForm = ({ initial, onClose, onSaved }) => {
         <DialogHeader><DialogTitle>{initial?.id ? "Edit template" : "Add an approved template"}</DialogTitle></DialogHeader>
         <p className="text-xs text-[#5C5A55]">Copy the name, language and text exactly as Meta approved them in 2Factor. Blanks are written {"{{1}}"}, {"{{2}}"}…</p>
         <input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="template_name" data-testid="wa-tpl-name" className={inp + " font-mono"}/>
+        {f.name && !/^[a-z0-9_]+$/.test(f.name) && <p className="text-[11px] text-[#A1121F]" data-testid="wa-tpl-name-hint">Use only lowercase letters, numbers and underscores — exactly as approved.</p>}
         <div className="grid grid-cols-3 gap-2">
           <input value={f.language} onChange={e => setF({ ...f, language: e.target.value })} placeholder="en" data-testid="wa-tpl-language" className={inp}/>
           <select value={f.category} onChange={e => setF({ ...f, category: e.target.value })} data-testid="wa-tpl-category" className={inp}><option value="utility">Utility</option><option value="marketing">Marketing</option><option value="authentication">Authentication</option></select>
@@ -90,12 +98,19 @@ const Templates = () => {
   const [edit, setEdit] = useState(null);
   const load = () => api.get("/crm/whatsapp/templates").then(r => setRows(r.data || [])).catch(() => {});
   useEffect(() => { load(); }, []);
+  const sync = async () => {
+    try { const r = await api.post("/crm/whatsapp/templates/sync"); toast.success(r.data.total_approved ? `${r.data.total_approved} approved template(s) synced` : "No approved templates found in your WhatsApp account yet"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
   const del = async (t) => { if (!window.confirm(`Remove template ${t.name}?`)) return; await api.delete(`/crm/whatsapp/templates/${t.id}`); load(); };
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-lg mt-4" data-testid="wa-templates">
       <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
         <div className="font-heading text-lg">Approved templates</div>
-        <button onClick={() => setEdit({})} data-testid="wa-add-template-btn" className="px-3 py-1.5 rounded-full bg-[#0B2B66] text-white text-xs">Add template</button>
+        <div className="flex gap-2">
+          <button onClick={sync} data-testid="wa-sync-templates-btn" className="px-3 py-1.5 rounded-full border border-[#0B2B66] text-[#0B2B66] text-xs">Sync approved from WhatsApp</button>
+          <button onClick={() => setEdit({})} data-testid="wa-add-template-btn" className="px-3 py-1.5 rounded-full bg-[#0B2B66] text-white text-xs">Add manually</button>
+        </div>
       </div>
       <div className="overflow-x-auto"><table className="w-full text-sm">
         <thead className="bg-[#F7F6F2] text-[11px] uppercase tracking-wider text-[#8A8780]"><tr><th className="text-left p-3">Name</th><th className="text-left p-3">Language</th><th className="text-left p-3">Category</th><th className="text-left p-3">Blanks</th><th className="text-left p-3">Text</th><th className="p-3"/></tr></thead>

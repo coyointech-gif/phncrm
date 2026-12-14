@@ -83,7 +83,7 @@ export const Composer = ({ conv, sessionOpen, sessionSupported, onSent, onTempla
       <div className="flex gap-2 items-end">
         <textarea value={text} onChange={e => setText(e.target.value)} rows={2} disabled={!canType}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && text.trim()) { e.preventDefault(); send(); } }}
-          placeholder={canType ? "Type a reply…" : "Replies need an open 24-hour window"} data-testid="wa-reply-input"
+          placeholder={canType ? "Type a reply…" : !sessionSupported ? "Free-text replies need session-message access — send a template" : "Replies need an open 24-hour window"} data-testid="wa-reply-input"
           className="flex-1 resize-none border border-[#E5E2D9] rounded-lg px-3 py-2 text-sm bg-white disabled:bg-[#F0EEE6] focus:outline-none focus:border-[#0B2B66]"/>
         <button disabled={!canType || !text.trim() || busy} onClick={send} data-testid="wa-reply-send-btn"
           className="h-10 w-10 rounded-full bg-[#2D5A27] text-white flex items-center justify-center disabled:opacity-40 hover:scale-105 transition-transform"><PaperPlaneRight size={18} weight="fill"/></button>

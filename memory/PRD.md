@@ -6,6 +6,16 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 354 (2026-12) — WhatsApp CRM (Phase 1)
+- Backend: `whatsapp_core.py` (2Factor template send / Cloud-API-compatible mode, conversations, auto events, signed doc links `/api/public/wa-doc/{token}`), `whatsapp_crm_routes.py` (settings, templates, auto messages + preview/test, message log, inbox, side panel, quick actions, quick replies, tickets, lead/link, dashboard, webhook `/api/public/whatsapp/webhook/{token}`, cron `/api/cron/whatsapp-tick` every 15 min), `whatsapp_broadcast_routes.py` (audience filters plan/location/dues/partners/hand-pick, approval flow, schedule, delivery report, STOP opt-out).
+- Hooks: invoice create (finance + staff app), pickup schedule (service_requests), e-Rx finalise, lab report upload, Razorpay paid → thread note.
+- Frontend: `/crm/whatsapp` (Inbox, Broadcasts, new/detail, Dashboard, Auto messages*, Settings*; *superadmin only), sidebar "WhatsApp CRM" with unread badge, customer profile "Auto WhatsApp" switch.
+- Keys via secure card: TWOFACTOR_WA_API_KEY, TWOFACTOR_WA_WABA_ID, TWOFACTOR_WA_PHONE_NUMBER_ID (optional TWOFACTOR_WA_APP_SECRET for webhook signatures). Until added every send fails with a clear reason (not mocked).
+- Free-text replies/files only in "Cloud API compatible" mode within 24h of the customer's last message; 2Factor default mode sends approved templates only.
+- Tests: backend/tests/test_whatsapp_crm.py 36/36; iteration_354.json.
+- 2026-12-14: Connected live. 2Factor's real API = Cloud-API proxy at https://api.2factor.in with header `apikey: <key>` (GET /{phone_id} verified 'Rescigo Health +91 99956 56290', GREEN). Legacy /API/V1/{key}/ADDON_SERVICES/SEND/WHATSAPP returns 404. Default mode now 'cloud'. Added GET /crm/whatsapp/settings/check and POST /crm/whatsapp/templates/sync (pulls APPROVED templates from /{waba}/message_templates — 0 approved so far). Tests force legacy mode w/o sender so they never deliver.
+- Backlog: Phase 2 Rigo AI suggested replies + after-hours reply, saved audiences, escalation queue; Phase 3 staff reports/export, chat labels, transcript PDF.
+
 ### Iter 250 (2026-02) — /partner-hygiene — Hygiene Service Partners landing
 
 **Public page `/partner-hygiene`**

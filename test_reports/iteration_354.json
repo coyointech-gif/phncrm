@@ -1,0 +1,50 @@
+{
+  "summary": "Tested the WhatsApp CRM Phase 1 backend and frontend end to end. Backend: 36 pytest cases cover settings, templates, auto messages, webhook (verify, inbound, linking, dedupe, STOP/START, monotonic statuses), inbox, panel, quick actions, ticket, lead, link, quick replies, auto opt-out, broadcasts (audience filters, approval, reject, schedule, cancel, report), dashboard, cron auth and wa-doc. 35 of 36 passed on the first run. The one failure was the broadcast attachment upload returning 500, which I fixed; now 36 of 36 pass. Every real send fails gracefully with 'WhatsApp is not connected — add the 2Factor API key in WhatsApp Settings', is stored as failed with the error, and shows as a red failed bubble or report row. Frontend checked as superadmin and office staff: sidebar nav and badge, all 5 tabs, inbox (unread badge, thread, side panel, session banner, template dialog failure toast and failed bubble with 'Replied by', quick replies, raise ticket, close/reopen, due-link and invoice guidance toasts, link dialog and lead save), Settings (key status, mode select, webhook, add template, invalid name blocked), Auto messages (blank mapper, live preview, send test, save, per-event switch, due rules save, master on then off), Broadcasts (4 steps, live count changes with has-dues/due-min/zone/ward, hand-pick, office 'Submit for approval' gives pending_approval, superadmin reject with reason and approve, detail report tiles), Dashboard tiles, and the customer profile Auto WhatsApp switch.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/crm/whatsapp/broadcasts/upload", "issue": "Returned 500: TypeError: doc_link() got an unexpected keyword argument 'days'. whatsapp_core.doc_link did not accept `days`. FIXED by the testing agent: doc_link(kind, *parts, days=30) now passes days to sign_doc. Upload then signed wa-doc fetch now returns 200 with the PDF bytes, and a txt file is rejected with 400.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "run_broadcast", "issue": "A broadcast where every recipient failed (0 sent, 1 failed) ends with status 'sent' and the list shows the badge SENT. Consider 'failed' or 'sent_with_errors' when sent_count == 0."},
+      {"endpoint": "GET /api/crm/whatsapp/dashboard", "issue": "outbound_today counts failed messages (8 'out' today, all failed). 'opted_out' (Replied STOP) is an all-time count but appears under the 'today' card."},
+      {"endpoint": "POST /api/crm/whatsapp/broadcasts (superadmin, schedule_at in the past)", "issue": "Status becomes 'scheduled' and waits for the cron tick instead of sending now. approve() checks whether the time is in the future, but create() does not."},
+      {"endpoint": "POST /api/crm/whatsapp/broadcasts/{bid}/cancel", "issue": "An unknown id returns 400 instead of 404."},
+      {"endpoint": "DELETE /api/crm/whatsapp/quick-replies/{qid}", "issue": "Any staff member can delete any quick reply. There is no creator or superadmin check."},
+      {"endpoint": "POST /api/public/whatsapp/webhook/{token}", "issue": "The only protection is the secret URL token. There is no X-Hub-Signature-256 or HMAC check when in Cloud mode."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatList", "issue": "After opening an unread chat, its unread badge (and the sidebar badge) stays until the next 6 s or 30 s poll. The list is not refreshed when the chat is opened.", "selector": "[data-testid^=wa-unread-]", "priority": "LOW"},
+      {"component": "Composer", "issue": "In 2factor mode the disabled reply box says 'Replies need an open 24-hour window' while the header says '24-hour window open'. This is contradictory. The placeholder should say that free-text replies need session-message access / Cloud mode.", "selector": "[data-testid=wa-reply-input]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Settings > Add template", "issues": ["An invalid name (uppercase or space) just disables Save. There is no inline hint saying only lowercase letters, numbers and underscores are allowed."]},
+      {"screen": "Inbox on mobile (390px)", "issues": ["The chat list and the thread stack vertically and the page header wraps over 6 lines. It is usable but cramped, and there is no back-to-list control."]},
+      {"screen": "Broadcast detail", "issues": ["The status badge shows SENT when every recipient failed."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_whatsapp_crm.py", "/app/backend/tests/wa_status_check.py", "/app/backend/tests/wa_cleanup_iter354.py", "/app/test_reports/pytest/wa_crm.xml"],
+  "action_items": [
+    "Review the testing agent's fix in whatsapp_core.doc_link (days kwarg) that unblocks broadcast attachment upload",
+    "Use a failed or partial final status for broadcasts with sent_count == 0",
+    "Exclude failed messages from outbound_today, or label the tile 'attempted'; label the STOP count as all-time",
+    "Refresh the chat list and sidebar badge right after opening a conversation",
+    "Fix the composer placeholder text in 2factor mode",
+    "Optional: return 404 on cancel of an unknown broadcast, restrict quick-reply delete, send superadmin broadcasts with a past schedule_at immediately"
+  ],
+  "critical_code_review_comments": [
+    "whatsapp_crm_routes.py is 866 lines, over the 700-line guideline. Split it into settings/templates/auto, inbox, and webhook/cron modules.",
+    "The webhook is processed in a background task (spawn), so failures are only logged and the provider always gets 200. Acceptable, but add a log entry to wa_webhook_events on parse failure.",
+    "broadcast upload stores the object before the response is built; on any later error the object is orphaned. Storage objects from tests remain because there is no delete API.",
+    "resolve() loads all customers and the dues aggregate on every audience-count keystroke (3342 customers). This could get slow; consider counting with an aggregation."
+  ],
+  "updated_files": ["/app/backend/whatsapp_core.py", "/app/backend/tests/test_whatsapp_crm.py", "/app/backend/tests/wa_status_check.py", "/app/backend/tests/wa_cleanup_iter354.py"],
+  "success_rate": {"backend": "100% after fix (35/36 before fix)", "frontend": "100% of tested flows work (2 minor UI issues)"},
+  "seed_data_creation": "None kept. All test data was removed by id: 5 wa_conversations, 20 wa_messages, 6 wa_broadcasts, 2 wa_templates, 1 quick reply, 1 optout, 2 wa_files records, 11 webhook events, 2 tickets (TKT-000125/126, source whatsapp), 2 leads (source whatsapp). wa_settings was reset: mode 2factor, auto master off, all events off with no template, due rules 3/7/10, the original webhook token y2YK7hG0... restored, and last_webhook_at, first_inbound_at and last_test unset. Customer manju's wa_auto_off was restored to false. Side effects: the ticket_sequence counter advanced by 2, audit log entries remain, and uploaded test PDF objects remain in object storage.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest /app/backend/tests/test_whatsapp_crm.py -q (it reads tokens from /root/wa_*.tok, rotates the webhook token, and creates TEST data). Afterwards run python /app/backend/tests/wa_cleanup_iter354.py, after editing the `since` timestamp. In 2factor mode there is no key and all sends fail by design. The office staff UI shows a staff-briefing popup; click 'Got it'. The CRM & Leads sidebar group must be expanded (sb-group-toggle-4-crm-leads) before clicking nav-crm-whatsapp.",
+  "rca of the issue": "Broadcast upload 500: whatsapp_broadcast_routes.upload calls W.doc_link('file', fid, days=90), but doc_link(kind, *parts) had no days parameter, so it raised a TypeError after the file had already been put into storage and wa_files. The fix adds days=30 to doc_link and passes it to sign_doc. Verified: upload gives 200, and the signed link returns application/pdf."
+}
