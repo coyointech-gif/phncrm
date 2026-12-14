@@ -298,6 +298,8 @@ async def partner_update_order_status(oid: str, body: StatusIn,
     )
     if body.status in ("cancelled", "rejected"):
         await _release_rx(oid, f"Order {body.status} by pharmacy")
+        from mdb_stock import restore_order
+        await restore_order(oid)
     # On confirm — auto-create a delivery_task so the partner can assign
     # a courier from the deliveries page immediately.
     if body.status == "confirmed":

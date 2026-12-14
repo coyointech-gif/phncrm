@@ -16,7 +16,7 @@ export const StatusBadge = ({ s, testid, text }) => (
 export const Btn = ({ tone = "red", className = "", ...p }) => {
   const t = { red: "bg-[#E11D2A] text-white hover:bg-[#C81824]", navy: "bg-[#14213D] text-white hover:bg-[#0F1A30]", ghost: "border border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F9FAFB]",
     green: "bg-[#16A34A] text-white hover:bg-[#15803D]", danger: "border border-[#FCA5A5] text-[#B91C1C] bg-white hover:bg-[#FEF2F2]" }[tone];
-  return <button type="button" {...p} className={`h-9 px-3.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${t} ${className}`} />;
+  return <button type="button" {...p} className={`h-9 px-3.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50 ${t} ${className}`} />;
 };
 
 export const inputCls = "w-full h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white text-[13px] focus:outline-none focus:ring-2 focus:ring-[#E11D2A]/25 focus:border-[#E11D2A]";

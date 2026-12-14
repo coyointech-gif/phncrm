@@ -163,6 +163,8 @@ async def update_record(tid, cat, rid, data, user, note=None):
     plain = {k: v for k, v in changes.items() if k not in reg}
     out = {"ok": True, "changed": len(changes)}
     if reg and rec["status"] in ("active", "inactive"):
+        if await db.mdb_change_requests.find_one({"tenant_id": tid, "record_id": rid, "status": "pending"}, {"_id": 1}):
+            raise HTTPException(409, "A regulatory change for this record is already waiting for approval. Decide it first.")
         cr = {"id": new_id(), "tenant_id": tid, "catalog": cat, "record_id": rid, "record_name": rec.get("name"), "before": {k: rec.get(k) for k in reg},
               "after": reg, "status": "pending", "requested_by": user.get("email"), "requested_at": now_iso(), "note": note}
         await db.mdb_change_requests.insert_one(cr)

@@ -45,7 +45,7 @@ const MODULES = [
     group: "MASTER DATABASE",
     roles: ["superadmin", "admin", "manager", "compliance_officer"],
     items: [
-      { to: "/master-db", label: "Control Centre", icon: Table },
+      { to: "/master-db", label: "Control Centre", icon: Table, end: true },
       { to: "/master-db/compliance", label: "Verification Queue", icon: ShieldCheck },
       { to: "/master-db/stakeholders", label: "Stakeholder Registry", icon: Handshake },
       { to: "/master-db/approvals", label: "Approvals", icon: Certificate, roles: ["superadmin", "admin", "manager"] },
@@ -497,7 +497,7 @@ function SidebarLink({ item, collapsed, pathname }) {
     return () => { alive = false; clearInterval(iv); };
   }, [item.badgeApi]);
   return (
-    <NavLink to={item.to} end={false}
+    <NavLink to={item.to} end={!!item.end}
       data-testid={`nav-${testIdSlug}`}
       className={`sidebar-item ${active ? "active" : ""} ${collapsed ? "justify-center px-0" : ""}`}
       title={collapsed ? item.label : undefined}>

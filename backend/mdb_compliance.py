@@ -499,7 +499,7 @@ async def expiry_sweep():
                         await db.service_partners.update_one({"id": sh["partner_id"]}, {"$set": {"is_active": False, "suspended_reason": f"{d['doc_type_name']} expired", "suspended_at": now_iso()}})
                 await partner_alert(tid, d.get("partner_id"), "document_expired", f"{d['doc_type_name']} has expired. Upload the renewed document.", d["id"], dedupe=f"docexp:{d['id']}")
                 continue
-            for th in st["doc_reminder_days"]:
+            for th in sorted(st["doc_reminder_days"]):
                 if left <= th:
                     await partner_alert(tid, d.get("partner_id"), "document_expiry", f"{d['doc_type_name']} expires in {left} days ({d['expiry_date']})", d["id"], dedupe=f"docrem:{d['id']}:{th}")
                     break

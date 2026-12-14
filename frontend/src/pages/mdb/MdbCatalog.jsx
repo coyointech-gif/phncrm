@@ -55,7 +55,7 @@ export default function MdbCatalog() {
   const cols = def.fields.filter((f) => !["code", "name", "description"].includes(f.k) && !["textarea", "refs", "ref"].includes(f.type)).slice(0, 3);
   const pages = Math.max(1, Math.ceil(data.total / 50));
   return (
-    <AppShell title={def.label} subtitle={`Master Database · ${def.group}`}
+    <AppShell title={def.label} subtitle="Master Database"
       actions={<div className="flex gap-2">
         <Link to="/master-db"><Btn tone="ghost" data-testid="catalog-back"><ArrowLeft size={14} />Control Centre</Btn></Link>
         {canWrite && cat === "medicines" && <Btn tone="danger" onClick={() => setRecall(true)} data-testid="catalog-recall"><Warning size={14} />Recall</Btn>}

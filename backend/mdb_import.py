@@ -225,6 +225,11 @@ async def _stage_special(tid, cat, row, mode):
             errs.append("Numbers are not valid")
         if rec.get("selling_rate") is None or rec.get("mrp") is None or not rec.get("batch") or not rec.get("exp_date"):
             errs.append("batch, exp_date, selling_rate and mrp are required")
+        elif not errs:
+            try:
+                ST.check_batch(rec)
+            except HTTPException as e:
+                errs.append(e.detail)
         if p and med and rec.get("batch"):
             existing = await db.mdb_pharmacy_stock.find_one({"partner_id": p["id"], "medicine_id": med["id"], "batch": rec["batch"].upper()}, {"_id": 0})
         key = f"{data.get('partner_email')}:{data.get('medicine_code') or data.get('barcode')}:{(data.get('batch') or '').upper()}"
@@ -232,7 +237,9 @@ async def _stage_special(tid, cat, row, mode):
         p = await db.service_partners.find_one({"tenant_id": tid, "email": (data.get("partner_email") or "").lower()}, {"_id": 0})
         if not p or p.get("subcategory") not in ST.EQ_KINDS:
             errs.append("partner_email must belong to an equipment partner")
-        m = await db.mdb_equipment.find_one({"tenant_id": tid, "code": data.get("model_code"), "status": "active"}, {"_id": 0, "id": 1})
+        m = await db.mdb_equipment.find_one({"tenant_id": tid, "code": data.get("model_code"), "status": "active"}, {"_id": 0, "id": 1, "calibration_required": 1})
+        if m and m.get("calibration_required") and not data.get("calibration_due"):
+            errs.append("This model needs calibration_due")
         if not m:
             errs.append("Equipment model code not found among active master records")
         rec = {"partner_id": (p or {}).get("id"), "model_id": (m or {}).get("id"), **{k: data[k] for k in ("serial_no", "condition", "availability", "mode", "calibration_due") if data.get(k)}}
@@ -345,6 +352,12 @@ async def _commit_row(tid, cat, r, user):
             await ST.add_batch(p, {**d, "list_for_sale": True}, f"import:{user.get('email')}")
             return "batch added"
         upd = {k: d[k] for k in ("qty", "purchase_rate", "selling_rate", "mrp", "location", "supplier", "invoice_ref", "reorder_level") if d.get(k) is not None}
+        b = await db.mdb_pharmacy_stock.find_one({"id": r["record_id"]}, {"_id": 0})
+        if upd.get("selling_rate", b["selling_rate"]) > upd.get("mrp", b["mrp"]):
+            raise HTTPException(400, "Selling rate cannot be above MRP")
+        if "qty" in upd and upd["qty"] != b["qty"]:
+            await db.mdb_stock_moves.insert_one({"id": new_id(), "partner_id": b["partner_id"], "stock_id": b["id"], "medicine_id": b["medicine_id"], "qty": upd["qty"] - b["qty"], "kind": "adjust",
+                                                 "reason": "CSV import", "by": user.get("email"), "at": now_iso()})
         await db.mdb_pharmacy_stock.update_one({"id": r["record_id"]}, {"$set": {**upd, "updated_at": now_iso()}})
         await ST.sync_listing(p["id"], d["medicine_id"])
         return "batch updated"

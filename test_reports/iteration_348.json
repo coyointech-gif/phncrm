@@ -1,0 +1,51 @@
+{
+  "summary": "Tested the Master Database Phase 1 end to end. Backend: 28 out of 28 pytest cases pass (test_mdb_master_database.py). Extra python checks covered the expiry sweep, the compliance verify happy path, the object-storage upload limit and imports for pharmacy_stock, doctors, partner_equipment and pharmacies. Frontend: Playwright covered the Control Centre, catalog search, filter and side panel, draft creation, the recall dialog, the approvals page (self-approve is blocked with a toast), the CSV Import Centre (template, zip pack, preview tabs, discard, phase-2 note), partner Stock, Equipment and Compliance pages, and the Compliance Officer queue, stakeholder detail and read-only catalog. Core features work. I found and fixed one bug in the document reminder sweep. Several smaller gaps are listed below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "mdb_compliance.expiry_sweep (doc reminders)", "issue": "FIXED BY TESTER. The loop went through doc_reminder_days from largest to smallest, so the 60-day reminder matched first every time. Its dedupe entry already existed, so the 30, 15 and 7 day reminders never fired. Reproduced with a doc moved from 50 to 20 days left: no new alert. Changed it to sorted() so the smallest matching threshold wins (same as stock_sweep). Re-verified: the 30-day alert is now created."},
+      {"endpoint": "PUT /api/service-partners/me/orders/{oid}/status (commerce_routes ~L299)", "issue": "When the pharmacy sets an order to cancelled or rejected, mdb_stock.restore_order is not called. The FEFO-consumed batch quantities are lost and the listing stock is not resynced. Only a customer cancel restores batches."},
+      {"endpoint": "POST /api/mdb/import/pharmacy_stock (preview)", "issue": "The preview accepts rows with an expired exp_date (2020-01-01) and selling_rate above MRP (30 > 25). They only fail at approve time inside add_batch. Update mode never checks selling>MRP or expiry, and writes qty with no stock_moves record. The preview should run the same checks as add_batch (expiry, mfg before exp, selling<=MRP)."},
+      {"endpoint": "POST /api/mdb/import/partner_equipment (preview)", "issue": "The preview does not check calibration_required (calibration_due is needed), so such rows are accepted in preview and fail at commit."},
+      {"endpoint": "mdb_stock.stock_sweep / quarantine release", "issue": "The sweep only marks status=active batches as expired. A quarantined batch whose date passes stays 'quarantine', and 'release' then sets it back to 'active'. Sale is still blocked by the exp_date filter, but the status is wrong. Release should refuse expired batches."},
+      {"endpoint": "PUT /api/mdb/c/{cat}/{rid}", "issue": "Several regulatory change requests can be opened at once for the same record and field. Approving an older one after a newer one can overwrite the newer value. Consider blocking a second pending change request per record."},
+      {"endpoint": "PUT /api/service-partners/me/mdb/equipment/{uid}", "issue": "The body is a raw dict with no type validation. For example, rent_day='abc' would be stored. Use a Pydantic partial model."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Sidebar MASTER DATABASE group", "issue": "'Control Centre' stays highlighted on every /master-db/* page (prefix match), so two items show as active together, e.g. Control Centre + Verification Queue, or Control Centre + Medicine Master.", "selector": "Sidebar Control Centre link", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Master DB page headers (catalog, compliance queue, stakeholder detail)", "issues": ["Header action buttons wrap onto two lines ('Control Centre', 'New record', 'All stakeholders', 'Verification queue') next to the large title. Use whitespace-nowrap or shorter labels."]},
+      {"screen": "Partner Stock / Equipment / Compliance forms", "issues": ["Date fields use the browser's native date picker instead of the shadcn calendar used elsewhere."]},
+      {"screen": "RecordPanel ref chips", "issues": ["Ref chips briefly show '…' until the options load; they then resolve correctly (e.g. 'Paracetamol')."]},
+      {"screen": "Therapeutic categories catalog breadcrumb", "issues": ["The breadcrumb shows 'MASTER DATABASE · MEDICINES' (the group name), which is slightly confusing on non-medicine pages."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_mdb_master_database.py", "/app/backend/tests/mdb_mint_extra_tokens.py", "/app/backend/tests/mdb_cleanup_test_data.py", "/app/test_reports/pytest/mdb_results.xml"],
+  "action_items": [
+    "Call restore_order (and resync the listing) when a partner sets an order to cancelled or rejected",
+    "Validate pharmacy_stock import rows in preview the same way add_batch does (expiry, mfg, selling<=MRP); validate update-mode rows too and record stock moves",
+    "Check calibration_required in the partner_equipment import preview",
+    "Mark quarantined batches as expired in the sweep, and block release of expired batches",
+    "Optionally block a second pending regulatory change request for the same record",
+    "Validate the partner equipment PUT body with Pydantic",
+    "Fix the sidebar active state for Control Centre (exact match) and stop header buttons from wrapping"
+  ],
+  "critical_code_review_comments": [
+    "consume_fefo and the dispense update are not atomic: the stock check and the $inc happen in separate steps, so two concurrent orders can oversell. Use a conditional update with qty>=take.",
+    "cust_place_order checks saleable_qty per line. Two lines for the same medicine are not added up before the check.",
+    "store_doc reads the whole upload into memory before the 10MB check (413 works, but it is memory-heavy)",
+    "PAN and bank are masked for everyone except superadmin and compliance_officer, including the partner viewing its own record (by design). GSTIN is not masked.",
+    "The stakeholder history redacts pan and bank as '[restricted]'. Good."
+  ],
+  "updated_files": ["/app/backend/mdb_compliance.py (doc reminder threshold order fix)", "/app/backend/tests/test_mdb_master_database.py", "/app/backend/tests/mdb_mint_extra_tokens.py", "/app/backend/tests/mdb_cleanup_test_data.py"],
+  "success_rate": {"backend": "100% (28/28 pytest) + 1 bug fixed; 6 minor issues", "frontend": "~95% (all flows work; minor sidebar and design issues)"},
+  "seed_data_creation": "Only temporary TEST_ data: medicines TEST_Med/Sug/Pend/ImpMed<RUN>, equipment TEST_Chair<RUN>, batches, one customer order, imports, TEST_UI_Category, a qualification from import, a TEST_Stake Labs stakeholder with 3 docs, and a temporary admin user test-mdb-admin2. All were removed by id or by strict name. The Trivandrum Diagnostics lab registry received one CEA doc during testing; it was rejected and then deleted. Dolo 650, batch B100 and the pending Dolo change request were not touched (the self-approve attempt returned 403).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python3 /app/memory/mktoks.py, then python3 /app/backend/tests/mdb_mint_extra_tokens.py (writes /root/ad_tok.txt for a temp admin 2nd approver and /root/cu_tok.txt for customer TEST187). Then run pytest /app/backend/tests/test_mdb_master_database.py -p no:xdist, then cp /tmp/mdb_created.json /tmp/mdb_created_run1.json and run python3 /app/backend/tests/mdb_cleanup_test_data.py. Customer orders go to POST /api/me/orders. The partner products list is under the {products:[]} key. The stakeholder category for labs is diagnostic_service.",
+  "rca of the issue": "Doc reminder bug: mdb_settings stores doc_reminder_days in descending order ([60,30,15,7], and the PUT sorts with reverse=True). The sweep loop broke on the first match (60), and that alert's dedupe key already existed, so later reminders were silently skipped. Fixed by iterating sorted() ascending."
+}

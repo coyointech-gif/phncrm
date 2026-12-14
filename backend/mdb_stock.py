@@ -85,6 +85,7 @@ async def quarantine_medicine(tid, medicine_id, reason, batches=None):
 
 async def stock_sweep(tid, st):
     today = date.today()
+    await db.mdb_pharmacy_stock.update_many({"tenant_id": tid, "status": "quarantine", "exp_date": {"$lt": _today()}}, {"$set": {"status": "expired", "status_at": now_iso()}})
     for b in await db.mdb_pharmacy_stock.find({"tenant_id": tid, "status": "active", "qty": {"$gt": 0}}, {"_id": 0}).to_list(50000):
         left = (date.fromisoformat(b["exp_date"]) - today).days
         from mdb_compliance import partner_alert
@@ -128,13 +129,7 @@ class StockUpd(BaseModel):
     reason: Optional[str] = None
 
 
-async def add_batch(p, body: dict, by):
-    tid = p["tenant_id"]
-    med = await db.mdb_medicines.find_one({"tenant_id": tid, "id": body["medicine_id"], "status": "active"}, {"_id": 0})
-    if not med:
-        raise HTTPException(400, "Pick an active medicine from the master (new medicines must be approved first)")
-    if med.get("market_status") in ("recalled", "discontinued"):
-        raise HTTPException(400, f"This medicine is {med['market_status']} and cannot be stocked")
+def check_batch(body: dict):
     try:
         exp = date.fromisoformat(body["exp_date"])
         mfg = date.fromisoformat(body["mfg_date"]) if body.get("mfg_date") else None
@@ -144,8 +139,18 @@ async def add_batch(p, body: dict, by):
         raise HTTPException(400, "This batch has already expired")
     if mfg and (mfg >= exp or mfg > date.today()):
         raise HTTPException(400, "Manufacture date must be before expiry and not in the future")
-    if body["selling_rate"] > body["mrp"]:
+    if body.get("selling_rate") is not None and body.get("mrp") is not None and body["selling_rate"] > body["mrp"]:
         raise HTTPException(400, "Selling rate cannot be above MRP")
+
+
+async def add_batch(p, body: dict, by):
+    tid = p["tenant_id"]
+    med = await db.mdb_medicines.find_one({"tenant_id": tid, "id": body["medicine_id"], "status": "active"}, {"_id": 0})
+    if not med:
+        raise HTTPException(400, "Pick an active medicine from the master (new medicines must be approved first)")
+    if med.get("market_status") in ("recalled", "discontinued"):
+        raise HTTPException(400, f"This medicine is {med['market_status']} and cannot be stocked")
+    check_batch(body)
     if await db.mdb_pharmacy_stock.find_one({"partner_id": p["id"], "medicine_id": med["id"], "batch": body["batch"].strip().upper()}, {"_id": 1}):
         raise HTTPException(409, "This batch is already in your stock. Update its quantity instead.")
     doc = {"id": new_id(), "tenant_id": tid, "partner_id": p["id"], "medicine_id": med["id"], "medicine_name": med["name"], "strength": med.get("strength"), "form": med.get("form"),
@@ -243,6 +248,9 @@ async def quarantine(sid: str, body: QuarIn, ctx=Depends(get_current_partner)):
     elif body.action == "release":
         if b["status"] != "quarantine":
             raise HTTPException(409, "Only quarantined batches can be released; recalled or expired batches stay blocked")
+        if b["exp_date"] < _today():
+            await db.mdb_pharmacy_stock.update_one({"id": sid}, {"$set": {"status": "expired", "status_at": now_iso()}})
+            raise HTTPException(409, "This batch has expired and stays blocked")
         st = "active"
     else:
         raise HTTPException(400, "Unknown action")
@@ -372,14 +380,31 @@ async def add_my_unit(body: UnitIn, ctx=Depends(get_current_partner)):
     return await add_unit(p, body.model_dump(), ctx["user"].get("email"))
 
 
+class UnitUpd(BaseModel):
+    condition: Optional[str] = None
+    maintenance_status: Optional[str] = None
+    last_service_date: Optional[str] = None
+    calibration_due: Optional[str] = None
+    availability: Optional[str] = None
+    mode: Optional[str] = None
+    rent_day: Optional[float] = Field(default=None, ge=0)
+    rent_week: Optional[float] = Field(default=None, ge=0)
+    rent_month: Optional[float] = Field(default=None, ge=0)
+    deposit: Optional[float] = Field(default=None, ge=0)
+    delivery_charge: Optional[float] = Field(default=None, ge=0)
+    installation_charge: Optional[float] = Field(default=None, ge=0)
+    service_area_km: Optional[float] = Field(default=None, ge=0)
+    sale_price: Optional[float] = Field(default=None, ge=0)
+    notes: Optional[str] = None
+
+
 @router.put("/service-partners/me/mdb/equipment/{uid}")
-async def upd_my_unit(uid: str, body: dict, ctx=Depends(get_current_partner)):
+async def upd_my_unit(uid: str, body: UnitUpd, ctx=Depends(get_current_partner)):
     p = _owner(ctx, EQ_KINDS)
     u = await db.mdb_partner_equipment.find_one({"id": uid, "partner_id": p["id"]}, {"_id": 0})
     if not u:
         raise HTTPException(404, "Unit not found")
-    allowed = set(UnitIn.model_fields) - {"model_id", "serial_no"}
-    upd = {k: v for k, v in body.items() if k in allowed}
+    upd = body.model_dump(exclude_none=True)
     _check_unit({**u, **upd})
     await db.mdb_partner_equipment.update_one({"id": uid}, {"$set": {**upd, "updated_at": now_iso()}})
     return await db.mdb_partner_equipment.find_one({"id": uid}, {"_id": 0})
