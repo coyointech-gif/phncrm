@@ -379,6 +379,10 @@ async def cust_place_order(body: OrderIn, request: Request,
         )
         if not prod:
             raise HTTPException(404, f"Product {it.product_id} unavailable")
+        if prod.get("mdb_medicine_id"):
+            from mdb_stock import saleable_qty
+            if await saleable_qty(body.partner_id, prod["mdb_medicine_id"]) < it.qty:
+                raise HTTPException(409, f"{prod['name']} — not enough unexpired, unrecalled stock")
         if prod.get("stock") is not None and prod["stock"] < it.qty:
             raise HTTPException(409,
                 f"{prod['name']} — only {prod['stock']} left in stock")
@@ -448,6 +452,10 @@ async def cust_place_order(body: OrderIn, request: Request,
             {"id": li["product_id"], "stock": {"$ne": None}},
             {"$inc": {"stock": -li["qty"]}},
         )
+        mid = (await db.partner_products.find_one({"id": li["product_id"]}, {"mdb_medicine_id": 1}) or {}).get("mdb_medicine_id")
+        if mid:
+            from mdb_stock import consume_fefo
+            await consume_fefo(body.partner_id, mid, li["qty"], oid)
     await audit(cust["tenant_id"], cust["id"], "partner_order.placed",
                 oid, meta={"partner_id": body.partner_id,
                             "total": order_doc["total"],
@@ -502,6 +510,8 @@ async def cust_cancel_order(oid: str,
             {"id": li["product_id"], "stock": {"$ne": None}},
             {"$inc": {"stock": li["qty"]}},
         )
+    from mdb_stock import restore_order
+    await restore_order(oid)
     await audit(cust["tenant_id"], cust["id"],
                 "partner_order.cancelled", oid)
     return await db.partner_orders.find_one({"id": oid}, {"_id": 0})

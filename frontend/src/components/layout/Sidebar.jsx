@@ -42,6 +42,20 @@ const MODULES = [
     items: [{ to: "/dashboard", label: "Dashboard", icon: Gauge }],
   },
   {
+    group: "MASTER DATABASE",
+    roles: ["superadmin", "admin", "manager", "compliance_officer"],
+    items: [
+      { to: "/master-db", label: "Control Centre", icon: Table },
+      { to: "/master-db/compliance", label: "Verification Queue", icon: ShieldCheck },
+      { to: "/master-db/stakeholders", label: "Stakeholder Registry", icon: Handshake },
+      { to: "/master-db/approvals", label: "Approvals", icon: Certificate, roles: ["superadmin", "admin", "manager"] },
+      { to: "/master-db/import", label: "CSV Import Centre", icon: Printer, roles: ["superadmin", "admin"] },
+      { to: "/master-db/c/medicines", label: "Medicine Master", icon: Pill },
+      { to: "/master-db/c/equipment", label: "Equipment Master", icon: Heartbeat },
+      { to: "/master-db/c/specialities", label: "Specialities", icon: GraduationCap },
+    ],
+  },
+  {
     group: "1. Master Control",
     roles: MGMT,
     perm: "master",

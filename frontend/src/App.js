@@ -246,6 +246,15 @@ import MeTimeline from "./pages/me/care/MeTimeline";
 import PartnerLab from "./pages/partner_portal/PartnerLab";
 import DoctorProfileEditor from "./pages/partner_portal/DoctorProfileEditor";
 import PartnerWebsite from "./pages/partner_portal/PartnerWebsite";
+import PartnerCompliance from "./pages/partner_portal/PartnerCompliance";
+import PartnerStock from "./pages/partner_portal/PartnerStock";
+import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
+import MdbHome from "./pages/mdb/MdbHome";
+import MdbCatalog from "./pages/mdb/MdbCatalog";
+import MdbApprovals from "./pages/mdb/MdbApprovals";
+import MdbImport from "./pages/mdb/MdbImport";
+import MdbStakeholders from "./pages/mdb/MdbStakeholders";
+import MdbStakeholder from "./pages/mdb/MdbStakeholder";
 import { PublicDoctor, PublicPartnerSite } from "./pages/public/PublicDoctor";
 import MeDailyCareHub from "./pages/me/MeDailyCareHub";
 import MeSettings from "./pages/me/MeSettings";
@@ -499,6 +508,13 @@ function App() {
 
             {/* Master Control (admin/manager only) */}
             <Route path="/master/locations" element={<P roles={["superadmin","admin","manager"]}><Locations /></P>} />
+            <Route path="/master-db" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbHome /></P>} />
+            <Route path="/master-db/c/:cat" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbCatalog /></P>} />
+            <Route path="/master-db/approvals" element={<P roles={["superadmin","admin","manager"]}><MdbApprovals /></P>} />
+            <Route path="/master-db/import" element={<P roles={["superadmin","admin"]}><MdbImport /></P>} />
+            <Route path="/master-db/stakeholders" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbStakeholders /></P>} />
+            <Route path="/master-db/compliance" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbStakeholders /></P>} />
+            <Route path="/master-db/stakeholders/:id" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbStakeholder /></P>} />
             <Route path="/master/zones" element={<P roles={["superadmin","admin","manager"]}><Zones /></P>} />
             <Route path="/master/schedules" element={<P roles={["superadmin","admin","manager"]}><Schedules /></P>} />
             <Route path="/master/special-dates" element={<P roles={["superadmin","admin","manager"]}><SpecialCollectionDates /></P>} />
@@ -624,6 +640,9 @@ function App() {
             <Route path="/service-partner/lab" element={<PartnerLab/>}/>
             <Route path="/service-partner/care/profile" element={<DoctorProfileEditor/>}/>
             <Route path="/service-partner/website" element={<PartnerWebsite/>}/>
+            <Route path="/service-partner/compliance" element={<PartnerCompliance/>}/>
+            <Route path="/service-partner/stock" element={<PartnerStock/>}/>
+            <Route path="/service-partner/equipment" element={<PartnerEquipment/>}/>
             <Route path="/doctor/:slug" element={<PublicDoctor/>}/>
             <Route path="/clinic/:slug" element={<PublicPartnerSite/>}/>
             <Route path="/h/:token" element={<PublicHealthShare/>}/>

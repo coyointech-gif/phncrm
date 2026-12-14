@@ -264,6 +264,9 @@ async def health():
 # Mount sub-routers under /api
 api_router.include_router(auth_router)
 api_router.include_router(master_router)
+import mdb_catalog, mdb_compliance, mdb_stock, mdb_import  # noqa: E402
+for _r in (mdb_catalog.router, mdb_compliance.router, mdb_stock.router, mdb_import.router):
+    api_router.include_router(_r)
 api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
 import care_routes  # noqa: E402
@@ -506,6 +509,7 @@ async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     asyncio.create_task(care_routes.care_loop())
     asyncio.create_task(care2_routes.reminder_loop())
+    asyncio.create_task(mdb_compliance.mdb_loop())
     await seed()
     try:  # one-time: close the ₹1 TEST batch to customers
         if not await db.migrations.find_one({"key": "qr_test_batch_stock_only"}):
