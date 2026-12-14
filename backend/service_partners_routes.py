@@ -203,7 +203,7 @@ def create_service_partner_token(user_id: str, partner_id: str,
     return jwt.encode(payload, _jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
-async def get_current_partner(authorization: str = Header(default="")) -> dict:
+async def get_current_partner(request: Request, authorization: str = Header(default="")) -> dict:
     """JWT dep for partner-scoped routes. Returns {user, partner}."""
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Not authenticated")
@@ -229,6 +229,8 @@ async def get_current_partner(authorization: str = Header(default="")) -> dict:
         raise HTTPException(401, "Partner not found")
     if not partner.get("is_active", True):
         raise HTTPException(403, "Partner deactivated")
+    if pu.get("must_change_password") and not request.url.path.endswith(("/service-partners/me", "/service-partners/me/change-password")):
+        raise HTTPException(403, "PASSWORD_CHANGE_REQUIRED: Set a new password to continue")
     return {"user": pu, "partner": partner}
 
 

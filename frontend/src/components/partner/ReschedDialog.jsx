@@ -16,7 +16,7 @@ export const ReschedDialog = ({ item, onClose, onSave }) => {
       <div className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3">
         <div>
           <div className="text-lg font-bold">Reschedule follow-up</div>
-          <div className="text-sm text-[#6B7280]">{item.patient_name} · currently {item.due_date}</div>
+          <div className="text-sm text-[#6B7280]">{item.patient_name} · currently {item.due_date ? format(parseISO(item.due_date), "d MMM yyyy") : "not set"}</div>
         </div>
         <div className="flex flex-wrap gap-2">
           {QUICK.map(([l, fn]) => (

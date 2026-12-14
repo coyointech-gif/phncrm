@@ -4,6 +4,7 @@ import { CalendarCheck, CheckCircle, Clock, Warning, ArrowsClockwise, Plus, Stac
 import { AutoShell, Panel, Stat } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { ReschedDialog } from "../../components/partner/ReschedDialog";
+import { DatePick } from "../../components/partner/DatePick";
 
 const STATE = { due_today: ["Due Today", "#B45309", "#FEF3C7"], upcoming: ["Upcoming", "#1D4ED8", "#DBEAFE"], overdue: ["Overdue", "#B91C1C", "#FEE2E2"], completed: ["Completed", "#166534", "#DCFCE7"], missed: ["Missed", "#6B7280", "#F3F4F6"], cancelled: ["Cancelled", "#6B7280", "#F3F4F6"] };
 const inp = "h-10 px-3 rounded-xl border border-[#E5E7EB] bg-white text-sm";
@@ -22,7 +23,7 @@ function AddDialog({ plans, onClose }) {
           <input key={k} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder={l} aria-label={l} className={`${inp} w-full`} data-testid={`fu-${k}`} />
         ))}
         <select value={f.plan_id} onChange={(e) => setF({ ...f, plan_id: e.target.value })} className={`${inp} w-full`} data-testid="fu-plan" aria-label="Plan"><option value="">No plan — pick a date</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name} (every {p.every_days} days)</option>)}</select>
-        <input type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} className={`${inp} w-full`} data-testid="fu-date" aria-label="Follow-up date" />
+        {!f.plan_id && <DatePick value={f.due_date} onChange={(v) => setF({ ...f, due_date: v })} testid="fu-date" placeholder="Follow-up date" className="w-full" />}
         <div className="flex justify-end gap-2"><button type="button" onClick={() => onClose(false)} className="h-10 px-4 rounded-xl border" data-testid="fu-cancel">Cancel</button>
           <button type="button" onClick={send} className="h-10 px-4 rounded-xl bg-[#E11D2A] text-white font-semibold" data-testid="fu-save">Add follow-up</button></div>
       </div>
@@ -42,14 +43,14 @@ export default function DoctorFollowups() {
   const act = async (f, status, date) => {
     if (status === "reschedule" && !date) return setResched(f);
     const body = { status, reschedule_date: date };
-    try { await partnerApi.post(`/service-partners/me/care/followups/${f.id}/status`, body); setResched(null); if (date) toast.success(`Follow-up moved to ${date}`); load(); } catch (e) { toast.error(fmtPartnerErr(e)); }
+    try { await partnerApi.post(`/service-partners/me/care/followups/${f.id}/status`, body); setResched(null); if (date) toast.success(`Follow-up moved to ${fmt(date)}`); load(); } catch (e) { toast.error(fmtPartnerErr(e)); }
   };
   const reminders = async () => { try { await partnerApi.put("/service-partners/me/care/followups/reminders", { enabled: !d.reminders }); setD({ ...d, reminders: !d.reminders }); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const addPlan = async () => { try { await partnerApi.post("/service-partners/me/care/followups/plans", plan); setPlan({ name: "", every_days: 30 }); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const delPlan = async (id) => { try { await partnerApi.delete(`/service-partners/me/care/followups/plans/${id}`); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   if (!d) return <AutoShell title="Follow-up Management" testid="doctor-followups"><div className="text-sm text-[#6B7280]">Loading…</div></AutoShell>;
   const s = d.stats;
-  const tabs = [["all", "All Follow-ups"], ["due_today", `Due Today (${s.due_today})`], ["upcoming", `Upcoming (${s.upcoming})`], ["completed", "Completed"], ["overdue", `Overdue (${s.overdue})`], ["missed", "Missed"]];
+  const tabs = [["all", "All Follow-ups"], ["due_today", `Due Today (${s.due_today})`], ["upcoming", `Upcoming (${s.upcoming})`], ["completed", "Completed"], ["overdue", `Overdue (${s.overdue})`], ["missed", `Missed (${s.missed})`]];
   return (
     <AutoShell title="Follow-up Management" subtitle="Track, schedule and manage patient follow-ups, reminders and continuity of care." testid="doctor-followups">
       <div className="flex flex-wrap gap-2 mb-4">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} className={`h-11 px-5 rounded-xl text-sm font-semibold border ${tab === k ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-white"}`} data-testid={`fu-tab-${k}`}>{l}</button>)}</div>

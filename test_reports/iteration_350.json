@@ -1,0 +1,45 @@
+{
+  "summary": "Tested all 5 items in iter350 from start to finish, against both the backend and the UI. 1) Follow-up reminders cron: auth, immediate ack, duplicate X-Webhook-Id, the background sweep (due tomorrow is alerted, due in 5 days is not), the doctor reminders toggle and the once-per-day dedupe all pass. crons.yml has 5 valid entries, including followup-reminders at 0 8 * * * Asia/Kolkata. 2) Reschedule dialog: a real calendar with past days disabled, the 4 quick buttons, cancel, saving a picked day (toast and the row updates), and no window.prompt. The plan '+' button now sits inside the panel. 3) Visit history API and UI: lists past prescriptions from all of the tenant's doctors but leaves out the current booking, shows the vitals trend from other visits, expands cards, and 'Repeat these medicines' adds the medicines with no duplicates and is hidden once the prescription is finalised. Returns 404 for another doctor's booking and 403 for a pharmacy. 4) Pharmacy Fill: the lookup shows unit price and stock, plus a Filled badge with the order number. In the dialog, +/-, qty, price, add from the master search ('Dolo'), remove, and the total all work. App mode with delivery and no address shows a 400 toast. App mode with an address saves the quote, sends the rx_quoted alert and changes the button to 'Update price'. The customer then sees the quote at /me/care/prescription/<id> and accepts with COD (order placed), after which the Rx shows Filled. Counter mode with UPI: order delivered and paid, FEFO stock reduced, Filled badge, a second fill returns 409. Non-pharmacy partners get 403. 5) Partner forced password change: an unauthenticated visit to /service-partner/change-password goes to login. Login with password and OTP goes to change-password when the flag is set. The toasts for too short, mismatch, same-as-temporary and wrong current password all appear. Success goes to the dashboard (/service-partner/lab) and the flag becomes false; the next login goes straight to the dashboard. Admin reset sets the flag back to true. Regression: test_doctor_workspace_iter349.py passes 23/23. New file test_iter350_reminders_fill_history.py passes 11/11.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/service-partners/me/rx-fill/{eid} mode=app -> POST /api/me/care/prescriptions/{rid}/accept", "issue": "In app mode, medicine_id is dropped: QuoteLine has no medicine_id, and rx_accept builds the order items without it. When the patient accepts and pays in the app, pharmacy FEFO stock is never consumed. Verified: Dolo stock stayed at 40 after the app order. Counter mode does consume stock correctly."},
+      {"endpoint": "POST /api/service-partners/me/rx-fill/{eid} mode=counter", "issue": "The quantity is never checked against saleable stock. consume_fefo quietly takes whatever is available, so a counter sale can record qty 10 while only 3 are in stock, and stock and the order no longer match. Either return 400 when qty is greater than in_stock, or warn."},
+      {"endpoint": "POST /api/service-partners/me/rx-fill/{eid}", "issue": "Race condition: the status check (rx.status == 'ordered') and the later update_one are separate steps, not one atomic operation. Two counter fills at the same moment (or a counter fill while the customer is accepting) can both create orders. Use find_one_and_update with status $ne 'ordered' as the guard. Also, a second pharmacy can overwrite partner_id on an Rx that another pharmacy has already quoted."},
+      {"endpoint": "Partner auth (must_change_password)", "issue": "Only the frontend enforces the flag, through the redirect after OTP. A partner with must_change_password=true can open /service-partner/dashboard directly and keep using the temporary password. Optionally, have the backend gate /service-partners/me/* routes (except change-password) while the flag is true."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Customer accepts the app quote", "issue": "After the customer accepts, the old 'Price ready … Next: Accept to place the order' (rx_quoted) popup with its 'Review & pay' button still shows on /me/orders. It should be marked read or resolved once the quote is accepted.", "affected_selectors": ["[data-sonner-toast]", "customer alert popup"]}
+    ],
+    "design_issues": [
+      {"screen": "Reschedule dialog / follow-ups", "issues": ["The subtitle shows the raw ISO date ('currently 2026-12-17') and the success toast says 'Follow-up moved to 2026-12-28', while the table uses '17 Dec 2026'. Format these the same way.", "The 'Add Follow-up' dialog (fu-date) and the Rx builder follow-up date still use the browser's native date picker. Use the same shadcn Calendar there for consistency.", "The 'Missed' tab shows no count, while the other tabs do."]},
+      {"screen": "Visit history (Rx builder)", "issues": ["The vitals trend date shows ISO '2026-12-14', but the Rx cards show '14 Dec 2026'."]},
+      {"screen": "Pharmacy Rx lookup / Fill dialog", "issues": ["The medicine label repeats the strength: 'Dolo 650 650 mg', because the label() check is name.includes(strength) and '650' does not include '650 mg'.", "Price text in the unit price inputs (rxf-price-i) is light grey and low contrast.", "After a price is sent in app mode, the card only shows 'Update price'. Add a status chip such as 'Price sent ₹152 · awaiting patient'.", "A medicine added from the master search starts at unit price ₹0. Prefill it from pharmacy stock (the same logic as _price), or flag a ₹0 line before submitting."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter350_reminders_fill_history.py", "/app/backend/tests/test_doctor_workspace_iter349.py", "/app/backend/tests/_ui350.py", "/app/test_reports/pytest/iter350.xml"],
+  "action_items": [
+    "Carry medicine_id through the app-mode quote (QuoteLine) into the rx_accept order items, and consume FEFO stock when the app order is confirmed or delivered",
+    "Validate counter-fill qty against saleable stock (400, or a warning in the UI)",
+    "Make rx_fill atomic: guard with find_one_and_update and status $ne 'ordered'",
+    "Optional: enforce must_change_password on the backend",
+    "Resolve the rx_quoted customer alert after the quote is accepted",
+    "Cosmetic: fix the 'Dolo 650 650 mg' label, format dates consistently (dialog subtitle, toast, vitals), raise rxf-price contrast"
+  ],
+  "critical_code_review_comments": [
+    "care4_routes.rx_fill: the check-then-act on prescription status is not atomic, and there is no stock-quantity validation",
+    "care_routes.QuoteLine / rx_accept: medicine_id is lost, so app-paid Rx orders never reduce pharmacy inventory",
+    "service_partners_routes: must_change_password is only advisory (the token works fully without changing the password)",
+    "care4_routes.cron_followup_reminders: without X-Webhook-Id, the run_id falls back to fu-<date>, so a manual re-run that day returns duplicate (acceptable, since notify dedupe also covers it)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter350_reminders_fill_history.py", "/app/backend/tests/_ui350.py"],
+  "success_rate": {"backend": "100% (34/34 incl. regression)", "frontend": "100% of flows passed; minor design issues only"},
+  "test_credentials": "Doctor, pharmacy, lab and superadmin tokens via python3 /app/memory/mktoks.py. Customer token for Emer Test via core.create_customer_token(CID,'9000000002','tenant_rescigo_default'). Lab partner lab.test@rescigo.in / LabTest@123 was restored, with must_change_password=false.",
+  "seed_data_creation": "Temporary data only, all removed: TEST-DOC-350-* bookings for Emer Test, ERX-00023/00024 and their prescription mirrors, follow-ups, orders RSG-ORD-2026-000031/32, the related customer_alerts and TEST_350 cron_runs. Dolo stock (40) and partner_products stock (40) were restored. Dr. Vikram's doctor_schedules.settings was unset, back to how it was before the test. Note: the cron sweep also ran for real follow-ups due today or tomorrow (as allowed).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run test_iter350_reminders_fill_history.py, which is self-cleaning: it creates bookings for Emer Test (b6e7915f), finalises Dolo Rx, fills them, and restores stock and the lab password. To get through partner OTP, overwrite service_partner_login_otps.otp_hash for the latest challenge with core.hash_password('12345678'). The customer UI shows a location prompt (me-loc-prompt); click 'Skip for now' first. _ui350.py setup/teardown creates the UI data. ERX-00016 is already filled (order 26)."
+}

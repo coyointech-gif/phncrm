@@ -10,6 +10,14 @@ partnerApi.interceptors.request.use((cfg) => {
   return cfg;
 });
 
+partnerApi.interceptors.response.use((r) => r, (e) => {
+  const d = e?.response?.data?.detail;
+  if (e?.response?.status === 403 && typeof d === "string" && d.startsWith("PASSWORD_CHANGE_REQUIRED") && !window.location.pathname.endsWith("/change-password")) {
+    window.location.assign("/service-partner/change-password");
+  }
+  return Promise.reject(e);
+});
+
 export const setPartnerToken = (t) => localStorage.setItem(KEY, t);
 export const getPartnerToken = () => localStorage.getItem(KEY);
 export const clearPartnerToken = () => localStorage.removeItem(KEY);
@@ -18,5 +26,5 @@ export const isPartnerAuthed = () => !!localStorage.getItem(KEY);
 export function fmtPartnerErr(e) {
   const d = e?.response?.data?.detail;
   if (Array.isArray(d)) return d.map(x => x?.msg || JSON.stringify(x)).join("; ");
-  return d || e?.message || "Request failed";
+  return (typeof d === "string" ? d.replace(/^PASSWORD_CHANGE_REQUIRED: /, "") : d) || e?.message || "Request failed";
 }

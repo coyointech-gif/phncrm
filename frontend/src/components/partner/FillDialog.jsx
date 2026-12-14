@@ -6,7 +6,7 @@ import { MasterSearch } from "../../pages/partner_portal/PartnerStock";
 
 const inp = "h-9 px-2 rounded-lg border border-[#E5E7EB] text-sm";
 const rs = (n) => `₹${(+n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-const label = (m) => (m.strength && !m.name.includes(m.strength) ? `${m.name} ${m.strength}` : m.name);
+const label = (m) => (m.strength && !m.name.toLowerCase().includes(m.strength.split(" ")[0].toLowerCase()) ? `${m.name} ${m.strength}` : m.name);
 
 export const FillDialog = ({ rx, onClose, onDone }) => {
   const [lines, setLines] = useState(rx.items.map((m) => ({ name: label(m), medicine_id: m.medicine_id || null, qty: m.qty || 1, unit_price: m.unit_price || 0, in_stock: m.in_stock, dose: m.dose })));
@@ -19,9 +19,14 @@ export const FillDialog = ({ rx, onClose, onDone }) => {
   const upd = (i, p) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
   const sub = lines.reduce((s, l) => s + (+l.qty || 0) * (+l.unit_price || 0), 0);
   const total = sub + (ful === "delivery" ? +fee || 0 : 0);
-  const add = (m) => setLines([...lines, { name: label(m), medicine_id: m.id, qty: 1, unit_price: 0, in_stock: null }]);
+  const add = async (m) => {
+    let pr = { unit_price: 0, in_stock: null };
+    try { pr = (await partnerApi.get("/service-partners/me/rx-fill/price", { params: { medicine_id: m.id } })).data; } catch { /* price stays blank */ }
+    setLines((ls) => [...ls, { name: label(m), medicine_id: m.id, qty: 1, unit_price: pr.unit_price || 0, in_stock: pr.in_stock }]);
+  };
   const send = async () => {
     if (!lines.length) return toast.error("Add at least one medicine");
+    if (lines.some((l) => !(+l.unit_price > 0))) return toast.error("Set a price for every medicine");
     setBusy(true);
     try {
       const r = await partnerApi.post(`/service-partners/me/rx-fill/${rx.id}`, { mode, fulfilment: mode === "counter" ? "pickup" : ful, delivery_address: addr || null, delivery_fee: +fee || 0, payment_method: pay,
@@ -44,7 +49,7 @@ export const FillDialog = ({ rx, onClose, onDone }) => {
                 <input value={l.qty} onChange={(e) => upd(i, { qty: e.target.value.replace(/\D/g, "") })} onBlur={() => upd(i, { qty: Math.max(1, +l.qty || 1) })} className="w-12 text-center text-sm outline-none" aria-label="Quantity" data-testid={`rxf-qty-${i}`} />
                 <button type="button" onClick={() => upd(i, { qty: +l.qty + 1 })} className="w-8 h-9 grid place-items-center" aria-label="More" data-testid={`rxf-plus-${i}`}><Plus size={14} /></button>
               </div>
-              <label className="text-xs text-[#6B7280] flex items-center gap-1">₹<input type="number" min={0} value={l.unit_price} onChange={(e) => upd(i, { unit_price: e.target.value })} className={`${inp} w-24`} aria-label="Unit price" data-testid={`rxf-price-${i}`} /></label>
+              <label className="text-xs text-[#6B7280] flex items-center gap-1">₹<input type="number" min={0} value={l.unit_price} onChange={(e) => upd(i, { unit_price: e.target.value })} className={`${inp} w-24 text-[#111827] font-semibold ${+l.unit_price > 0 ? "" : "border-[#F59E0B] bg-[#FFFBEB]"}`} aria-label="Unit price" data-testid={`rxf-price-${i}`} /></label>
               <div className="w-20 text-right text-sm font-semibold">{rs(l.qty * l.unit_price)}</div>
               <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label="Remove" data-testid={`rxf-remove-${i}`}><Trash size={16} className="text-[#DC2626]" /></button>
             </div>

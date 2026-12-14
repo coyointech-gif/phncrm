@@ -6,6 +6,7 @@ import { AutoShell, Panel } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { MasterSearch } from "./PartnerStock";
 import { VisitHistory } from "../../components/partner/VisitHistory";
+import { DatePick } from "../../components/partner/DatePick";
 
 const TESTS = ["Complete Blood Count (CBC)", "Fasting Blood Sugar (FBS)", "HbA1c", "Lipid Profile", "Serum Creatinine", "Thyroid Profile (T3, T4, TSH)", "Liver Function Test", "Urine Routine", "ECG (Resting)", "Chest X-Ray (PA View)"];
 const FREQ = ["1-0-0", "0-0-1", "1-0-1", "1-1-1", "0-1-0", "SOS"];
@@ -115,7 +116,7 @@ export default function RxBuilder() {
             <Panel title="Doctor Advice" icon={ClipboardText} testid="rx-advice-panel">
               <div className="px-5 pb-4 space-y-2 text-[12.5px] font-semibold">
                 {[["lifestyle", "Lifestyle recommendations"], ["diet", "Dietary instructions"], ["precautions", "Precautions"], ["advice", "Special instructions"]].map(([k, l]) => <label key={k}>{l}<textarea rows={2} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} className={area} data-testid={`rx-${k}`} /></label>)}
-                <label>Follow-up date<input type="date" value={f.followup_date || ""} onChange={(e) => set({ followup_date: e.target.value })} className={inp} data-testid="rx-followup" /></label>
+                <label>Follow-up date<DatePick value={f.followup_date || ""} onChange={(v) => set({ followup_date: v })} testid="rx-followup" placeholder="No follow-up" className="w-full" /></label>
               </div>
             </Panel>
           </div>

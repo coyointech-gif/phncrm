@@ -757,7 +757,7 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
             "customer_phone": b.get("customer_phone"), "files": [], "erx_id": doc["id"], "patient_name": doc["patient_name"] or "Patient",
             "patient_age": doc["patient_age"], "loved_one_id": doc["loved_one_id"], "doctor_name": p["name"], "notes": body.diagnosis,
             "mode": "upload_only", "partner_id": None, "partner_name": None, "status": "draft", "order_id": None, "order_no": None,
-            "items": [{"name": m.name if (m.strength or "").replace(" ", "").lower() in m.name.replace(" ", "").lower() else f"{m.name} {m.strength or ''}".strip(), "qty": m.qty or 1, "days": m.days, "dose": m.dose} for m in body.medicines],
+            "items": [{"name": m.name if not m.strength or m.strength.split()[0].lower() in m.name.lower() else f"{m.name} {m.strength}", "qty": m.qty or 1, "days": m.days, "dose": m.dose} for m in body.medicines],
             "tests": body.tests, "reply_note": None, "quote_amount": None, "history": [{"status": "draft", "at": now_iso(), "by": "doctor"}],
             "created_at": now_iso(), "updated_at": now_iso()})
         if body.followup_date:
@@ -867,6 +867,7 @@ async def nearby_pharmacies(lat: Optional[float] = None, lng: Optional[float] = 
 
 class QuoteLine(BaseModel):
     name: str = Field(..., min_length=1, max_length=140)
+    medicine_id: Optional[str] = None
     qty: int = Field(1, ge=0, le=1000)
     unit_price: float = Field(0, ge=0)
     state: str = "ok"                   # ok | substituted | unavailable
@@ -932,7 +933,7 @@ async def rx_accept(rid: str, body: AcceptIn, cust: dict = Depends(get_current_c
         raise HTTPException(400, "Choose a pharmacy for this prescription first")
     from commerce_routes import _next_order_no
     q = rx["quote"]
-    items = [{"product_id": None, "name": i["name"], "type": "sale", "qty": i["qty"], "unit_price": i["unit_price"],
+    items = [{"product_id": None, "medicine_id": i.get("medicine_id"), "name": i["name"], "type": "sale", "qty": i["qty"], "unit_price": i["unit_price"],
               "line_total": round(i["qty"] * i["unit_price"], 2), "quote_state": i["state"], "original": i.get("original")}
              for i in q["items"] if i["state"] != "unavailable" and i["qty"] > 0]
     sub = round(sum(i["line_total"] for i in items), 2)
@@ -950,10 +951,18 @@ async def rx_accept(rid: str, body: AcceptIn, cust: dict = Depends(get_current_c
              "has_rental": False, "prescription": {"id": rx["id"], "rx_no": rx["rx_no"], "patient_name": rx["patient_name"],
                                                     "patient_age": rx.get("patient_age"), "doctor_name": rx["doctor_name"], "files": len(rx.get("files") or [])},
              "created_at": now_iso(), "updated_at": now_iso()}
+    r = await db.prescriptions.update_one({"id": rid, "status": "quoted"}, {"$set": {"status": "ordered", "order_id": oid, "order_no": no, "updated_at": now_iso()},
+                                                                       "$push": {"history": {"status": "ordered", "at": now_iso(), "by": "customer", "note": no}}})
+    if not r.modified_count:
+        raise HTTPException(409, "This prescription was already ordered")
     await db.partner_orders.insert_one(order)
     order.pop("_id", None)
-    await db.prescriptions.update_one({"id": rid}, {"$set": {"status": "ordered", "order_id": oid, "order_no": no, "updated_at": now_iso()},
-                                                   "$push": {"history": {"status": "ordered", "at": now_iso(), "by": "customer", "note": no}}})
+    await db.customer_alerts.update_many({"customer_id": cust["id"], "event": "rx_quoted", "ref_id": rid, "read_at": None},
+                                         {"$set": {"read_at": now_iso(), "popup_shown_at": now_iso()}})
+    from mdb_stock import consume_fefo
+    for i in items:
+        if i.get("medicine_id"):
+            await consume_fefo(pid, i["medicine_id"], i["qty"], oid)
     return order
 
 

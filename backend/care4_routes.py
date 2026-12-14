@@ -530,8 +530,8 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
             continue
         if kind == "pharmacy":
             items = [{**m, **(await _price(p["id"], m))} for m in items]
-        mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1})
-        out.append({"fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"], "order_no": (mirror or {}).get("order_no"),
+        mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1, "quote_amount": 1})
+        out.append({"quote_amount": (mirror or {}).get("quote_amount"), "fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"], "order_no": (mirror or {}).get("order_no"),
                     "id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
                     "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "followup_date": e.get("followup_date")})
     await db.audit_logs.insert_one({"id": new_id(), "tenant_id": p["tenant_id"], "user_id": ctx["user"].get("id"), "action": "rx.lookup", "target": cust["id"],
@@ -550,6 +550,11 @@ async def _price(pid, m):
     pr = await db.partner_products.find_one({"partner_id": pid, "is_active": True, **({"mdb_medicine_id": mid} if mid else {"name": {"$regex": "^" + re.escape(m.get("name") or "-"), "$options": "i"}})},
                                            {"_id": 0, "price": 1, "stock": 1})
     return {"unit_price": (pr or {}).get("price") or 0, "in_stock": (pr or {}).get("stock")}
+
+
+@router.get("/service-partners/me/rx-fill/price")
+async def fill_price(medicine_id: str, ctx=Depends(get_current_partner)):
+    return await _price(ctx["partner"]["id"], {"medicine_id": medicine_id})
 
 
 class FillLine(BaseModel):
@@ -586,14 +591,24 @@ async def rx_fill(eid: str, body: FillIn, ctx=Depends(get_current_partner)):
         raise HTTPException(404, "Prescription not found")
     if rx["status"] == "ordered":
         raise HTTPException(409, f"Already filled — order {rx.get('order_no')}")
+    if body.mode == "counter":
+        from mdb_stock import saleable_qty
+        for i in body.items:
+            if i.medicine_id and (have := await saleable_qty(p["id"], i.medicine_id)) < i.qty:
+                raise HTTPException(400, f"Only {have} of {i.name} in stock — lower the quantity or remove it")
     if body.mode == "app" and body.fulfilment == "delivery" and not (body.delivery_address or "").strip():
         raise HTTPException(400, "Add the delivery address")
     fee = body.delivery_fee if body.fulfilment == "delivery" else 0
-    await db.prescriptions.update_one({"id": rx["id"]}, {"$set": {"partner_id": p["id"], "partner_name": p["name"], "fulfilment": body.fulfilment,
-                                                                   "delivery_address": body.delivery_address, "updated_at": now_iso()}})
+    oid = new_id()
+    lock = {"partner_id": p["id"], "partner_name": p["name"], "fulfilment": body.fulfilment, "delivery_address": body.delivery_address, "updated_at": now_iso()}
+    if body.mode == "counter":
+        lock.update(status="ordered", order_id=oid)
+    r = await db.prescriptions.update_one({"id": rx["id"], "status": {"$ne": "ordered"}}, {"$set": lock})
+    if not r.modified_count:
+        raise HTTPException(409, "This prescription was just filled")
     rx.update(partner_id=p["id"], partner_name=p["name"], fulfilment=body.fulfilment, delivery_address=body.delivery_address)
     if body.mode == "app":
-        q = QuoteIn(items=[QuoteLine(name=i.name, qty=i.qty, unit_price=i.unit_price) for i in body.items], delivery_fee=fee, note=body.note)
+        q = QuoteIn(items=[QuoteLine(name=i.name, medicine_id=i.medicine_id, qty=i.qty, unit_price=i.unit_price) for i in body.items], delivery_fee=fee, note=body.note)
         r = await _save_quote(rx, q, p["name"])
         return {"mode": "app", "total": r["total"], "prescription_id": rx["id"]}
     cust = await db.customers.find_one({"id": e["customer_id"]}, {"_id": 0, "id": 1, "name": 1, "phone": 1})
@@ -601,7 +616,7 @@ async def rx_fill(eid: str, body: FillIn, ctx=Depends(get_current_partner)):
               "line_total": round(i.qty * i.unit_price, 2)} for i in body.items]
     sub = round(sum(i["line_total"] for i in items), 2)
     total = round(sub + fee, 2)
-    oid, no = new_id(), await _next_order_no(p["tenant_id"])
+    no = await _next_order_no(p["tenant_id"])
     by = ctx["user"].get("id")
     order = {"id": oid, "order_no": no, "tenant_id": p["tenant_id"], "partner_id": p["id"], "partner_name": p["name"], "partner_category": p.get("category"),
              "partner_subcategory": p.get("subcategory"), "customer_id": cust["id"], "customer_name": cust.get("name") or cust.get("phone"), "customer_phone": cust.get("phone"),

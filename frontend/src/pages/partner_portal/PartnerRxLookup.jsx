@@ -36,9 +36,10 @@ export default function PartnerRxLookup() {
               extra={<div className="flex items-center gap-3"><span className="text-sm text-[#6B7280]">Dr. {(r.doctor_name || "").replace(/^Dr\.?\s*/i, "")}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>
                 {d.kind === "pharmacy" && (r.fill_status === "ordered"
                   ? <span className="px-2 py-1 rounded-md bg-[#DCFCE7] text-[#15803D] text-xs font-bold" data-testid={`rxl-filled-${r.rx_no}`}>Filled · {r.order_no}</span>
-                  : <button type="button" onClick={() => setFill(r)} className="h-9 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid={`rxl-fill-${r.rx_no}`}>{r.fill_status === "quoted" && r.filled_here ? "Update price" : "Fill"}</button>)}</div>}>
+                  : <>{r.fill_status === "quoted" && r.filled_here && <span className="px-2 py-1 rounded-md bg-[#FEF3C7] text-[#B45309] text-xs font-bold" data-testid={`rxl-quoted-${r.rx_no}`}>Price sent ₹{r.quote_amount} · awaiting patient</span>}
+                  <button type="button" onClick={() => setFill(r)} className="h-9 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid={`rxl-fill-${r.rx_no}`}>{r.fill_status === "quoted" && r.filled_here ? "Update price" : "Fill"}</button></>)}</div>}>
               <table className="w-full text-sm mx-2 mb-3"><tbody>
-                {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.strength && !m.name.includes(m.strength) ? `${m.name} ${m.strength}` : m.name}</td>
+                {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.strength && !m.name.toLowerCase().includes(m.strength.split(" ")[0].toLowerCase()) ? `${m.name} ${m.strength}` : m.name}</td>
                   {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td><td className="px-3 text-[#6B7280]">{m.unit_price ? `₹${m.unit_price}` : ""}</td></>}</tr>)}
               </tbody></table>
             </Panel>

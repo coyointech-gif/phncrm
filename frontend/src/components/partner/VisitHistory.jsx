@@ -17,7 +17,7 @@ const RxCard = ({ r, onRepeat, canRepeat }) => {
         <CaretDown size={14} className={`mt-1 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && <div className="mt-2 text-xs space-y-1.5">
-        {(r.medicines || []).map((m, i) => <div key={i} className="flex gap-2"><Prescription size={13} className="text-[#E11D2A] mt-0.5" /><span><b>{m.name}</b> {m.strength && !m.name.includes(m.strength) ? m.strength : ""} · {m.dose} · {m.days ? `${m.days} days` : ""}</span></div>)}
+        {(r.medicines || []).map((m, i) => <div key={i} className="flex gap-2"><Prescription size={13} className="text-[#E11D2A] mt-0.5" /><span><b>{m.name}</b> {m.strength && !m.name.toLowerCase().includes(m.strength.split(" ")[0].toLowerCase()) ? m.strength : ""} · {m.dose} · {m.days ? `${m.days} days` : ""}</span></div>)}
         {!!(r.tests || []).length && <div className="text-[#2563EB]">Tests: {r.tests.join(", ")}</div>}
         {r.advice && <div className="text-[#4B5563]">Advice: {r.advice}</div>}
         {canRepeat && !!(r.medicines || []).length && <button type="button" onClick={() => onRepeat(r.medicines)} className="mt-1 h-8 px-3 rounded-lg border border-[#E11D2A] text-[#E11D2A] font-semibold inline-flex items-center gap-1" data-testid={`vh-repeat-${r.id}`}><ArrowCounterClockwise size={13} />Repeat these medicines</button>}
@@ -44,7 +44,7 @@ export const VisitHistory = ({ bid, onRepeat, canRepeat }) => {
           <div className="overflow-x-auto" data-testid="vh-vitals">
             <div className="text-xs font-semibold text-[#6B7280] mb-1 inline-flex items-center gap-1"><Heartbeat size={14} />Vitals trend</div>
             {vit.length ? <table className="w-full text-xs"><thead className="text-[#6B7280]"><tr><th className="text-left py-1">Date</th>{VITALS.map(([, l]) => <th key={l} className="text-left px-1">{l}</th>)}</tr></thead>
-              <tbody>{vit.map((v) => <tr key={v.booking_id} className="border-t" data-testid={`vh-vital-${v.booking_id}`}><td className="py-1.5">{v.date}</td>{VITALS.map(([k]) => <td key={k} className="px-1">{v[k] ?? "—"}</td>)}</tr>)}</tbody></table>
+              <tbody>{vit.map((v) => <tr key={v.booking_id} className="border-t" data-testid={`vh-vital-${v.booking_id}`}><td className="py-1.5 whitespace-nowrap">{fmt(v.date)}</td>{VITALS.map(([k]) => <td key={k} className="px-1">{v[k] ?? "—"}</td>)}</tr>)}</tbody></table>
               : <div className="text-sm text-[#9CA3AF]">No earlier vitals recorded.</div>}
           </div>
         </div>

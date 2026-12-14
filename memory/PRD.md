@@ -14047,3 +14047,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Walk-in finalise with phone auto-creates health_only customer + MR and links Rx to their app.
 - Tested: 23/23 backend pytest (tests/test_doctor_workspace_iter349.py), frontend flows verified.
 - Backlog: replace window.prompt reschedule with dialog; custom date/time pickers; schedule follow-up sweep via cron.
+
+## 2026-12-14 — Reminders, rescheduling, pharmacy fill, visit history, partner password fix
+- Daily follow-up reminders: platform cron `followup-reminders` 8:00 AM IST → POST /api/cron/followup-reminders (in-app alerts for follow-ups due today/tomorrow, once per day, respects doctor toggle).
+- Calendar date pickers (DatePick, ReschedDialog with quick +1w/+2w/+1m/+3m) for reschedule, add follow-up, Rx follow-up.
+- Pharmacy Fill from Rx lookup: editable lines (qty +/-, price, add from master, remove), two modes — send price to patient app (quote → accept & pay) or counter sale (paid cash/UPI/card, FEFO stock deducted, stock check, atomic, 409 on refill). App-accepted orders also deduct stock.
+- Patient Visit History in Rx builder: past prescriptions (all doctors in tenant) + vitals trend, "Repeat these medicines".
+- Partner first-login: /service-partner/change-password page added (was 404). Only admin-reset accounts are forced; backend blocks other partner APIs until changed.
+- Tested: iteration_350 (34/34 backend, frontend flows pass); follow-up fixes re-verified via pytest 34/34.
