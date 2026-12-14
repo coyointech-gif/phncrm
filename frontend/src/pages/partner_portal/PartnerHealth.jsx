@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from "react";
 import { AutoShell } from "../../components/partner/PartnerShell";
+import { LabReportPanel } from "../../components/partner/LabReportPanel";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -642,25 +643,6 @@ function BookingDetail({ booking, kind, onClose, onChanged }) {
     setBusy(false);
   };
 
-  const uploadReport = async (file) => {
-    if (!file) return;
-    if (file.size > 8 * 1024 * 1024) { toast.error("File too large (max 8 MB)"); return; }
-    setBusy(true);
-    try {
-      const reader = new FileReader();
-      const dataUrl = await new Promise((res, rej) => {
-        reader.onload = () => res(reader.result);
-        reader.onerror = rej;
-        reader.readAsDataURL(file);
-      });
-      await partnerApi.post(`/service-partners/me/health-bookings/${booking.id}/lab-report`,
-                              { file_name: file.name, content_base64: String(dataUrl) });
-      toast.success("Report uploaded");
-      onChanged();
-    } catch (e) { toast.error(fmtPartnerErr(e)); }
-    setBusy(false);
-  };
-
   const d = booking.details || {};
 
   return (
@@ -714,27 +696,7 @@ function BookingDetail({ booking, kind, onClose, onChanged }) {
           ))}
         </div>
 
-        {kind === "lab" && (
-          <div className="mt-4">
-            <div className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780] mb-2">Upload report (PDF / image)</div>
-            <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-[#0B2B66] text-white text-xs cursor-pointer hover:bg-[#1A4080]">
-              <UploadSimple size={12}/> Choose file…
-              <input type="file" accept="application/pdf,image/*" hidden data-testid="lab-report-upload"
-                      onChange={e => uploadReport(e.target.files?.[0])}/>
-            </label>
-            {(booking.reports || []).length > 0 && (
-              <ul className="mt-3 text-xs space-y-1">
-                {booking.reports.map(r => (
-                  <li key={r.id} className="flex items-center gap-2">
-                    <FileText size={12} color="#2D5A27"/>
-                    <span>{r.file_name}</span>
-                    <span className="text-[#8A8780]">· {new Date(r.uploaded_at).toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        {kind === "lab" && <LabReportPanel booking={booking} onChanged={onChanged} />}
       </div>
     </Modal>
   );

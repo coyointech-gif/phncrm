@@ -1357,7 +1357,7 @@ async def cust_list_my_bookings(type: Optional[str] = None,
     # Don't leak full base64 in list view
     for r in rows:
         for rep in r.get("reports", []) or []:
-            rep.pop("content_base64", None)
+            rep.pop("content_base64", None); rep.pop("path", None); rep.pop("branded_path", None)
     return {"bookings": rows}
 
 
@@ -1371,7 +1371,7 @@ async def cust_get_my_booking(bid: str,
         raise HTTPException(404, "Booking not found")
     # Strip report payloads in detail view too — fetch via dedicated route
     for rep in b.get("reports", []) or []:
-        rep.pop("content_base64", None)
+        rep.pop("content_base64", None); rep.pop("path", None); rep.pop("branded_path", None)
     return b
 
 

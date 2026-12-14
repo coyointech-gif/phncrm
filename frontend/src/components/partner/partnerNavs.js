@@ -1,4 +1,4 @@
-import { CalendarDots, ArrowsClockwise, SealCheck, MagnifyingGlass, ShieldCheck, Pill, Wheelchair, IdentificationCard, Globe, UserCircle, House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask, Money } from "@phosphor-icons/react";
+import { CalendarDots, ArrowsClockwise, SealCheck, MagnifyingGlass, ShieldCheck, Pill, Wheelchair, IdentificationCard, Globe, UserCircle, House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask, Money, Receipt } from "@phosphor-icons/react";
 
 export const doctorNav = (d) => d?.role === "op_desk"
   ? [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/care/queue", label: "Patient Queue", icon: Users }]
@@ -12,16 +12,16 @@ export const doctorNav = (d) => d?.role === "op_desk"
      { to: "/service-partner/health", label: "Practice Settings", icon: Gear },
      { to: "/service-partner/care/staff", label: "Staff Management", icon: UserPlus },
      { to: "/service-partner/orders", label: "Orders", icon: Storefront },
-     { to: "/service-partner/takings", label: "Daily Takings", icon: Money },
+     { to: "/service-partner/takings", label: "Daily Takings", icon: Money }, { to: "/service-partner/billing", label: "Billing Counter", icon: Receipt },
      { to: "/service-partner/website", label: "Website & Domain", icon: Globe },
      { to: "/service-partner/compliance", label: "Verification & Documents", icon: ShieldCheck },
      { to: "/service-partner/profile", label: "My Profile", icon: UserCircle }];
 
-export const pharmacyNav = [{ to: "/service-partner/rx-quotes", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/rx-lookup", label: "Patient Prescriptions", icon: MagnifyingGlass }, { to: "/service-partner/orders", label: "Order Management", icon: Package }, { to: "/service-partner/takings", label: "Daily Takings", icon: Money },
+export const pharmacyNav = [{ to: "/service-partner/rx-quotes", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/rx-lookup", label: "Patient Prescriptions", icon: MagnifyingGlass }, { to: "/service-partner/orders", label: "Order Management", icon: Package }, { to: "/service-partner/takings", label: "Daily Takings", icon: Money }, { to: "/service-partner/billing", label: "Billing Counter", icon: Receipt },
   { to: "/service-partner/stock", label: "Medicine Stock", icon: Pill }, { to: "/service-partner/listings", label: "Shop Listings", icon: Cube }, { to: "/service-partner/compliance", label: "Verification & Documents", icon: ShieldCheck }, { to: "/service-partner/deliveries", label: "Deliveries", icon: Truck }, { to: "/service-partner/website", label: "Website & Domain", icon: Globe }, { to: "/service-partner/profile", label: "Business Profile", icon: Gear }];
 
 export const labNav = [{ to: "/service-partner/lab", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/rx-lookup", label: "Patient Prescriptions", icon: MagnifyingGlass }, { to: "/service-partner/health", label: "Test Requests", icon: ClipboardText },
-  { to: "/service-partner/listings", label: "Lab Tests", icon: Flask }, { to: "/service-partner/takings", label: "Daily Takings", icon: Money }, { to: "/service-partner/orders", label: "Orders", icon: ClipboardText }, { to: "/service-partner/compliance", label: "Verification & Documents", icon: ShieldCheck }, { to: "/service-partner/website", label: "Website & Domain", icon: Globe }, { to: "/service-partner/profile", label: "Business Profile", icon: Gear }];
+  { to: "/service-partner/listings", label: "Lab Tests", icon: Flask }, { to: "/service-partner/takings", label: "Daily Takings", icon: Money }, { to: "/service-partner/billing", label: "Billing Counter", icon: Receipt }, { to: "/service-partner/orders", label: "Orders", icon: ClipboardText }, { to: "/service-partner/compliance", label: "Verification & Documents", icon: ShieldCheck }, { to: "/service-partner/website", label: "Website & Domain", icon: Globe }, { to: "/service-partner/profile", label: "Business Profile", icon: Gear }];
 
 export const genericNav = (p) => [
   { to: "/service-partner/dashboard", label: "Dashboard", icon: House, end: true },

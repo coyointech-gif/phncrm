@@ -163,24 +163,27 @@ async def save_clinical(bid: str, body: VitalsIn, ctx: dict = Depends(doctor_onl
 
 
 # ───────────────────────── e-Rx PDF
-def _rx_pdf(d: dict) -> bytes:
+def _rx_pdf(d: dict, brand: dict) -> bytes:
+    from brand_pdf import page_cb, HEADER_SPACE
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib.units import cm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-    red = colors.HexColor("#B91C1C")
     ss = getSampleStyleSheet()
     sm = ss["BodyText"].clone("sm", fontSize=9, leading=12)
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=1.6 * cm, rightMargin=1.6 * cm, topMargin=1.4 * cm, bottomMargin=1.6 * cm, title=d["rx_no"])
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=1.6 * cm, rightMargin=1.6 * cm, topMargin=HEADER_SPACE, bottomMargin=1.8 * cm, title=d["rx_no"])
     c = d.get("clinic") or {}
-    head = Table([[Paragraph(f"<b><font size=14>{d.get('doctor_name')}</font></b><br/>{d.get('doctor_qualifications') or ''} {('· ' + d['specialty']) if d.get('specialty') else ''}"
+    q = d.get("doctor_qualifications") or ""
+    if isinstance(q, list):
+        q = ", ".join(x.get("degree", "") if isinstance(x, dict) else str(x) for x in q if x)
+    head = Table([[Paragraph(f"<b><font size=14>{d.get('doctor_name')}</font></b><br/>{q} {('· ' + d['specialty']) if d.get('specialty') else ''}"
                              f"<br/>Reg. No: {d.get('registration_no') or '—'}", sm),
                    Paragraph(f"<b>{c.get('name') or ''}</b><br/>{c.get('address') or ''}<br/>{c.get('phone') or ''}"
                              + ("<br/><font color='#B91C1C'><b>TELECONSULTATION</b></font>" if d.get("teleconsult") else ""), sm)]],
                  colWidths=[9.5 * cm, 8.3 * cm])
-    head.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, 0), 2, red), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
+    head.setStyle(TableStyle([("BOTTOMPADDING", (0, 0), (-1, 0), 8), ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#E5E7EB")), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
     el = [head, Spacer(1, 8),
           Paragraph(f"Patient: <b>{d.get('patient_name') or '—'}</b>{(', ' + str(d['patient_age']) + 'y') if d.get('patient_age') else ''}"
                     f" &nbsp;&nbsp; Rx: {d['rx_no']} &nbsp;&nbsp; Date: {str(d.get('created_at'))[:10]}", sm), Spacer(1, 6)]
@@ -191,7 +194,7 @@ def _rx_pdf(d: dict) -> bytes:
         if d.get(k):
             el.append(Paragraph(f"<b>{l}:</b> {d[k]}", sm))
     if d.get("medicines"):
-        rows = [["Rx", "Dose", "Food", "Days", "Qty"]] + [[f"{m.get('name')} {m.get('strength') or ''}", m.get("dose") or "", m.get("food") or "",
+        rows = [["Rx", "Dose", "Food", "Days", "Qty"]] + [[m.get("name") if not m.get("strength") or str(m["strength"]).split()[0].lower() in str(m.get("name")).lower() else f"{m.get('name')} {m['strength']}", m.get("dose") or "", m.get("food") or "",
                                                           m.get("days") or "", m.get("qty") or ""] for m in d["medicines"]]
         t = Table(rows, colWidths=[8 * cm, 2.6 * cm, 2.6 * cm, 2.2 * cm, 2.4 * cm])
         t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#FDECEC")), ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#DDDDDD")),
@@ -204,12 +207,13 @@ def _rx_pdf(d: dict) -> bytes:
     if d.get("followup_date"):
         el.append(Paragraph(f"<b>Follow-up:</b> {d['followup_date']}", sm))
     el += [Spacer(1, 40), Paragraph(f"<para alignment='right'>Digitally signed<br/><b>{d.get('doctor_name')}</b></para>", sm)]
-    doc.build(el)
+    doc.build(el, onFirstPage=page_cb(brand), onLaterPages=page_cb(brand))
     return buf.getvalue()
 
 
-def _pdf_resp(d: dict) -> Response:
-    return Response(_rx_pdf(d), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}.pdf"'})
+async def _pdf_resp(d: dict) -> Response:
+    from brand_pdf import get_brand
+    return Response(_rx_pdf(d, await get_brand(d.get("doctor_id"))), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}.pdf"'})
 
 
 @cust_router.get("/rx/{eid}/pdf")
@@ -217,7 +221,7 @@ async def cust_rx_pdf(eid: str, cust: dict = Depends(get_current_customer)):
     d = await db.e_prescriptions.find_one({"id": eid, "customer_id": cust["id"]}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Prescription not found")
-    return _pdf_resp(d)
+    return await _pdf_resp(d)
 
 
 @partner_router.get("/rx/{eid}/pdf")
@@ -225,7 +229,7 @@ async def doc_rx_pdf(eid: str, ctx: dict = Depends(doctor_only)):
     d = await db.e_prescriptions.find_one({"id": eid, "doctor_id": ctx["partner"]["id"]}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Prescription not found")
-    return _pdf_resp(d)
+    return await _pdf_resp(d)
 
 
 # ───────────────────────── health timeline + share

@@ -237,6 +237,7 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
     vehicle_class: editing?.vehicle_class || "",
     equipment_list: editing?.equipment_list || [],
     subscription_plan_id: editing?.subscription_plan_id || "",
+    branding_mode: editing?.branding_mode || "co_brand",
     admin_login_email: "",
     admin_login_name: "",
   }));
@@ -472,6 +473,12 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
           <Field label="Highlight" testid="f-highlight" hint="e.g. Wide range of medicines">
             <input value={form.highlight_text || ""} onChange={e => setForm({...form, highlight_text: e.target.value})}
                     data-testid="f-highlight-input" className={inputCls}/>
+          </Field>
+          <Field label="Prescription, report & bill branding (plan)" testid="f-branding" hint="Standard: Rescigo + partner logo. Premium: partner logo with a Powered-by-Rescigo footer">
+            <select value={form.branding_mode} onChange={e => setForm({...form, branding_mode: e.target.value})} data-testid="f-branding-select" className={inputCls}>
+              <option value="co_brand">Standard — Rescigo Health + partner logo</option>
+              <option value="partner_footer">Premium — partner logo, Rescigo footer</option>
+            </select>
           </Field>
         </Section>
 

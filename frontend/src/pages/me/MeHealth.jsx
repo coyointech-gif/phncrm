@@ -1017,6 +1017,11 @@ function BookingRow({ b, reload }) {
   };
 
   const downloadReport = async (rep) => {
+    if (rep.mime) {
+      try { const { data } = await custApi.get(`/me/health/bookings/${b.id}/reports/${rep.id}/pdf`, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); }
+      catch (e) { toast.error("Couldn't open the report"); }
+      return;
+    }
     try {
       const r = await custApi.get(`/me/health/bookings/${b.id}/reports/${rep.id}/file`);
       const link = document.createElement("a");

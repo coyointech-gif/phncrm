@@ -470,7 +470,7 @@ async def visit_history(bid: str, ctx=Depends(doctor_only)):
         raise HTTPException(404, "Consultation not found")
     cid = b.get("customer_id")
     if not cid:
-        return {"prescriptions": [], "vitals": []}
+        return {"prescriptions": [], "vitals": [], "lab_results": [], "lab_reports": [], "customer_id": None}
     rx = await db.e_prescriptions.find({"customer_id": cid, "tenant_id": b["tenant_id"], "booking_id": {"$ne": bid}},
                                        {"_id": 0, "id": 1, "rx_no": 1, "doctor_name": 1, "doctor_id": 1, "diagnosis": 1, "complaints": 1, "medicines": 1, "tests": 1, "advice": 1, "followup_date": 1, "created_at": 1}
                                        ).sort("created_at", -1).to_list(20)
@@ -481,7 +481,8 @@ async def visit_history(bid: str, ctx=Depends(doctor_only)):
                                            {"_id": 0, "id": 1, "no": 1, "details.vitals": 1, "details.slot_date": 1, "created_at": 1}).sort("created_at", -1).limit(15):
         vit.append({"booking_id": v["id"], "no": v.get("no"), "date": (v.get("details") or {}).get("slot_date") or v["created_at"][:10],
                     "current": v["id"] == bid, **{k: x for k, x in v["details"]["vitals"].items() if k != "at"}})
-    return {"prescriptions": rx, "vitals": vit}
+    from care6_routes import lab_history
+    return {"prescriptions": rx, "vitals": vit, "customer_id": cid, **await lab_history(cid, b["tenant_id"])}
 
 
 @router.put("/service-partners/me/care/consults/{bid}/rx-draft")

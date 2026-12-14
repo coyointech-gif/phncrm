@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { format, subDays, parseISO } from "date-fns";
-import { Money, Storefront, DeviceMobile, Bank, Receipt, Scales } from "@phosphor-icons/react";
+import { Money, Storefront, DeviceMobile, Bank, Receipt, Scales, FileArrowDown } from "@phosphor-icons/react";
 import { AutoShell, Panel, Stat } from "../../components/partner/PartnerShell";
 import { DatePick, istToday } from "../../components/partner/DatePick";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
@@ -17,6 +17,30 @@ const Lines = ({ data, keys, testid }) => (
       </div>))}
   </div>
 );
+
+const months = () => { const out = []; const [y, m] = istToday().split("-").map(Number); for (let i = 0; i < 12; i++) { const d = new Date(y, m - 1 - i, 1); out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); } return out; };
+
+const Statement = () => {
+  const [month, setMonth] = useState(istToday().slice(0, 7));
+  const [s, setS] = useState(null);
+  useEffect(() => { partnerApi.get("/service-partners/me/statement", { params: { month } }).then((r) => setS(r.data)).catch(() => setS(null)); }, [month]);
+  const pdf = async () => {
+    try { const { data } = await partnerApi.get("/service-partners/me/statement.pdf", { params: { month }, responseType: "blob" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = `Rescigo-statement-${month}.pdf`; a.click(); } catch { /* shown below */ }
+  };
+  return (
+    <Panel title="Monthly payout statement" icon={FileArrowDown} testid="tk-statement" className="mt-4"
+      extra={<div className="flex gap-2"><select value={month} onChange={(e) => setMonth(e.target.value)} className="h-10 px-3 rounded-xl border text-sm" data-testid="tk-st-month">
+        {months().map((m) => <option key={m} value={m}>{format(parseISO(`${m}-01`), "MMMM yyyy")}</option>)}</select>
+        <button type="button" onClick={pdf} className="h-10 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold inline-flex items-center gap-1" data-testid="tk-st-download"><FileArrowDown size={16} />Download PDF</button></div>}>
+      {s && <div className="px-5 pb-4 grid sm:grid-cols-3 lg:grid-cols-6 gap-3 text-sm">
+        {[["Collected", rs(s.totals.gross)], ["Fees", rs(s.totals.commission + s.totals.gst + s.totals.gateway_fee)], ["Your earnings", rs(s.totals.partner_net)],
+          ["Settlement", `${s.settlement < 0 ? "− " : ""}${rs(Math.abs(s.settlement))}`], ["Settled", rs(s.settled)], [s.balance < 0 ? "Balance you owe" : "Balance due to you", rs(Math.abs(s.balance))]].map(([l, v]) => (
+          <div key={l} className="rounded-xl bg-[#F9FAFB] p-3" data-testid={`tk-st-${l.toLowerCase().replace(/\W+/g, "-")}`}><div className="text-xs text-[#6B7280]">{l}</div><div className="font-bold text-base">{v}</div></div>))}
+      </div>}
+    </Panel>
+  );
+};
 
 export default function PartnerTakings() {
   const [day, setDay] = useState(istToday());
@@ -68,6 +92,7 @@ export default function PartnerTakings() {
             </div>
           </div>
         </Panel>
+        <Statement />
         <Panel title={`Transactions (${d.rows.length})`} icon={Receipt} testid="tk-rows" className="mt-4">
           <div className="overflow-x-auto px-2 pb-3">
             <table className="w-full text-sm"><thead className="text-xs text-[#6B7280]"><tr>{["Time", "Ref", "Patient", "Where", "Method", "Amount", "Fees", "Your share"].map((h) => <th key={h} className="text-left px-3 py-2">{h}</th>)}</tr></thead>

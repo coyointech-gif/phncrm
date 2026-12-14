@@ -52,9 +52,14 @@ async def takings(day: Optional[str] = None, days: int = 1, ctx=Depends(get_curr
         raise HTTPException(403, "Only the owner can see takings")
     day = day or datetime.now(IST).date().isoformat()
     try:
-        lo, hi = _day_range(day, max(1, min(days, 31)))
+        _day_range(day, 1)
     except ValueError:
         raise HTTPException(400, "Use a YYYY-MM-DD date")
+    return await compute_takings(p, day, days)
+
+
+async def compute_takings(p: dict, day: str, days: int = 1) -> dict:
+    lo, hi = _day_range(day, max(1, min(days, 31)))
     early = (datetime.fromisoformat(lo) - timedelta(days=60)).isoformat()
     txns = []
     async for o in db.partner_orders.find({"partner_id": p["id"], "payment_status": "paid", "status": {"$nin": ["cancelled", "rejected"]}, "created_at": {"$gte": early}},
@@ -67,17 +72,20 @@ async def takings(day: Optional[str] = None, days: int = 1, ctx=Depends(get_curr
         ch, m, at = _txn_booking(b)
         txns.append({"ref": b["no"], "kind": b.get("type"), "who": (b.get("details") or {}).get("patient_name"), "rx_no": (b.get("details") or {}).get("erx_no"),
                      "amount": float(b.get("amount") or 0), "channel": ch, "method": m, "at": at})
+    async for pb in db.pos_bills.find({"partner_id": p["id"], "status": "paid", "created_at": {"$gte": early}}, {"_id": 0, "bill_no": 1, "total": 1, "payment_method": 1, "created_at": 1, "customer_name": 1}):
+        txns.append({"ref": pb["bill_no"], "kind": "pos", "who": pb.get("customer_name"), "rx_no": None, "amount": float(pb["total"]), "channel": "counter", "method": pb["payment_method"], "at": pb["created_at"]})
     txns = [t for t in txns if lo <= t["at"] < hi and t["amount"] > 0]
     tot = {"gross": 0.0, "commission": 0.0, "gst": 0.0, "gateway_fee": 0.0, "partner_net": 0.0, "owed_to_partner": 0.0, "owed_by_partner": 0.0}
     by = {"counter": {"cash": 0.0, "upi": 0.0, "card": 0.0}, "app": {"upi": 0.0, "card": 0.0, "wallet": 0.0, "netbanking": 0.0, "online": 0.0}}
     for t in txns:
-        m = await money_split(p["tenant_id"], p, t["amount"], t["channel"] == "app")
+        m = ({"gross": t["amount"], "commission": 0.0, "gst": 0.0, "gateway_fee": 0.0, "partner_net": t["amount"]} if t["kind"] == "pos"
+             else await money_split(p["tenant_id"], p, t["amount"], t["channel"] == "app"))
         t.update(commission=m["commission"], gst=m["gst"], gateway_fee=m["gateway_fee"], partner_net=m["partner_net"])
         for k in ("gross", "commission", "gst", "gateway_fee", "partner_net"):
             tot[k] += m[k]
         if t["channel"] == "app":
             tot["owed_to_partner"] += m["partner_net"]
-        else:
+        elif t["kind"] != "pos":
             tot["owed_by_partner"] += m["commission"] + m["gst"]
         by[t["channel"]][t["method"]] = by[t["channel"]].get(t["method"], 0) + t["amount"]
     merged = {"cash": by["counter"]["cash"], "upi": by["counter"]["upi"] + by["app"]["upi"], "card": by["counter"]["card"] + by["app"]["card"],

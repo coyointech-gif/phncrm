@@ -105,12 +105,14 @@ class PartnerCreate(BaseModel):
     delivery_time_text: Optional[str] = Field(default=None, max_length=40)
     offer_text: Optional[str] = Field(default=None, max_length=80)
     highlight_text: Optional[str] = Field(default=None, max_length=80)
+    branding_mode: str = Field(default="co_brand", pattern="^(co_brand|partner_footer)$")
     # Initial login user
     admin_login_email: Optional[EmailStr] = None  # default = partner email
     admin_login_name: Optional[str] = None
 
 
 class PartnerUpdate(BaseModel):
+    branding_mode: Optional[str] = Field(default=None, pattern="^(co_brand|partner_footer)$")
     name: Optional[str] = None
     business_name: Optional[str] = None
     phone: Optional[str] = None
@@ -316,6 +318,7 @@ async def admin_create_partner(body: PartnerCreate,
         "hours_close": body.hours_close,
         "days_open": body.days_open,
         "subscription_plan_id": body.subscription_plan_id,
+        "branding_mode": body.branding_mode,
         "delivery_rate_per_km": body.delivery_rate_per_km if body.delivery_rate_per_km is not None else 30.0,
         "min_order_amount": body.min_order_amount if body.min_order_amount is not None else 500.0,
         "convenience_charge": body.convenience_charge if body.convenience_charge is not None else 100.0,

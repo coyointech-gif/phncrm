@@ -269,6 +269,8 @@ async def cron_mgmt_reports(request: Request):
         await db.mgmt_report_ticks.insert_one({"_id": run_id, "at": _iso(), "exp": datetime.now(timezone.utc) + timedelta(days=3)})
     except DuplicateKeyError:
         return {"accepted": True, "duplicate": True}
+    from care7_routes import eod_sweep
+    _bg(eod_sweep())  # 9 PM IST partner takings alert (runs once per day after 21:00)
     if (request.headers.get("host") or request.url.hostname or "").endswith(".preview.emergentagent.com"):
         _bg(process_queue())  # preview pod: never send scheduled reports (production does) — only drain manual queue
         return {"accepted": True, "scheduled": False}
