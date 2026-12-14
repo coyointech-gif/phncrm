@@ -1003,8 +1003,8 @@ function BookingRow({ b, reload }) {
   const [open, setOpen] = useState(false);
   const sm = STATUS_META[b.status] || STATUS_META.requested;
   const Icon = b.type === "doctor" ? Stethoscope : b.type === "lab" ? TestTube : AmbulanceIcon;
-  const subtitle = b.type === "doctor" ? `${b.details?.specialty || ""} · ${b.details?.mode} · ${b.details?.slot_date} ${b.details?.slot_time}` :
-    b.type === "lab" ? `${(b.details?.tests || []).length} tests · ${b.details?.visit_type} · ${b.details?.slot_date} ${b.details?.slot_time}` :
+  const subtitle = b.type === "doctor" ? `${b.details?.specialty || ""} · ${b.details?.mode} · ${b.details?.slot_date} ${b.details?.slot_time || ""}` :
+    b.type === "lab" ? `${(b.details?.tests || []).length} tests · ${b.details?.visit_type} · ${b.details?.slot_date} ${b.details?.slot_time || ""}` :
     `${b.details?.vehicle_class} · ${b.details?.request_type}`;
 
   const cancel = async () => {

@@ -1,9 +1,8 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { format } from "date-fns";
 import { Trash, DeviceMobile, Storefront, House, Buildings, Plus } from "@phosphor-icons/react";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
-import { DatePick } from "./DatePick";
+import { DatePick, istToday } from "./DatePick";
 
 const inp = "h-9 px-2 rounded-lg border border-[#E5E7EB] text-sm text-[#111827]";
 const rs = (n) => `₹${(+n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -21,7 +20,7 @@ export const LabBookDialog = ({ rx, onClose, onDone }) => {
   const [tests, setTests] = useState(rx.items.map((t) => ({ name: t.catalog_name || t.name, test_id: t.test_id, price: t.price || 0, home_fee: t.home_fee || 0, matched: !!t.test_id, prep: t.prep_notes })));
   const [mode, setMode] = useState("app");
   const [visit, setVisit] = useState("walk_in");
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [date, setDate] = useState(istToday());
   const [time, setTime] = useState("08:00");
   const [addr, setAddr] = useState(rx.address || "");
   const [fee, setFee] = useState(Math.max(0, ...rx.items.map((t) => t.home_fee || 0)));

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { format, subDays } from "date-fns";
+import { format, subDays, parseISO } from "date-fns";
 import { Money, Storefront, DeviceMobile, Bank, Receipt, Scales } from "@phosphor-icons/react";
 import { AutoShell, Panel, Stat } from "../../components/partner/PartnerShell";
-import { DatePick } from "../../components/partner/DatePick";
+import { DatePick, istToday } from "../../components/partner/DatePick";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 
 const rs = (n) => `₹${(+n || 0).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -20,12 +19,13 @@ const Lines = ({ data, keys, testid }) => (
 );
 
 export default function PartnerTakings() {
-  const [day, setDay] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [day, setDay] = useState(istToday());
+  const [err, setErr] = useState(null);
   const [days, setDays] = useState(1);
   const [d, setD] = useState(null);
   useEffect(() => {
-    const start = days === 1 ? day : format(subDays(new Date(day), days - 1), "yyyy-MM-dd");
-    partnerApi.get("/service-partners/me/takings", { params: { day: start, days } }).then((r) => setD(r.data)).catch((e) => toast.error(fmtPartnerErr(e)));
+    const start = days === 1 ? day : format(subDays(parseISO(day), days - 1), "yyyy-MM-dd");
+    partnerApi.get("/service-partners/me/takings", { params: { day: start, days } }).then((r) => { setD(r.data); setErr(null); }).catch((e) => setErr(fmtPartnerErr(e)));
   }, [day, days]);
   const t = d?.totals || {};
   const owe = d && d.settlement < 0;
@@ -34,9 +34,9 @@ export default function PartnerTakings() {
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <DatePick value={day} onChange={(v) => v && setDay(v)} testid="tk-date" past />
         {RANGES.map(([n, l]) => <button key={n} type="button" onClick={() => setDays(n)} className={`h-10 px-4 rounded-xl border text-sm font-semibold transition-colors ${days === n ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-white"}`} data-testid={`tk-range-${n}`}>{l}</button>)}
-        {days > 1 && <span className="text-xs text-[#6B7280]">ending {format(new Date(day), "d MMM yyyy")}</span>}
+        {days > 1 && <span className="text-xs text-[#6B7280]">ending {format(parseISO(day), "d MMM yyyy")}</span>}
       </div>
-      {!d ? <div className="text-sm text-[#6B7280]">Loading…</div> : <>
+      {err ? <div className="bg-white rounded-2xl border p-8 text-center text-sm text-[#6B7280]" data-testid="tk-error">{err}</div> : !d ? <div className="text-sm text-[#6B7280]">Loading…</div> : <>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
           <Stat icon={Money} label="Total collected" value={rs(t.gross)} tone="red" testid="tk-gross" />
           <Stat icon={Storefront} label="At counter" value={rs(d.counter.total)} tone="amber" testid="tk-counter" />
@@ -70,7 +70,7 @@ export default function PartnerTakings() {
         </Panel>
         <Panel title={`Transactions (${d.rows.length})`} icon={Receipt} testid="tk-rows" className="mt-4">
           <div className="overflow-x-auto px-2 pb-3">
-            <table className="w-full text-sm"><thead className="text-xs text-[#6B7280]"><tr>{["Time", "Ref", "Patient", "Where", "Method", "Amount", "Commission", "Your share"].map((h) => <th key={h} className="text-left px-3 py-2">{h}</th>)}</tr></thead>
+            <table className="w-full text-sm"><thead className="text-xs text-[#6B7280]"><tr>{["Time", "Ref", "Patient", "Where", "Method", "Amount", "Fees", "Your share"].map((h) => <th key={h} className="text-left px-3 py-2">{h}</th>)}</tr></thead>
               <tbody>
                 {d.rows.map((r) => (
                   <tr key={r.ref} className="border-t" data-testid={`tk-row-${r.ref}`}>
@@ -79,7 +79,7 @@ export default function PartnerTakings() {
                     <td className="px-3">{r.who || "—"}</td>
                     <td className="px-3"><span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${r.channel === "app" ? "bg-[#EFF6FF] text-[#2563EB]" : "bg-[#FFFBEB] text-[#B45309]"}`}>{r.channel === "app" ? "App" : "Counter"}</span></td>
                     <td className="px-3">{LABEL[r.method] || r.method}</td><td className="px-3 font-semibold">{rs(r.amount)}</td>
-                    <td className="px-3 text-[#6B7280]">{rs(r.commission + r.gst + r.gateway_fee)}</td><td className="px-3 font-semibold">{rs(r.partner_net)}</td>
+                    <td className="px-3 text-[#6B7280]" title={`Commission ${rs(r.commission)} · GST ${rs(r.gst)} · Gateway ${rs(r.gateway_fee)}`}>{rs(r.commission + r.gst + r.gateway_fee)}</td><td className="px-3 font-semibold">{rs(r.partner_net)}</td>
                   </tr>))}
                 {!d.rows.length && <tr><td colSpan={8} className="text-center py-8 text-[#9CA3AF]" data-testid="tk-empty">No payments in this period.</td></tr>}
               </tbody></table>

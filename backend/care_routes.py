@@ -1068,36 +1068,51 @@ async def admin_board(user: dict = Depends(OPS)):
     }
 
 
+async def _paid_txns(match: dict, frm: Optional[str] = None, to: Optional[str] = None):
+    """Paid orders + bookings with the same counter/app classifier as partner takings."""
+    from care5_routes import _txn_order, _txn_booking
+    out = []
+    async for o in db.partner_orders.find({**match, "payment_status": "paid", "status": {"$nin": ["cancelled", "rejected"]}},
+                                         {"_id": 0, "partner_id": 1, "order_no": 1, "total": 1, "payment_method": 1, "counter_payment": 1, "rzp_method": 1, "paid_at": 1,
+                                          "created_at": 1, "updated_at": 1, "partner_subcategory": 1}):
+        ch, m, at = _txn_order(o)
+        out.append({"partner_id": o["partner_id"], "ref": o["order_no"], "amount": float(o.get("total") or 0), "channel": ch, "method": m, "at": at, "kind": o.get("partner_subcategory")})
+    async for bk in db.health_bookings.find({**match, "payment_status": "paid", "status": {"$nin": ["cancelled"]}},
+                                           {"_id": 0, "partner_id": 1, "no": 1, "amount": 1, "type": 1, "details.payment_method": 1, "payment": 1, "paid_at": 1, "created_at": 1, "updated_at": 1}):
+        ch, m, at = _txn_booking(bk)
+        out.append({"partner_id": bk.get("partner_id"), "ref": bk["no"], "amount": float(bk.get("amount") or 0), "channel": ch, "method": m, "at": at, "kind": bk.get("type")})
+    return [t for t in out if t["amount"] > 0 and (not frm or t["at"][:10] >= frm) and (not to or t["at"][:10] <= to)]
+
+
 @admin_router.get("/settlements")
 async def admin_settlements(frm: Optional[str] = None, to: Optional[str] = None, user: dict = Depends(OPS)):
     tid = user["tenant_id"]
-    rng = {}
-    if frm:
-        rng["$gte"] = frm
-    if to:
-        rng["$lte"] = to + "T23:59:59"
     agg: dict = {}
     partners = {p["id"]: p for p in await db.service_partners.find({"tenant_id": tid}, {"_id": 0}).to_list(2000)}
-
-    async def add(pid, amount, paid_online, kind):
-        p = partners.get(pid)
-        if not p or not amount:
-            return
-        m = await money_split(tid, p, float(amount), paid_online)
-        a = agg.setdefault(pid, {"partner_id": pid, "name": p["name"], "kind": kind, "gross": 0, "commission": 0, "gst": 0, "gateway_fee": 0, "net": 0, "owed_by_partner": 0, "owed_to_partner": 0, "count": 0})
+    for t in await _paid_txns({"tenant_id": tid}, frm, to):
+        p = partners.get(t["partner_id"])
+        if not p:
+            continue
+        online = t["channel"] == "app"
+        m = await money_split(tid, p, t["amount"], online)
+        a = agg.setdefault(p["id"], {"partner_id": p["id"], "name": p["name"], "kind": p.get("subcategory") or t["kind"], "gross": 0, "commission": 0, "gst": 0, "gateway_fee": 0,
+                                     "net": 0, "owed_by_partner": 0, "owed_to_partner": 0, "count": 0})
         a["gross"] += m["gross"]; a["commission"] += m["commission"]; a["gst"] += m["gst"]; a["gateway_fee"] += m["gateway_fee"]; a["net"] += m["partner_net"]; a["count"] += 1
-        if paid_online:
+        if online:
             a["owed_to_partner"] += m["partner_net"]
-        if not paid_online:
+        else:
             a["owed_by_partner"] += m["commission"] + m["gst"]
-    oq = {"tenant_id": tid, "status": {"$nin": ["cancelled", "rejected"]}, **({"created_at": rng} if rng else {})}
-    async for o in db.partner_orders.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "total": 1, "payment_method": 1, "partner_subcategory": 1}):
-        await add(o["partner_id"], o["total"], o.get("payment_method") == "online", o.get("partner_subcategory"))
-    async for b in db.health_bookings.find({**oq, "payment_status": "paid"}, {"_id": 0, "partner_id": 1, "amount": 1, "type": 1, "details.payment_method": 1, "details.collected_by": 1}):
-        dd = b.get("details") or {}
-        await add(b.get("partner_id"), b.get("amount"), dd.get("payment_method") not in ("clinic", "cash") and not dd.get("collected_by"), b.get("type"))
-    paid = {x["partner_id"]: x for x in await db.care_payouts.find({"tenant_id": tid, "period": f"{frm or 'all'}:{to or 'all'}"}, {"_id": 0}).to_list(2000)}
-    rows = [{**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "settlement": round(a["owed_to_partner"] - a["owed_by_partner"], 2), "payout": paid.get(a["partner_id"])} for a in agg.values()]
+    settled: dict = {}
+    last: dict = {}
+    async for x in db.care_payouts.find({"tenant_id": tid}, {"_id": 0}).sort("paid_at", 1):
+        settled[x["partner_id"]] = settled.get(x["partner_id"], 0) + float(x.get("amount") or 0)
+        last[x["partner_id"]] = x
+    rows = []
+    for a in agg.values():
+        st = round(a["owed_to_partner"] - a["owed_by_partner"], 2)
+        done = round(settled.get(a["partner_id"], 0), 2)
+        rows.append({**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "settlement": st, "settled": done,
+                     "balance": round(st - done, 2), "payout": last.get(a["partner_id"])})
     return {"rows": sorted(rows, key=lambda r: -r["gross"])}
 
 
@@ -1111,9 +1126,12 @@ class PayoutIn(BaseModel):
 
 @admin_router.post("/settlements/paid")
 async def admin_mark_paid(body: PayoutIn, user: dict = Depends(require_roles("superadmin", "admin"))):
-    doc = {"tenant_id": user["tenant_id"], "partner_id": body.partner_id, "period": f"{body.frm or 'all'}:{body.to or 'all'}", "amount": body.amount,
-           "ref": body.ref, "paid_at": now_iso(), "by": user.get("name") or user.get("email")}
-    await db.care_payouts.update_one({"tenant_id": user["tenant_id"], "partner_id": body.partner_id, "period": doc["period"]}, {"$set": doc}, upsert=True)
+    if not body.amount:
+        raise HTTPException(400, "Nothing to settle")
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"], "partner_id": body.partner_id, "amount": round(body.amount, 2),
+           "direction": "paid_to_partner" if body.amount > 0 else "collected_from_partner", "ref": body.ref, "paid_at": now_iso(), "by": user.get("name") or user.get("email")}
+    await db.care_payouts.insert_one(doc)
+    doc.pop("_id", None)
     return doc
 
 
@@ -1121,11 +1139,14 @@ async def admin_mark_paid(body: PayoutIn, user: dict = Depends(require_roles("su
 async def partner_settlement(ctx: dict = Depends(doctor_only)):
     p = ctx["partner"]
     rows = []
-    async for o in db.partner_orders.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "order_no": 1, "total": 1, "created_at": 1, "payment_method": 1}).sort("created_at", -1).limit(200):
-        rows.append({"ref": o["order_no"], "at": o["created_at"], "method": o.get("payment_method"), **await money_split(p["tenant_id"], p, float(o["total"]))})
-    async for b in db.health_bookings.find({"partner_id": p["id"], "payment_status": "paid"}, {"_id": 0, "no": 1, "amount": 1, "created_at": 1, "details.payment_method": 1}).sort("created_at", -1).limit(200):
-        rows.append({"ref": b["no"], "at": b["created_at"], "method": "clinic" if (b.get("details") or {}).get("payment_method") == "clinic" else "online", **await money_split(p["tenant_id"], p, float(b.get("amount") or 0))})
-    tot = {k: round(sum(r[k] for r in rows), 2) for k in ("gross", "commission", "gst", "partner_net")}
+    for t in sorted(await _paid_txns({"partner_id": p["id"]}), key=lambda t: t["at"], reverse=True)[:400]:
+        rows.append({"ref": t["ref"], "at": t["at"], "method": t["method"], "channel": t["channel"], **await money_split(p["tenant_id"], p, t["amount"], t["channel"] == "app")})
+    tot = {k: round(sum(r[k] for r in rows), 2) for k in ("gross", "commission", "gst", "gateway_fee", "partner_net")}
+    tot["owed_to_partner"] = round(sum(r["partner_net"] for r in rows if r["channel"] == "app"), 2)
+    tot["owed_by_partner"] = round(sum(r["commission"] + r["gst"] for r in rows if r["channel"] == "counter"), 2)
+    done = sum(float(x.get("amount") or 0) for x in await db.care_payouts.find({"partner_id": p["id"]}, {"_id": 0, "amount": 1}).to_list(1000))
+    tot["settlement"] = round(tot["owed_to_partner"] - tot["owed_by_partner"], 2)
+    tot["balance"] = round(tot["settlement"] - done, 2)
     return {"rows": rows, "totals": tot}
 
 

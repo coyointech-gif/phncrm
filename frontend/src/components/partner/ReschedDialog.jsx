@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { addDays, addMonths, format, parseISO, startOfDay } from "date-fns";
+import { addDays, addMonths, format, parseISO } from "date-fns";
 import { Calendar } from "../ui/calendar";
+import { istTodayDate } from "./DatePick";
 
 const QUICK = [["+1 week", (d) => addDays(d, 7)], ["+2 weeks", (d) => addDays(d, 14)], ["+1 month", (d) => addMonths(d, 1)], ["+3 months", (d) => addMonths(d, 3)]];
 
 export const ReschedDialog = ({ item, onClose, onSave }) => {
-  const today = startOfDay(new Date());
+  const today = istTodayDate();
   const cur = item.due_date ? parseISO(item.due_date) : today;
   const [day, setDay] = useState(cur < today ? today : cur);
   const base = cur < today ? today : cur;

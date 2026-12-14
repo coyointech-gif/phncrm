@@ -14055,3 +14055,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Patient Visit History in Rx builder: past prescriptions (all doctors in tenant) + vitals trend, "Repeat these medicines".
 - Partner first-login: /service-partner/change-password page added (was 404). Only admin-reset accounts are forced; backend blocks other partner APIs until changed.
 - Tested: iteration_350 (34/34 backend, frontend flows pass); follow-up fixes re-verified via pytest 34/34.
+
+## 2026-12-15 — Daily Takings, settlements, Lab one-tap booking, vitals chart
+- care5_routes.py: GET /api/service-partners/me/takings (pharmacy/lab/doctor; counter vs app, by method merged + separate app line, commission 5%/5%/0% + 18% GST on commission + gateway fee 2% on app payments (admin setting gateway_fee_pct), settlement = app net owed to partner − counter commission owed by partner). Page /service-partner/takings ("Daily Takings" nav).
+- Shared txn classifier now drives admin settlements (/api/crm/care/settlements: settlement, settled, balance; payouts are ledger entries, +paid / −collected) and doctor /care/settlement.
+- Lab one-tap booking from Rx lookup: POST /api/service-partners/me/lab-book/{erx_id}; prices from lab's test list, edit/add/remove tests, visit lab or home collection (+fee), slot date/time (IST), pay in app (lab_booked alert → /me/health/bookings) or at counter (cash/UPI/card). Rebook allowed if previous booking cancelled.
+- Vitals trend chart (BP sys/dia, sugar) in Rx builder visit history.
+- Razorpay payment method (upi/card) now stored on bookings and orders.
+- Tested: iteration_351 (47/47 backend) + fixes re-verified (47/47).

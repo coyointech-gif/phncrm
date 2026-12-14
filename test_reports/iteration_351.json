@@ -1,0 +1,47 @@
+{
+  "summary": "Iter351: Daily Takings (pharmacy, lab, doctor), Lab one-tap booking from Rx lookup (app and counter modes, customer wallet pay), admin gateway fee setting and settlements, Vitals trend chart in the Rx builder, plus regression of iter349/iter350. Backend: 13 new pytest checks plus 34 regression checks, 47/47 pass. The takings maths matches by hand: lab day = ₹2,100 gross, commission ₹105, GST ₹18.9, gateway fee ₹23 (2% of the ₹1,150 wallet payment only), Rescigo owes partner ₹1,059.15, partner owes ₹56.05, net settlement ₹1,003.1. Pharmacy 14 Dec: ORD-26 ₹320 at the counter by UPI, commission ₹16, GST ₹2.88, shown in red as 'You pay Rescigo ₹18.88'. Doctor shows 0% commission. Equipment and op_desk partners get 403. Lab booking errors behave as specified (403 for non-lab, 400 for past date, home visit without address, or a price of 0; 404 for an unknown prescription; 409 on a second booking). App mode creates a booking with payment pending and a 'lab_booked' alert linking to /me/health/bookings. The customer paid with Wallet in the UI, then the booking showed in lab takings as app/wallet with the 2% fee. Counter mode is marked paid with payment_method and collected_by, and sends no alert. The gateway fee setting rejects values outside 0-5% in the API and the UI (toast); it was set back to 2. Settlements UI shows 'Pay ₹1003.1' for the lab and 'Collect ₹20.95' in red for the pharmacy. The Vitals chart draws 3 lines; the sys/dia/sugar toggles turn lines on and off. In an IST browser all UI flows work.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/crm/care/settlements/paid + GET /api/crm/care/settlements", "issue": "The UI marks a payout with no frm/to, so it is saved under period 'all:all'. After that the partner row says 'Settled' for good, even when new transactions arrive later. The amount paid is never taken off the settlement (checked: after marking ₹1003.1 paid, the row still says settlement 1003.1 plus the payout). Settlement needs to work per period, or show the balance after payouts."},
+      {"endpoint": "GET /api/crm/care/settlements", "issue": "It sorts health_bookings into app vs counter differently from /takings. It uses `payment_method not in (clinic, cash) and not collected_by`, while /takings uses payment.source. A counter UPI/card collection where the user has no name (collected_by None) would be counted as online here and as counter in takings. It also filters by created_at, while takings filters by paid_at. Use one shared classifier."},
+      {"endpoint": "GET /api/service-partners/me/care/settlement (doctor)", "issue": "Still uses the old split (no gateway fee, no owed_to/owed_by) and labels every non-clinic booking 'online'. It does not match the new takings numbers."},
+      {"endpoint": "POST /api/service-partners/me/lab-book/{eid}", "issue": "If a lab booking is cancelled, e_prescriptions.lab_booking_id stays set, so the prescription can never be booked again (409). Also, the slot time is not checked for today (a time already past today is accepted)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PartnerTakings / LabBookDialog / DatePick", "issue": "'Today' and the calendar limits come from the browser's local time zone, but the backend uses IST. In a browser on UTC between 00:00 and 05:30 IST, these were reproduced: (a) Takings defaults to the previous day, and the calendar cannot pick today's IST date, so today's takings can't be seen. (b) The Lab booking dialog defaults lb-date to yesterday's IST date, so the first 'Book test slot' fails with 'Pick today or a later date'. Compute today in Asia/Kolkata, or let the backend default (omit day).", "selector": "[data-testid=tk-date], [data-testid=lb-date]", "priority": "MEDIUM"},
+      {"component": "PartnerTakings for a non-eligible partner (equipment)", "issue": "Opening /service-partner/takings directly shows 'Loading…' forever and shows the 403 toast twice. There is no clear empty or error state (the nav link is correctly hidden).", "selector": "[data-testid=partner-takings]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Customer lab_booked alert", "issue": "After the customer pays, the 'Lab test booked — Pay & confirm' banner/alert still shows its pay button (it is not cleared on payment).", "affected_selectors": []}
+    ],
+    "design_issues": [
+      {"screen": "Takings transactions table", "issues": ["The 'Commission' column shows commission + GST + gateway fee (e.g. ₹90.85 for the wallet row). Rename it to 'Fees' or split it into columns."]},
+      {"screen": "Admin Settlements", "issues": ["When the settlement is ₹0 (e.g. a doctor at 0% commission whose money was all collected at the counter), the row shows 'Pay ₹0' with a 'Mark paid' button. Show 'Nothing due' and hide the button."]},
+      {"screen": "Customer /me/health/bookings (existing)", "issues": ["Clinic bookings with no slot_time show '2026-12-14 undefined' (e.g. RSG-DOC-2026-00036)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter351_takings_labbook.py", "/app/backend/tests/ui351_seed.py", "/app/test_reports/pytest/pytest_iter351.xml"],
+  "action_items": [
+    "Use the IST date (Asia/Kolkata) for 'today' and the calendar limits in PartnerTakings, LabBookDialog and DatePick, or send no day and let the backend default.",
+    "Make settlements payouts work per period, or subtract recorded payouts from the settlement, so 'Settled' doesn't hide new money owed.",
+    "Use one shared app/counter classifier for /takings and /crm/care/settlements (bookings via payment.source; orders via counter_payment/payment_method), and filter both by paid_at.",
+    "Clear e_prescriptions.lab_booking_id when a lab booking is cancelled.",
+    "Takings page: show a friendly error state on 403 instead of 'Loading…' forever (and stop the double toast).",
+    "Rename the takings 'Commission' column (it also includes GST and gateway fee); hide 'Mark paid' when the settlement is 0."
+  ],
+  "critical_code_review_comments": [
+    "care5_routes.takings calls money_split (one DB settings read) for every transaction, plus 2 more calls just for rates. Read care_settings once and compute in memory (up to 300+ rows).",
+    "The takings totals use today's commission and gateway rates, not the money split saved on each booking or order (booking.money). Changing the rate later restates past days.",
+    "lab_match does loose substring matching: a short prescribed name (e.g. 'T3', 'Hb') can match an unrelated catalogue test. The price is editable in the UI, which limits the harm.",
+    "VitalsChart builds from history fetched once. Vitals typed into the Rx builder don't show on the chart until the page reloads."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter351_takings_labbook.py", "/app/backend/tests/ui351_seed.py"],
+  "success_rate": {"backend": "100% (47/47)", "frontend": "~90% (all flows work in an IST browser; the time-zone default bug shows outside IST)"},
+  "seed_data_creation": "All temporary. TEST-DOC-351-* doctor bookings, e-prescriptions (ERX-00039 and the pytest ones), lab bookings RSG-LAB-2026-00010/11/12, customer alerts, wallet transactions and ledger `transactions` rows for customer 9000000002, and a temporary wallet top-up. All were deleted or restored: wallet_balance is back to 0, gateway_fee_pct is back to 2 (now stored explicitly), the test care_payouts record was deleted, and commission settings were not changed. Booking number counters moved forward (LAB up to 00012).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest tests/test_iter351_takings_labbook.py (cleans up its own data, including ledger transactions). For UI: `python tests/ui351_seed.py seed` gives a current booking id for the Rx builder and ERX with Thyroid + HbA1c; then `python tests/ui351_seed.py clean`. If you pay with wallet in the UI, top up wallet_balance first and reset it to 0 afterwards. Use a browser context with timezone_id='Asia/Kolkata' (page.context.browser.new_context) — the preview browser runs on UTC. The customer page /me/health/bookings shows a location prompt (me-loc-prompt): click 'Skip for now' first."
+}

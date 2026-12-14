@@ -135,14 +135,18 @@ async def lab_book(eid: str, body: LabBookIn, ctx=Depends(get_current_partner)):
         raise HTTPException(404, "Prescription not found")
     if e["created_at"] < (datetime.now(timezone.utc) - timedelta(days=180)).isoformat():
         raise HTTPException(400, "This prescription is older than 6 months")
-    if body.slot_date < datetime.now(IST).date().isoformat():
-        raise HTTPException(400, "Pick today or a later date")
+    now = datetime.now(IST)
+    if body.slot_date < now.date().isoformat() or (body.slot_date == now.date().isoformat() and body.slot_time < now.strftime("%H:%M")):
+        raise HTTPException(400, "Pick a time later than now")
     if body.visit_type == "home" and not (body.address or "").strip():
         raise HTTPException(400, "Add the address for home sample collection")
     if any(t.price <= 0 for t in body.tests):
         raise HTTPException(400, "Set a price for every test")
     bid = new_id()
-    r = await db.e_prescriptions.update_one({"id": eid, "lab_booking_id": None}, {"$set": {"lab_booking_id": bid, "lab_partner_id": p["id"]}})
+    free = [None]
+    if e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"], "status": {"$in": ["cancelled", "rejected", "no_show"]}}, {"_id": 1}):
+        free.append(e["lab_booking_id"])
+    r = await db.e_prescriptions.update_one({"id": eid, "lab_booking_id": {"$in": free}}, {"$set": {"lab_booking_id": bid, "lab_partner_id": p["id"]}})
     if not r.modified_count:
         raise HTTPException(409, "Tests on this prescription are already booked")
     cust = await db.customers.find_one({"id": e["customer_id"]}, {"_id": 0, "id": 1, "name": 1, "phone": 1})

@@ -533,7 +533,7 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
         else:
             from care5_routes import lab_match
             items = await lab_match(p["id"], [t["name"] for t in items])
-            lb = e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"]}, {"_id": 0, "no": 1, "payment_status": 1, "partner_id": 1, "details.slot_date": 1})
+            lb = e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"], "status": {"$nin": ["cancelled", "rejected", "no_show"]}}, {"_id": 0, "no": 1, "payment_status": 1, "partner_id": 1, "details.slot_date": 1})
             out.append({"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
                         "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "address": cust.get("address"),
                         "lab_booking": lb and {"no": lb["no"], "paid": lb.get("payment_status") == "paid", "here": lb["partner_id"] == p["id"], "date": (lb.get("details") or {}).get("slot_date")}})

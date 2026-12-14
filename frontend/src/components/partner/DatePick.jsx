@@ -1,8 +1,11 @@
 import React, { useState } from "react";
-import { format, parseISO, startOfDay } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { CalendarBlank } from "@phosphor-icons/react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Calendar } from "../ui/calendar";
+
+export const istToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+export const istTodayDate = () => parseISO(istToday());
 
 export const DatePick = ({ value, onChange, testid, placeholder = "Pick a date", className = "", past = false }) => {
   const [open, setOpen] = useState(false);
@@ -16,7 +19,7 @@ export const DatePick = ({ value, onChange, testid, placeholder = "Pick a date",
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0 z-[60]" align="start">
-        <Calendar mode="single" selected={d} defaultMonth={d} disabled={past ? { after: new Date() } : { before: startOfDay(new Date()) }}
+        <Calendar mode="single" selected={d} defaultMonth={d} disabled={past ? { after: istTodayDate() } : { before: istTodayDate() }}
           onSelect={(x) => { onChange(x ? format(x, "yyyy-MM-dd") : ""); setOpen(false); }} data-testid={`${testid}-calendar`} />
         {value && !past && <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="w-full py-2 text-xs text-[#DC2626] border-t" data-testid={`${testid}-clear`}>Clear date</button>}
       </PopoverContent>

@@ -47,6 +47,7 @@ async def mark_booking_paid(b: dict, source: str, payment_id: str, amount: float
                                 "note": f"Paid ₹{amount} via {source}"}}},
     )
     if r.modified_count == 1:
+        await db.customer_alerts.update_many({"ref_id": b["id"], "event": "lab_booked", "read_at": None}, {"$set": {"read_at": now, "popup_shown_at": now}})
         from prepaid_sync import record_health_payment
         await record_health_payment(b["id"])
     return r.modified_count == 1
