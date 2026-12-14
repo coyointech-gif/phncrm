@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  HandWaving, MapPin, CaretDown, Wallet, Receipt, Plus, Biohazard, Bed, FirstAid, Ambulance, SquaresFour,
+  HandWaving, MapPin, CaretDown, CaretRight, Wallet, Receipt, Plus, Biohazard, Bed, FirstAid, Ambulance, SquaresFour,
   Ticket, Headset, Package, Prescription, ShoppingBag, Star, Check,
 } from "@phosphor-icons/react";
 import { custApi, formatErr } from "../../../lib/customerApi";
@@ -182,6 +182,11 @@ export default function MeHomeHub({ healthOnly }) {
         { to: "/me/chat", icon: Headset, label: "Customer Care\n(24 × 7)", testid: "home-qa-care" },
         { to: "/me/my-bookings", icon: Package, label: "My Orders\n& Bookings", testid: "home-qa-orders" },
         { to: "/me/pharmacy", icon: Prescription, label: "My Prescriptions\nUpload / Refill", testid: "home-qa-rx" }]}/>
+      <Link to="/me/nearby" className="mx-4 mt-3 flex items-center gap-3 rounded-2xl bg-white border border-[#F3F4F6] px-4 py-3 shadow-[0_6px_20px_rgba(17,24,39,0.06)] active:scale-[0.99] transition-transform" data-testid="home-nearby">
+        <MapPin size={22} weight="fill" className="text-[#E11D2E] shrink-0"/>
+        <span className="flex-1"><span className="block text-[13.5px] font-bold text-[#0B1340]">Find nearby partners</span><span className="block text-[11.5px] text-[#6B7280]">Verified pharmacies, labs and equipment providers on a map</span></span>
+        <CaretRight size={16} weight="bold" className="text-[#E11D2E]"/>
+      </Link>
       {sum?.rewards > 0 && (
         <Link to="/me/affiliate" className="mx-4 mt-3 flex items-center gap-2 rounded-2xl bg-[#FFFBEB] px-3 py-2 text-[12px] text-[#92400E]" data-testid="home-rewards">
           <Star size={16} weight="fill" className="text-[#F59E0B]"/>You have {inr(sum.rewards)} in rewards</Link>

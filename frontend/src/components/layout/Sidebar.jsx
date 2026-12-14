@@ -48,6 +48,7 @@ const MODULES = [
       { to: "/master-db", label: "Control Centre", icon: Table, end: true },
       { to: "/master-db/compliance", label: "Verification Queue", icon: ShieldCheck },
       { to: "/master-db/stakeholders", label: "Stakeholder Registry", icon: Handshake },
+      { to: "/master-db/map", label: "Partner Map", icon: MapPin },
       { to: "/master-db/approvals", label: "Approvals", icon: Certificate, roles: ["superadmin", "admin", "manager"] },
       { to: "/master-db/import", label: "CSV Import Centre", icon: Printer, roles: ["superadmin", "admin"] },
       { to: "/master-db/c/medicines", label: "Medicine Master", icon: Pill },
@@ -483,7 +484,7 @@ export default function Sidebar() {
 function SidebarLink({ item, collapsed, pathname }) {
   const itPath = item.to.split("?")[0];
   const testIdSlug = item.to.replace(/[^a-z0-9]/gi, "-").replace(/^-+|-+$/g, "");
-  const active = pathname === itPath || pathname.startsWith(itPath + "/");
+  const active = pathname === itPath || (!item.end && pathname.startsWith(itPath + "/"));
   const Icon = item.icon;
   const [badge, setBadge] = React.useState(null);
   React.useEffect(() => {

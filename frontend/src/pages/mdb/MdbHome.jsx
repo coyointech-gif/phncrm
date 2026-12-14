@@ -83,6 +83,7 @@ export default function MdbHome() {
               <M k="stakeholders_incomplete" t="Stakeholders with incomplete profiles" />
               <div className="mt-3 flex gap-2 flex-wrap">
                 <Link to="/master-db/stakeholders"><Btn tone="ghost" data-testid="mdb-goto-stakeholders">Stakeholder registry</Btn></Link>
+                <Link to="/master-db/map"><Btn tone="ghost" data-testid="mdb-goto-map">Partner map</Btn></Link>
                 {sa && <Btn tone="ghost" onClick={link} data-testid="mdb-link-partners"><LinkSimple size={14} />Link existing partners</Btn>}
               </div>
             </section>

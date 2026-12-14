@@ -14,5 +14,8 @@ export const menuIcon = (name) => MENU_ICONS[name] || SquaresFour;
 export const soonPath = (key) => `/me/coming-soon/${key}`;
 
 // The menu set to "Coming soon" that owns this path (e.g. /me/rentals), if any.
+// Pages that live outside their section's URL but belong to it (e.g. pharmacy is a Health service).
+const SECTION_OF = { "/me/pharmacy": "/me/health" };
+const sectionPath = (path) => Object.entries(SECTION_OF).find(([p]) => path === p || path.startsWith(`${p}/`))?.[1];
 export const soonMenuFor = (menus, path) => [...(menus?.top || []), ...(menus?.bottom || [])].find(
-  (m) => m.state === "soon" && m.to && m.to !== "/me" && (path === m.to || path.startsWith(`${m.to}/`)));
+  (m) => m.state === "soon" && m.to && m.to !== "/me" && [path, sectionPath(path)].some((x) => x && (x === m.to || x.startsWith(`${m.to}/`))));

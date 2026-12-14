@@ -250,6 +250,8 @@ import PartnerCompliance from "./pages/partner_portal/PartnerCompliance";
 import PartnerStock from "./pages/partner_portal/PartnerStock";
 import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
 import MdbHome from "./pages/mdb/MdbHome";
+import MdbMap from "./pages/mdb/MdbMap";
+import MeNearby from "./pages/me/MeNearby";
 import MdbCatalog from "./pages/mdb/MdbCatalog";
 import MdbApprovals from "./pages/mdb/MdbApprovals";
 import MdbImport from "./pages/mdb/MdbImport";
@@ -414,6 +416,7 @@ function App() {
                 <Route path="rentals" element={<MeRentals />} />
                 <Route path="care-store" element={<MeCareStore />} />
                 <Route path="pharmacy" element={<MePharmacy />} />
+                <Route path="nearby" element={<MeNearby />} />
                 <Route path="checkout" element={<MeCheckout />} />
                 <Route path="my-bookings" element={<MeBookingsHubRoute />} />
                 {/* Iter 220f — Hygiene service pages are ALL gated behind
@@ -510,6 +513,7 @@ function App() {
             <Route path="/master/locations" element={<P roles={["superadmin","admin","manager"]}><Locations /></P>} />
             <Route path="/master-db" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbHome /></P>} />
             <Route path="/master-db/c/:cat" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbCatalog /></P>} />
+            <Route path="/master-db/map" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbMap /></P>} />
             <Route path="/master-db/approvals" element={<P roles={["superadmin","admin","manager"]}><MdbApprovals /></P>} />
             <Route path="/master-db/import" element={<P roles={["superadmin","admin"]}><MdbImport /></P>} />
             <Route path="/master-db/stakeholders" element={<P roles={["superadmin","admin","manager","compliance_officer"]}><MdbStakeholders /></P>} />

@@ -264,8 +264,8 @@ async def health():
 # Mount sub-routers under /api
 api_router.include_router(auth_router)
 api_router.include_router(master_router)
-import mdb_catalog, mdb_compliance, mdb_stock, mdb_import  # noqa: E402
-for _r in (mdb_catalog.router, mdb_compliance.router, mdb_stock.router, mdb_import.router):
+import mdb_catalog, mdb_compliance, mdb_stock, mdb_import, mdb_map  # noqa: E402
+for _r in (mdb_catalog.router, mdb_compliance.router, mdb_stock.router, mdb_import.router, mdb_map.router):
     api_router.include_router(_r)
 api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
