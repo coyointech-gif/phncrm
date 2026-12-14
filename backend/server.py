@@ -271,7 +271,8 @@ api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
 import care_routes  # noqa: E402
 import care2_routes  # noqa: E402
-import care3_routes  # noqa: E402
+import care3_routes, care4_routes  # noqa: E402
+api_router.include_router(care4_routes.router)
 for _r in (care3_routes.partner_router, care3_routes.admin_router, care3_routes.public_router):
     api_router.include_router(_r)
 for _r in (care2_routes.partner_router, care2_routes.cust_router, care2_routes.public_router):
@@ -509,6 +510,7 @@ async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     asyncio.create_task(care_routes.care_loop())
     asyncio.create_task(care2_routes.reminder_loop())
+    asyncio.create_task(care4_routes.care4_loop())
     asyncio.create_task(mdb_compliance.mdb_loop())
     await seed()
     try:  # one-time: close the ₹1 TEST batch to customers

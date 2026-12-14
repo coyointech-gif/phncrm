@@ -224,6 +224,7 @@ export default function PartnerConsult() {
             <div className="p-4">
               {side === "patient" && <PatientCard b={b} sm={sm} />}
               {side === "notes" && <Clinical bid={bid} />}
+              {side === "rx" && <button type="button" onClick={() => nav(`/service-partner/care/rx/${bid}`)} className="w-full mb-3 h-10 rounded-xl border border-[#E11D2A] text-[#E11D2A] text-sm font-semibold" data-testid="vc-open-builder">{done ? "View prescription in builder" : "Open full prescription builder"}</button>}
               {side === "rx" && (done ? <div className="text-sm">Prescription already signed.</div> : <RxPad bid={bid} onDone={() => { call.end().catch(() => {}); reload(); }} />)}
             </div>
             {!done && side !== "rx" && (

@@ -713,6 +713,9 @@ async def cust_doctor_slots(pid: str,
     if not prof or not sched:
         return {"days": []}
     dur = int(prof.get("consult_duration_min", 15))
+    from care4_routes import day_blocked, time_blocked
+    modes_on = (sched.get("settings") or {}).get("modes_enabled") or {}
+    cap = int((sched.get("settings") or {}).get("max_per_session") or 999)
     start = date_cls.fromisoformat(from_date) if from_date else date_cls.today()
     # Pull existing bookings in window
     end = start + timedelta(days=days)
@@ -733,13 +736,19 @@ async def cust_doctor_slots(pid: str,
         d = start + timedelta(days=d_off)
         wd = WEEKDAYS[d.weekday()]
         slots = []
+        if day_blocked(sched, d.isoformat()) or sched.get("availability") == "unavailable":
+            continue
         for w in sched.get("windows", []):
             if w.get("weekday") != wd:
                 continue
-            if mode and mode not in (w.get("modes") or []):
+            if mode and (mode not in (w.get("modes") or []) or modes_on.get(mode) is False):
                 continue
             t = w["start_time"]
+            n_in = sum(1 for (bd, bt) in booked if bd == d.isoformat() and bt and w["start_time"] <= bt < w["end_time"])
             while t < w["end_time"]:
+                if time_blocked(sched, d.isoformat(), wd, t) or n_in >= cap:
+                    t = _add_min(t, dur)
+                    continue
                 # Avoid past slots for today
                 now = datetime.now(timezone.utc)
                 slot_dt = datetime.fromisoformat(f"{d.isoformat()}T{t}:00+00:00")
@@ -774,6 +783,10 @@ async def cust_book_doctor(body: DoctorBookingIn,
     fee = prof.get(f"fee_{body.mode}")
     if fee is None:
         raise HTTPException(400, f"This doctor doesn't offer '{body.mode}' mode")
+    from care4_routes import day_blocked, time_blocked
+    _s = await db.doctor_schedules.find_one({"partner_id": p["id"]}, {"_id": 0}) or {}
+    if day_blocked(_s, body.slot_date) or time_blocked(_s, body.slot_date, WEEKDAYS[date_cls.fromisoformat(body.slot_date).weekday()], body.slot_time):
+        raise HTTPException(409, "The doctor is not available at this time. Please pick another slot.")
     if body.mode == "home" and not body.address:
         raise HTTPException(400, "Address is required for home consultations")
     # Validate slot uniqueness (best-effort)

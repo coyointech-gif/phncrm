@@ -1,0 +1,45 @@
+import React, { useState } from "react";
+import { toast } from "sonner";
+import { MagnifyingGlass, Pill, Flask, UserCircle } from "@phosphor-icons/react";
+import { AutoShell, Panel } from "../../components/partner/PartnerShell";
+import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
+
+export default function PartnerRxLookup() {
+  const [q, setQ] = useState("");
+  const [d, setD] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const find = async (e) => {
+    e?.preventDefault();
+    setBusy(true);
+    try { setD((await partnerApi.post("/service-partners/me/rx-lookup", { query: q })).data); } catch (err) { setD(null); toast.error(fmtPartnerErr(err)); } finally { setBusy(false); }
+  };
+  const I = d?.kind === "lab" ? Flask : Pill;
+  return (
+    <AutoShell title="Patient Prescriptions" subtitle="Ask the patient for their mobile or MR number to see prescriptions meant for you." testid="partner-rx-lookup">
+      <Panel>
+        <form onSubmit={find} className="p-5 flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[240px]"><MagnifyingGlass size={18} className="absolute left-3 top-3.5 text-[#9CA3AF]" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Mobile number or MR number (e.g. MR0000123)" className="w-full h-12 pl-10 pr-3 rounded-xl border border-[#E5E7EB] text-[15px]" data-testid="rxl-input" /></div>
+          <button type="submit" disabled={q.trim().length < 4 || busy} className="h-12 px-6 rounded-xl bg-[#E11D2A] text-white font-semibold disabled:opacity-50" data-testid="rxl-search">{busy ? "Searching…" : "Find prescriptions"}</button>
+        </form>
+        <p className="px-5 pb-4 text-xs text-[#6B7280]">{"Pharmacies see only medicines and labs see only tests, from the last 6 months. Every lookup is recorded."}</p>
+      </Panel>
+      {d && (
+        <div className="mt-4 space-y-3" data-testid="rxl-result">
+          <div className="flex items-center gap-3 bg-white rounded-2xl border p-4"><UserCircle size={40} className="text-[#E11D2A]" />
+            <div><div className="font-bold text-lg" data-testid="rxl-patient">{d.patient.name}</div><div className="text-sm text-[#6B7280]">MR {d.patient.mr_no} · {d.patient.phone}</div></div></div>
+          {d.prescriptions.length === 0 && <div className="bg-white rounded-2xl border p-6 text-center text-sm text-[#6B7280]" data-testid="rxl-empty">No {d.kind === "lab" ? "test" : "medicine"} prescriptions in the last 6 months.</div>}
+          {d.prescriptions.map((r) => (
+            <Panel key={r.id} title={`${r.rx_no} · ${new Date(r.date).toLocaleDateString("en-IN")}`} icon={I} testid={`rxl-rx-${r.rx_no}`}
+              extra={<span className="text-sm text-[#6B7280]">Dr. {r.doctor_name}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>}>
+              <table className="w-full text-sm mx-2 mb-3"><tbody>
+                {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.name} {m.strength || ""}</td>
+                  {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td></>}</tr>)}
+              </tbody></table>
+            </Panel>
+          ))}
+        </div>
+      )}
+    </AutoShell>
+  );
+}

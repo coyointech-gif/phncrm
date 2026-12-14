@@ -4,7 +4,7 @@ refill reminders, commission/GST, live board and settlements."""
 import asyncio
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -310,6 +310,9 @@ async def partner_queue_act(body: QueueAct, ctx: dict = Depends(get_current_part
         if body.phone:
             d10 = re.sub(r"\D", "", body.phone)[-10:]
             cust = await db.customers.find_one({"tenant_id": p["tenant_id"], "phone": {"$regex": f"{d10}$"}}, {"_id": 0, "id": 1, "name": 1}) if len(d10) == 10 else None
+            if not cust and len(d10) == 10:
+                from care4_routes import create_patient_profile
+                cust = await create_patient_profile(p, d10, body.name)
         from health_booking_routes import _next_booking_no
         b = {"id": new_id(), "no": await _next_booking_no(p["tenant_id"], "DOC"), "tenant_id": p["tenant_id"], "partner_id": p["id"],
              "partner_name": p["name"], "customer_id": (cust or {}).get("id"), "customer_phone": body.phone, "type": "doctor", "status": "confirmed",
@@ -670,6 +673,9 @@ class Med(BaseModel):
     qty: Optional[int] = Field(None, ge=0, le=1000)
     category: Optional[str] = None
     product_id: Optional[str] = None
+    route: Optional[str] = Field(None, max_length=20)
+    generic: Optional[str] = Field(None, max_length=160)
+    medicine_id: Optional[str] = None
 
 
 class ERxIn(BaseModel):
@@ -680,6 +686,14 @@ class ERxIn(BaseModel):
     tests: List[str] = Field(default_factory=list, max_length=30)
     advice: Optional[str] = Field(None, max_length=1000)
     followup_date: Optional[str] = None
+    symptoms: List[str] = Field(default_factory=list, max_length=20)
+    allergies: List[str] = Field(default_factory=list, max_length=20)
+    history: Optional[str] = Field(None, max_length=1000)
+    lifestyle: Optional[str] = Field(None, max_length=1000)
+    diet: Optional[str] = Field(None, max_length=1000)
+    precautions: Optional[str] = Field(None, max_length=1000)
+    request_pharmacy: bool = True
+    request_lab: bool = True
 
 
 @partner_router.get("/medicines")
@@ -701,6 +715,19 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
     b = await _call_booking(bid, partner=p)
     if not body.medicines and not body.tests and not body.advice:
         raise HTTPException(400, "Add at least one medicine, test or advice")
+    if body.followup_date:
+        try:
+            if date.fromisoformat(body.followup_date) < date.today():
+                raise HTTPException(400, "Follow-up date can't be in the past")
+        except ValueError:
+            raise HTTPException(400, "Follow-up date must be YYYY-MM-DD")
+    if not b.get("customer_id") and b.get("customer_phone"):
+        from care4_routes import create_patient_profile
+        d10 = re.sub(r"\D", "", b["customer_phone"])[-10:]
+        if len(d10) == 10:
+            c = await db.customers.find_one({"tenant_id": p["tenant_id"], "phone": {"$regex": f"{d10}$"}}, {"_id": 0, "id": 1}) or await create_patient_profile(p, d10, b["details"].get("patient_name") or "Patient")
+            b["customer_id"] = c["id"]
+            await db.health_bookings.update_one({"id": bid}, {"$set": {"customer_id": c["id"]}})
     s = await care_settings(p["tenant_id"])
     tele = b["details"].get("mode") == "teleconsult"
     if tele:
@@ -715,7 +742,8 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
            "loved_one_id": b["details"].get("loved_one_id"), "doctor_id": p["id"], "doctor_name": p["name"],
            "doctor_qualifications": prof.get("qualifications"), "registration_no": prof.get("registration_no"), "specialty": prof.get("specialty"),
            "clinic": {"name": prof.get("clinic_name") or p["name"], "address": prof.get("clinic_address") or p.get("address"), "phone": p.get("phone")},
-           "teleconsult": tele, "vitals": b["details"].get("vitals"), "notes": b["details"].get("clinical_notes"), **body.model_dump(), "medicines": [m.model_dump() for m in body.medicines], "created_at": now_iso()}
+           "teleconsult": tele, "vitals": b["details"].get("vitals"), "notes": b["details"].get("clinical_notes"), **body.model_dump(), "medicines": [m.model_dump() for m in body.medicines], "created_at": now_iso(),
+           "status": "final", "audit": (b["details"].get("rx_versions") or []) + [{"version": "final", "at": now_iso(), "by": p["name"], "action": "Finalised & digitally signed"}]}
     await db.e_prescriptions.insert_one(doc)
     doc.pop("_id", None)
     await db.health_bookings.update_one({"id": bid}, {"$set": {"status": "completed", "details.erx_id": doc["id"], "details.completed_at": now_iso(),
@@ -730,6 +758,10 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
             "items": [{"name": f"{m.name} {m.strength or ''}".strip(), "qty": m.qty or 1, "days": m.days, "dose": m.dose} for m in body.medicines],
             "tests": body.tests, "reply_note": None, "quote_amount": None, "history": [{"status": "draft", "at": now_iso(), "by": "doctor"}],
             "created_at": now_iso(), "updated_at": now_iso()})
+        if body.followup_date:
+            from care4_routes import create_followup
+            await create_followup(p, customer_id=b["customer_id"], patient_name=doc["patient_name"] or "Patient", reason=body.diagnosis or "Follow-up",
+                                  due=body.followup_date, booking_id=bid, erx_id=doc["id"], phone=b.get("customer_phone"))
         await notify_customer(tenant_id=p["tenant_id"], customer_id=b["customer_id"], event="erx_ready", dedupe_key=f"erx:{doc['id']}",
                               link=f"/me/care/rx/{doc['id']}", ref_type="health_booking", ref_id=bid, ref_no=doc["rx_no"])
     return doc

@@ -42,6 +42,8 @@ export default function MeProfile() {
     } catch (e) { toast.error(formatErr(e)); }
   };
   useEffect(() => { load(); }, []);
+  const [mr, setMr] = useState(null);
+  useEffect(() => { custApi.get("/me/mr").then((r) => setMr(r.data.mr_no)).catch(() => {}); }, []);
 
   // Iter 73 — D-BMW waste-type catalogue for the "primary waste" chips.
   // Uses the customer-scoped `/me/waste-categories` endpoint so we
@@ -101,6 +103,7 @@ export default function MeProfile() {
           <h1 className="font-display font-black text-2xl mt-1 tracking-tight">{me.name}</h1>
           <div className="text-xs opacity-90 mt-1 inline-flex items-center gap-2">
             <span className="font-mono">{me.customer_code || "—"}</span>
+            {mr && <span className="font-mono px-1.5 py-0.5 rounded bg-white/15" data-testid="mp-mr-no">MR {mr}</span>}
             {me.status === "active" && (
               <span className="inline-flex items-center gap-1 bg-white/15 rounded-full px-2 py-0.5">
                 <CheckCircle size={10} weight="fill"/>{me.status}

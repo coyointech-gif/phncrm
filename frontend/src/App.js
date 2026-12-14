@@ -247,6 +247,11 @@ import PartnerLab from "./pages/partner_portal/PartnerLab";
 import DoctorProfileEditor from "./pages/partner_portal/DoctorProfileEditor";
 import PartnerWebsite from "./pages/partner_portal/PartnerWebsite";
 import PartnerCompliance from "./pages/partner_portal/PartnerCompliance";
+import DoctorSchedule from "./pages/partner_portal/DoctorSchedule";
+import DoctorFollowups from "./pages/partner_portal/DoctorFollowups";
+import DoctorVerification from "./pages/partner_portal/DoctorVerification";
+import RxBuilder from "./pages/partner_portal/RxBuilder";
+import PartnerRxLookup from "./pages/partner_portal/PartnerRxLookup";
 import PartnerStock from "./pages/partner_portal/PartnerStock";
 import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
 import MdbHome from "./pages/mdb/MdbHome";
@@ -645,6 +650,11 @@ function App() {
             <Route path="/service-partner/care/profile" element={<DoctorProfileEditor/>}/>
             <Route path="/service-partner/website" element={<PartnerWebsite/>}/>
             <Route path="/service-partner/compliance" element={<PartnerCompliance/>}/>
+            <Route path="/service-partner/care/schedule" element={<DoctorSchedule/>}/>
+            <Route path="/service-partner/care/followups" element={<DoctorFollowups/>}/>
+            <Route path="/service-partner/care/verification" element={<DoctorVerification/>}/>
+            <Route path="/service-partner/care/rx/:bid" element={<RxBuilder/>}/>
+            <Route path="/service-partner/rx-lookup" element={<PartnerRxLookup/>}/>
             <Route path="/service-partner/stock" element={<PartnerStock/>}/>
             <Route path="/service-partner/equipment" element={<PartnerEquipment/>}/>
             <Route path="/doctor/:slug" element={<PublicDoctor/>}/>
