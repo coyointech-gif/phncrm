@@ -27,7 +27,7 @@ function Upload({ value, onDone, testid }) {
 export default function DoctorProfileEditor() {
   const [d, setD] = useState(null);
   const [qr, setQr] = useState(null);
-  const load = () => partnerApi.get("/service-partners/me/care/profile").then((r) => setD({ qualifications: [], licence: {}, socials: {}, socials_visible: {}, languages: [], secondary_specialties: [], public: true, ...r.data })).catch((e) => toast.error(fmtPartnerErr(e)));
+  const load = () => partnerApi.get("/service-partners/me/care/profile").then((r) => setD({ public: true, ...r.data, qualifications: r.data.qualifications || [], licence: r.data.licence || {}, socials: r.data.socials || {}, socials_visible: r.data.socials_visible || {}, languages: r.data.languages || [], secondary_specialties: r.data.secondary_specialties || [] })).catch((e) => toast.error(fmtPartnerErr(e)));
   useEffect(() => { load(); }, []);
   const url = d && `${window.location.origin}/doctor/${d.slug}`;
   useEffect(() => { if (url) QRCode.toDataURL(url, { margin: 1, width: 360 }).then(setQr); }, [url]);
