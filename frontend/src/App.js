@@ -254,6 +254,7 @@ import RxBuilder from "./pages/partner_portal/RxBuilder";
 import PartnerRxLookup from "./pages/partner_portal/PartnerRxLookup";
 import PartnerChangePassword from "./pages/partner_portal/PartnerChangePassword";
 import PartnerTakings from "./pages/partner_portal/PartnerTakings";
+import DoctorWebsite from "./pages/partner_portal/DoctorWebsite";
 import PartnerPosBilling from "./pages/partner_portal/PartnerBilling";
 import PartnerStock from "./pages/partner_portal/PartnerStock";
 import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
@@ -652,6 +653,7 @@ function App() {
             <Route path="/service-partner/care/video" element={<PartnerConsult/>}/>
             <Route path="/service-partner/lab" element={<PartnerLab/>}/>
             <Route path="/service-partner/care/profile" element={<DoctorProfileEditor/>}/>
+            <Route path="/service-partner/care/website" element={<DoctorWebsite/>}/>
             <Route path="/service-partner/website" element={<PartnerWebsite/>}/>
             <Route path="/service-partner/compliance" element={<PartnerCompliance/>}/>
             <Route path="/service-partner/care/schedule" element={<DoctorSchedule/>}/>

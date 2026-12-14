@@ -163,7 +163,11 @@ async def save_clinical(bid: str, body: VitalsIn, ctx: dict = Depends(doctor_onl
 
 
 # ───────────────────────── e-Rx PDF
-def _rx_pdf(d: dict, brand: dict) -> bytes:
+def _rx_pdf(d: dict, brand: dict, part: Optional[str] = None) -> bytes:
+    if part == "medicines":
+        d = {**d, "tests": [], "rx_title": "MEDICINE PRESCRIPTION"}
+    elif part == "tests":
+        d = {**d, "medicines": [], "advice": None, "rx_title": "LAB TEST ORDER"}
     from xml.sax.saxutils import escape
     d = {k: (escape(v) if isinstance(v, str) else v) for k, v in d.items()}
     d["clinic"] = {k: escape(v) if isinstance(v, str) else v for k, v in (d.get("clinic") or {}).items()}
@@ -192,6 +196,8 @@ def _rx_pdf(d: dict, brand: dict) -> bytes:
     el = [head, Spacer(1, 8),
           Paragraph(f"Patient: <b>{d.get('patient_name') or '—'}</b>{(', ' + str(d['patient_age']) + 'y') if d.get('patient_age') else ''}"
                     f" &nbsp;&nbsp; Rx: {d['rx_no']} &nbsp;&nbsp; Date: {datetime.fromisoformat(d['created_at']).astimezone(timezone(timedelta(hours=5, minutes=30))):%d %b %Y}", sm), Spacer(1, 6)]
+    if d.get("rx_title"):
+        el[2:2] = [Paragraph(f"<b><font size=12 color='#B91C1C'>{d['rx_title']}</font></b>", sm), Spacer(1, 4)]
     v = d.get("vitals") or {}
     if v:
         el.append(Paragraph("Vitals: " + " · ".join(f"{k.upper()} {v[k]}" for k in ("bp", "pulse", "temp", "spo2", "weight", "sugar") if v.get(k)), sm))
@@ -216,30 +222,31 @@ def _rx_pdf(d: dict, brand: dict) -> bytes:
     return buf.getvalue()
 
 
-async def _pdf_resp(d: dict) -> Response:
+async def _pdf_resp(d: dict, part: Optional[str] = None) -> Response:
     from brand_pdf import get_brand
     brand = await get_brand(d.get("doctor_id"))
     if not brand["logo"] and (d.get("clinic") or {}).get("name") and d["clinic"]["name"] != d.get("doctor_name"):
         brand["name"] = d["clinic"]["name"]
     elif not brand["logo"]:
         brand["name"] = "Prescription"
-    return Response(_rx_pdf(d, brand), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}.pdf"'})
+    suffix = {"medicines": "-medicines", "tests": "-lab-order"}.get(part or "", "")
+    return Response(_rx_pdf(d, brand, part), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}{suffix}.pdf"'})
 
 
 @cust_router.get("/rx/{eid}/pdf")
-async def cust_rx_pdf(eid: str, cust: dict = Depends(get_current_customer)):
+async def cust_rx_pdf(eid: str, part: Optional[str] = None, cust: dict = Depends(get_current_customer)):
     d = await db.e_prescriptions.find_one({"id": eid, "customer_id": cust["id"]}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Prescription not found")
-    return await _pdf_resp(d)
+    return await _pdf_resp(d, part if part in ("medicines", "tests") else None)
 
 
 @partner_router.get("/rx/{eid}/pdf")
-async def doc_rx_pdf(eid: str, ctx: dict = Depends(doctor_only)):
+async def doc_rx_pdf(eid: str, part: Optional[str] = None, ctx: dict = Depends(doctor_only)):
     d = await db.e_prescriptions.find_one({"id": eid, "doctor_id": ctx["partner"]["id"]}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Prescription not found")
-    return await _pdf_resp(d)
+    return await _pdf_resp(d, part if part in ("medicines", "tests") else None)
 
 
 # ───────────────────────── health timeline + share

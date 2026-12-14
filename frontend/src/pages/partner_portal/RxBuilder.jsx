@@ -7,6 +7,7 @@ import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { MasterSearch } from "./PartnerStock";
 import { VisitHistory } from "../../components/partner/VisitHistory";
 import { DatePick } from "../../components/partner/DatePick";
+import { RxDocuments } from "../../components/partner/RxDocuments";
 
 const TESTS = ["Complete Blood Count (CBC)", "Fasting Blood Sugar (FBS)", "HbA1c", "Lipid Profile", "Serum Creatinine", "Thyroid Profile (T3, T4, TSH)", "Liver Function Test", "Urine Routine", "ECG (Resting)", "Chest X-Ray (PA View)"];
 const FREQ = ["1-0-0", "0-0-1", "1-0-1", "1-1-1", "0-1-0", "SOS"];
@@ -149,6 +150,7 @@ export default function RxBuilder() {
         {final && <button type="button" onClick={pdf} className="h-11 px-5 rounded-xl border border-[#E11D2A] text-[#E11D2A] font-semibold inline-flex items-center gap-2" data-testid="rx-pdf"><FilePdf size={17} />Download PDF</button>}
         {final && <span className="self-center text-sm text-[#166534]" data-testid="rx-shared">Shared with the patient's Rescigo profile</span>}
       </div>
+      {final && <RxDocuments rx={d.final} onChanged={load} />}
     </AutoShell>
   );
 }

@@ -526,23 +526,9 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
     since = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat()
     out = []
     for e in await db.e_prescriptions.find({"customer_id": cust["id"], "created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).to_list(30):
-        items = e.get("medicines") if kind == "pharmacy" else [{"name": t} for t in e.get("tests") or []]
-        if not items or e.get("request_pharmacy" if kind == "pharmacy" else "request_lab") is False:
-            continue
-        if kind == "pharmacy":
-            items = [{**m, **(await _price(p["id"], m))} for m in items]
-        else:
-            from care5_routes import lab_match
-            items = await lab_match(p["id"], [t["name"] for t in items])
-            lb = e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"], "status": {"$nin": ["cancelled", "rejected", "no_show"]}}, {"_id": 0, "no": 1, "payment_status": 1, "partner_id": 1, "details.slot_date": 1})
-            out.append({"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
-                        "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "address": cust.get("address"),
-                        "lab_booking": lb and {"no": lb["no"], "paid": lb.get("payment_status") == "paid", "here": lb["partner_id"] == p["id"], "date": (lb.get("details") or {}).get("slot_date")}})
-            continue
-        mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1, "quote_amount": 1})
-        out.append({"quote_amount": (mirror or {}).get("quote_amount"), "fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"], "order_no": (mirror or {}).get("order_no"),
-                    "id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
-                    "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "followup_date": e.get("followup_date")})
+        row = await rx_row(p, kind, e, cust)
+        if row:
+            out.append(row)
     await db.audit_logs.insert_one({"id": new_id(), "tenant_id": p["tenant_id"], "user_id": ctx["user"].get("id"), "action": "rx.lookup", "target": cust["id"],
                                     "meta": {"partner_id": p["id"], "kind": kind, "by": ctx["user"].get("email")}, "ip": "", "timestamp": now_iso()})
     ph = cust.get("phone") or ""
@@ -645,3 +631,22 @@ async def rx_fill(eid: str, body: FillIn, ctx=Depends(get_current_partner)):
         if i.medicine_id:
             await consume_fefo(p["id"], i.medicine_id, i.qty, oid)
     return {"mode": "counter", "order": order}
+
+
+async def rx_row(p, kind, e, cust):
+    items = e.get("medicines") if kind == "pharmacy" else [{"name": t} for t in e.get("tests") or []]
+    if not items or e.get("request_pharmacy" if kind == "pharmacy" else "request_lab") is False:
+        return None
+    route = e.get(f"{kind}_route") or {}
+    base = {"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
+            "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "sent_to_you": route.get("partner_id") == p["id"]}
+    if kind == "lab":
+        from care5_routes import lab_match
+        items = await lab_match(p["id"], [t["name"] for t in items])
+        lb = e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"], "status": {"$nin": ["cancelled", "rejected", "no_show"]}}, {"_id": 0, "no": 1, "payment_status": 1, "partner_id": 1, "details.slot_date": 1})
+        return {**base, "items": items, "address": (cust or {}).get("address"),
+                "lab_booking": lb and {"no": lb["no"], "paid": lb.get("payment_status") == "paid", "here": lb["partner_id"] == p["id"], "date": (lb.get("details") or {}).get("slot_date")}}
+    items = [{**m, **(await _price(p["id"], m))} for m in items]
+    mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1, "quote_amount": 1})
+    return {**base, "quote_amount": (mirror or {}).get("quote_amount"), "fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"],
+            "order_no": (mirror or {}).get("order_no"), "items": items, "followup_date": e.get("followup_date")}

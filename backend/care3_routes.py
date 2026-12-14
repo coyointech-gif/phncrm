@@ -177,6 +177,10 @@ async def public_doctor(slug: str):
     p = d and await db.service_partners.find_one({"id": d["partner_id"], "is_active": True}, {"_id": 0})
     if not p or not (await effective_features(p))["doctor_profile"]["on"]:
         raise HTTPException(404, "Profile not found")
+    return await doctor_public_data(d, p, slug)
+
+
+async def doctor_public_data(d: dict, p: dict, slug: str) -> dict:
     vis = d.get("socials_visible") or {}
     rat = await db.health_bookings.aggregate([{"$match": {"partner_id": p["id"], "rating": {"$gt": 0}}}, {"$group": {"_id": None, "a": {"$avg": "$rating"}, "n": {"$sum": 1}}}]).to_list(1)
     done = await db.health_bookings.count_documents({"partner_id": p["id"], "type": "doctor", "status": "completed"})
