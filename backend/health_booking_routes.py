@@ -743,6 +743,9 @@ async def cust_doctor_slots(pid: str,
                 continue
             if mode and (mode not in (w.get("modes") or []) or modes_on.get(mode) is False):
                 continue
+            w = {**w, "modes": [m for m in (w.get("modes") or []) if modes_on.get(m) is not False]}
+            if not w["modes"]:
+                continue
             t = w["start_time"]
             n_in = sum(1 for (bd, bt) in booked if bd == d.isoformat() and bt and w["start_time"] <= bt < w["end_time"])
             while t < w["end_time"]:
@@ -785,7 +788,10 @@ async def cust_book_doctor(body: DoctorBookingIn,
         raise HTTPException(400, f"This doctor doesn't offer '{body.mode}' mode")
     from care4_routes import day_blocked, time_blocked
     _s = await db.doctor_schedules.find_one({"partner_id": p["id"]}, {"_id": 0}) or {}
-    if day_blocked(_s, body.slot_date) or time_blocked(_s, body.slot_date, WEEKDAYS[date_cls.fromisoformat(body.slot_date).weekday()], body.slot_time):
+    _wd = WEEKDAYS[date_cls.fromisoformat(body.slot_date).weekday()]
+    _in = any(w.get("weekday") == _wd and w["start_time"] <= body.slot_time < w["end_time"] and body.mode in (w.get("modes") or []) for w in _s.get("windows", []))
+    if (day_blocked(_s, body.slot_date) or time_blocked(_s, body.slot_date, _wd, body.slot_time) or (_s.get("windows") and not _in)
+            or ((_s.get("settings") or {}).get("modes_enabled") or {}).get(body.mode) is False or _s.get("availability") == "unavailable"):
         raise HTTPException(409, "The doctor is not available at this time. Please pick another slot.")
     if body.mode == "home" and not body.address:
         raise HTTPException(400, "Address is required for home consultations")

@@ -47,7 +47,7 @@ export default function DoctorFollowups() {
   const delPlan = async (id) => { try { await partnerApi.delete(`/service-partners/me/care/followups/plans/${id}`); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   if (!d) return <AutoShell title="Follow-up Management" testid="doctor-followups"><div className="text-sm text-[#6B7280]">Loading…</div></AutoShell>;
   const s = d.stats;
-  const tabs = [["all", "All Follow-ups"], ["due_today", `Due Today (${s.due_today})`], ["upcoming", `Upcoming (${s.upcoming})`], ["completed", "Completed"], ["overdue", `Overdue (${s.overdue})`]];
+  const tabs = [["all", "All Follow-ups"], ["due_today", `Due Today (${s.due_today})`], ["upcoming", `Upcoming (${s.upcoming})`], ["completed", "Completed"], ["overdue", `Overdue (${s.overdue})`], ["missed", "Missed"]];
   return (
     <AutoShell title="Follow-up Management" subtitle="Track, schedule and manage patient follow-ups, reminders and continuity of care." testid="doctor-followups">
       <div className="flex flex-wrap gap-2 mb-4">{tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} className={`h-11 px-5 rounded-xl text-sm font-semibold border ${tab === k ? "bg-[#E11D2A] text-white border-[#E11D2A]" : "bg-white"}`} data-testid={`fu-tab-${k}`}>{l}</button>)}</div>
@@ -95,7 +95,7 @@ export default function DoctorFollowups() {
                 <button type="button" disabled={plan.name.length < 2} onClick={addPlan} className="h-10 px-3 rounded-xl bg-[#E11D2A] text-white disabled:opacity-50" aria-label="Add plan" data-testid="fu-plan-add"><Plus size={16} /></button></div>
             </div>
           </Panel>
-          <Panel title="Follow-up Reminders" icon={Bell} testid="fu-reminders" extra={<button type="button" onClick={reminders} aria-pressed={d.reminders} data-testid="fu-reminders-toggle" className={`w-11 h-6 rounded-full relative ${d.reminders ? "bg-[#16A34A]" : "bg-[#D1D5DB]"}`}><span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${d.reminders ? "translate-x-5" : "translate-x-0.5"}`} /></button>}>
+          <Panel title="Follow-up Reminders" icon={Bell} testid="fu-reminders" extra={<button type="button" onClick={reminders} aria-pressed={d.reminders} data-testid="fu-reminders-toggle" className={`w-11 h-6 rounded-full relative ${d.reminders ? "bg-[#16A34A]" : "bg-[#D1D5DB]"}`}><span className={`absolute left-0 top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${d.reminders ? "translate-x-5" : "translate-x-0.5"}`} /></button>}>
             <div className="px-5 pb-4 text-sm text-[#4B5563]">Patients get an app notification the day before and on the day of their follow-up.</div>
           </Panel>
           <Panel title="Follow-up Summary (This Month)" icon={CalendarCheck} testid="fu-summary">

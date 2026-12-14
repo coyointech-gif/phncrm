@@ -31,7 +31,7 @@ export default function PartnerRxLookup() {
           {d.prescriptions.length === 0 && <div className="bg-white rounded-2xl border p-6 text-center text-sm text-[#6B7280]" data-testid="rxl-empty">No {d.kind === "lab" ? "test" : "medicine"} prescriptions in the last 6 months.</div>}
           {d.prescriptions.map((r) => (
             <Panel key={r.id} title={`${r.rx_no} · ${new Date(r.date).toLocaleDateString("en-IN")}`} icon={I} testid={`rxl-rx-${r.rx_no}`}
-              extra={<span className="text-sm text-[#6B7280]">Dr. {r.doctor_name}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>}>
+              extra={<span className="text-sm text-[#6B7280]">Dr. {(r.doctor_name || "").replace(/^Dr\.?\s*/i, "")}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>}>
               <table className="w-full text-sm mx-2 mb-3"><tbody>
                 {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.name} {m.strength || ""}</td>
                   {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td></>}</tr>)}

@@ -110,7 +110,7 @@ export default function RxBuilder() {
                   <button type="button" onClick={() => { if (custom.trim()) { set({ tests: [...f.tests, custom.trim()] }); setCustom(""); } }} className="h-9 px-3 rounded-lg border" aria-label="Add test" data-testid="rx-test-add"><Plus size={14} /></button></div>
               </div>
             </Panel>
-            <Panel title="Doctor Advice" icon={ClipboardText} testid="rx-advice">
+            <Panel title="Doctor Advice" icon={ClipboardText} testid="rx-advice-panel">
               <div className="px-5 pb-4 space-y-2 text-[12.5px] font-semibold">
                 {[["lifestyle", "Lifestyle recommendations"], ["diet", "Dietary instructions"], ["precautions", "Precautions"], ["advice", "Special instructions"]].map(([k, l]) => <label key={k}>{l}<textarea rows={2} value={f[k]} onChange={(e) => set({ [k]: e.target.value })} className={area} data-testid={`rx-${k}`} /></label>)}
                 <label>Follow-up date<input type="date" value={f.followup_date || ""} onChange={(e) => set({ followup_date: e.target.value })} className={inp} data-testid="rx-followup" /></label>

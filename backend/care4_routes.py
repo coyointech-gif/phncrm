@@ -103,7 +103,11 @@ async def _sched(pid):
     s.setdefault("breaks", [])
     s.setdefault("leaves", [])
     s.setdefault("blocks", [])
-    s["settings"] = {**Settings().model_dump(), **(s.get("settings") or {})}
+    st = dict(s.get("settings") or {})
+    if "duration_min" not in st:
+        prof = await db.doctor_profiles.find_one({"partner_id": pid}, {"consult_duration_min": 1}) or {}
+        st["duration_min"] = int(prof.get("consult_duration_min") or 15)
+    s["settings"] = {**Settings().model_dump(), **st}
     s.setdefault("availability", "available")
     return s
 
@@ -195,7 +199,9 @@ async def add_leave(body: LeaveIn, ctx=Depends(doctor_only)):
 @router.delete("/service-partners/me/care/schedule/leaves/{lid}")
 async def del_leave(lid: str, ctx=Depends(doctor_only)):
     p = _doc(ctx)
-    await db.doctor_schedules.update_one({"partner_id": p["id"]}, {"$pull": {"leaves": {"id": lid}}})
+    r = await db.doctor_schedules.update_one({"partner_id": p["id"]}, {"$pull": {"leaves": {"id": lid}}})
+    if not r.modified_count:
+        raise HTTPException(404, "Leave not found")
     return {"ok": True}
 
 
@@ -220,7 +226,9 @@ async def add_block(body: BlockIn, ctx=Depends(doctor_only)):
 @router.delete("/service-partners/me/care/schedule/blocks/{bid}")
 async def del_block(bid: str, ctx=Depends(doctor_only)):
     p = _doc(ctx)
-    await db.doctor_schedules.update_one({"partner_id": p["id"]}, {"$pull": {"blocks": {"id": bid}}})
+    r = await db.doctor_schedules.update_one({"partner_id": p["id"]}, {"$pull": {"blocks": {"id": bid}}})
+    if not r.modified_count:
+        raise HTTPException(404, "Blocked time not found")
     return {"ok": True}
 
 
@@ -469,7 +477,7 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
     out = []
     for e in await db.e_prescriptions.find({"customer_id": cust["id"], "created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).to_list(30):
         items = e.get("medicines") if kind == "pharmacy" else [{"name": t} for t in e.get("tests") or []]
-        if not items:
+        if not items or e.get("request_pharmacy" if kind == "pharmacy" else "request_lab") is False:
             continue
         out.append({"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
                     "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "followup_date": e.get("followup_date")})

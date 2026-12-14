@@ -715,9 +715,11 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
     b = await _call_booking(bid, partner=p)
     if not body.medicines and not body.tests and not body.advice:
         raise HTTPException(400, "Add at least one medicine, test or advice")
+    if b["details"].get("erx_id"):
+        raise HTTPException(409, "A prescription is already signed for this consultation")
     if body.followup_date:
         try:
-            if date.fromisoformat(body.followup_date) < date.today():
+            if date.fromisoformat(body.followup_date) < datetime.now(timezone(timedelta(hours=5, minutes=30))).date():
                 raise HTTPException(400, "Follow-up date can't be in the past")
         except ValueError:
             raise HTTPException(400, "Follow-up date must be YYYY-MM-DD")
@@ -755,7 +757,7 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
             "customer_phone": b.get("customer_phone"), "files": [], "erx_id": doc["id"], "patient_name": doc["patient_name"] or "Patient",
             "patient_age": doc["patient_age"], "loved_one_id": doc["loved_one_id"], "doctor_name": p["name"], "notes": body.diagnosis,
             "mode": "upload_only", "partner_id": None, "partner_name": None, "status": "draft", "order_id": None, "order_no": None,
-            "items": [{"name": f"{m.name} {m.strength or ''}".strip(), "qty": m.qty or 1, "days": m.days, "dose": m.dose} for m in body.medicines],
+            "items": [{"name": m.name if (m.strength or "").replace(" ", "").lower() in m.name.replace(" ", "").lower() else f"{m.name} {m.strength or ''}".strip(), "qty": m.qty or 1, "days": m.days, "dose": m.dose} for m in body.medicines],
             "tests": body.tests, "reply_note": None, "quote_amount": None, "history": [{"status": "draft", "at": now_iso(), "by": "doctor"}],
             "created_at": now_iso(), "updated_at": now_iso()})
         if body.followup_date:

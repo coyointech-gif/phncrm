@@ -10,10 +10,10 @@ const STATUS = { available: ["Available", "#16A34A", "#DCFCE7"], busy: ["Busy", 
 const inp = "h-10 px-3 rounded-xl border border-[#E5E7EB] bg-white text-sm";
 const Toggle = ({ on, onClick, testid }) => (
   <button type="button" onClick={onClick} data-testid={testid} aria-pressed={on} className={`w-11 h-6 rounded-full relative transition-colors ${on ? "bg-[#16A34A]" : "bg-[#D1D5DB]"}`}>
-    <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : "translate-x-0.5"}`} /></button>
+    <span className={`absolute left-0 top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : "translate-x-0.5"}`} /></button>
 );
 const fmt = (d) => new Date(d + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-const shift = (d, n) => { const x = new Date(d + "T00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const shift = (d, n) => { const x = new Date(d + "T00:00"); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
 
 function SessionEditor({ s, setS }) {
   const [day, setDay] = useState("mon");
