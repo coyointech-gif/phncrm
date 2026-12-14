@@ -33,12 +33,12 @@ def _payable(b: dict) -> float:
     return amount
 
 
-async def mark_booking_paid(b: dict, source: str, payment_id: str, amount: float) -> bool:
+async def mark_booking_paid(b: dict, source: str, payment_id: str, amount: float, method: Optional[str] = None) -> bool:
     now = now_iso()
     r = await db.health_bookings.update_one(
         {"id": b["id"], "payment_status": {"$nin": ["paid", "refunded"]}},
         {"$set": {"payment_status": "paid", "updated_at": now,
-                  "payment": {"id": new_id(), "amount": amount, "source": source,
+                  "payment": {"id": new_id(), "amount": amount, "source": source, "method": method or ("wallet" if source == "wallet" else None),
                               "payment_id": payment_id, "paid_at": now,
                               "prepaid": b.get("status") != "completed",
                               "recorded_by": "auto", "recorded_by_name": "auto · customer payment",
@@ -117,10 +117,10 @@ async def razorpay_verify(bid: str, body: VerifyIn, cust: dict = Depends(get_cur
     provider = get_provider("razorpay")
     if not provider or not provider.verify_payment_signature(body.model_dump()):
         raise HTTPException(400, "Payment signature verification failed")
-    await _cross_check_payment(provider, body.razorpay_payment_id, body.razorpay_order_id,
-                               b.get("razorpay_order_amount_paise"))
+    pay = await _cross_check_payment(provider, body.razorpay_payment_id, body.razorpay_order_id,
+                                     b.get("razorpay_order_amount_paise"))
     await mark_booking_paid(b, "razorpay", body.razorpay_payment_id,
-                            round(b["razorpay_order_amount_paise"] / 100, 2))
+                            round(b["razorpay_order_amount_paise"] / 100, 2), (pay or {}).get("method"))
     return {"success": True, "payment_status": "paid"}
 
 
@@ -134,7 +134,7 @@ async def handle_booking_webhook(order_id: str, payment_id: str, event: str, pe:
     expected = b.get("razorpay_order_amount_paise")
     if expected and pe.get("amount") and int(pe["amount"]) != int(expected):
         return False
-    return await mark_booking_paid(b, "razorpay", payment_id, round(expected / 100, 2))
+    return await mark_booking_paid(b, "razorpay", payment_id, round(expected / 100, 2), pe.get("method"))
 
 
 async def refund_if_paid(b: dict, reason: str) -> Optional[dict]:

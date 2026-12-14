@@ -308,7 +308,7 @@ class TestRx:
         assert pj["kind"] == "pharmacy" and pj["patient"]["mr_no"] == c["mr_no"] and pj["patient"]["phone"].endswith("9349") and "•" in pj["patient"]["phone"]
         assert pj["prescriptions"][0]["items"][0]["name"] == "Dolo 650 Tablet"
         lb = requests.post(f"{BASE}/service-partners/me/rx-lookup", json={"query": c["mr_no"].lower()}, headers=H("lab"), timeout=T).json()
-        assert lb["kind"] == "lab" and lb["prescriptions"][0]["items"] == [{"name": "Complete Blood Count (CBC)"}]
+        assert lb["kind"] == "lab" and [i["name"] for i in lb["prescriptions"][0]["items"]] == ["Complete Blood Count (CBC)"]
         assert "dose" not in json.dumps(lb)
 
         async def audit(db):
@@ -330,7 +330,7 @@ class TestRx:
         lb = requests.post(f"{BASE}/service-partners/me/rx-lookup", json={"query": "MR0002115"}, headers=H("lab"), timeout=T)
         assert lb.status_code == 200
         for p in lb.json()["prescriptions"]:
-            assert all(set(i) == {"name"} for i in p["items"])
+            assert all("name" in i and "dose" not in i for i in p["items"])
         assert requests.post(f"{BASE}/service-partners/me/rx-lookup", json={"query": "MR9999999"}, headers=H("ph"), timeout=T).status_code == 404
         assert requests.post(f"{BASE}/service-partners/me/rx-lookup", json={"query": "9999900000"}, headers=H("ph"), timeout=T).status_code == 404
         assert requests.post(f"{BASE}/service-partners/me/rx-lookup", json={"query": "12345"}, headers=H("ph"), timeout=T).status_code == 400

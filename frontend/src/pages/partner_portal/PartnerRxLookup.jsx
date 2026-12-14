@@ -4,12 +4,14 @@ import { MagnifyingGlass, Pill, Flask, UserCircle } from "@phosphor-icons/react"
 import { AutoShell, Panel } from "../../components/partner/PartnerShell";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { FillDialog } from "../../components/partner/FillDialog";
+import { LabBookDialog } from "../../components/partner/LabBookDialog";
 
 export default function PartnerRxLookup() {
   const [q, setQ] = useState("");
   const [d, setD] = useState(null);
   const [busy, setBusy] = useState(false);
   const [fill, setFill] = useState(null);
+  const [book, setBook] = useState(null);
   const find = async (e) => {
     e?.preventDefault();
     setBusy(true);
@@ -34,18 +36,23 @@ export default function PartnerRxLookup() {
           {d.prescriptions.map((r) => (
             <Panel key={r.id} title={`${r.rx_no} · ${new Date(r.date).toLocaleDateString("en-IN")}`} icon={I} testid={`rxl-rx-${r.rx_no}`}
               extra={<div className="flex items-center gap-3"><span className="text-sm text-[#6B7280]">Dr. {(r.doctor_name || "").replace(/^Dr\.?\s*/i, "")}{r.registration_no ? ` · Reg ${r.registration_no}` : ""}</span>
+                {d.kind === "lab" && (r.lab_booking
+                  ? <span className="px-2 py-1 rounded-md bg-[#DCFCE7] text-[#15803D] text-xs font-bold" data-testid={`rxl-booked-${r.rx_no}`}>Booked · {r.lab_booking.no} · {r.lab_booking.paid ? "Paid" : "Awaiting payment"}{r.lab_booking.here ? "" : " (other lab)"}</span>
+                  : <button type="button" onClick={() => setBook(r)} className="h-9 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid={`rxl-book-${r.rx_no}`}>Book test slot</button>)}
                 {d.kind === "pharmacy" && (r.fill_status === "ordered"
                   ? <span className="px-2 py-1 rounded-md bg-[#DCFCE7] text-[#15803D] text-xs font-bold" data-testid={`rxl-filled-${r.rx_no}`}>Filled · {r.order_no}</span>
                   : <>{r.fill_status === "quoted" && r.filled_here && <span className="px-2 py-1 rounded-md bg-[#FEF3C7] text-[#B45309] text-xs font-bold" data-testid={`rxl-quoted-${r.rx_no}`}>Price sent ₹{r.quote_amount} · awaiting patient</span>}
                   <button type="button" onClick={() => setFill(r)} className="h-9 px-4 rounded-xl bg-[#E11D2A] text-white text-sm font-semibold" data-testid={`rxl-fill-${r.rx_no}`}>{r.fill_status === "quoted" && r.filled_here ? "Update price" : "Fill"}</button></>)}</div>}>
               <table className="w-full text-sm mx-2 mb-3"><tbody>
                 {r.items.map((m, i) => <tr key={i} className="border-t"><td className="px-3 py-2 font-semibold">{m.strength && !m.name.toLowerCase().includes(m.strength.split(" ")[0].toLowerCase()) ? `${m.name} ${m.strength}` : m.name}</td>
-                  {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td><td className="px-3 text-[#6B7280]">{m.unit_price ? `₹${m.unit_price}` : ""}</td></>}</tr>)}
+                  {d.kind === "pharmacy" && <><td className="px-3">{m.dose || "—"}</td><td className="px-3">{m.food ? `${m.food} food` : ""}</td><td className="px-3">{m.days ? `${m.days} days` : ""}</td><td className="px-3">{m.qty ? `Qty ${m.qty}` : ""}</td><td className="px-3 text-[#6B7280]">{m.unit_price ? `₹${m.unit_price}` : ""}</td></>}
+                  {d.kind === "lab" && <td className="px-3 text-[#6B7280]">{m.test_id ? `₹${m.price}` : <span className="text-[#B45309]">Not in your test list</span>}</td>}</tr>)}
               </tbody></table>
             </Panel>
           ))}
         </div>
       )}
+      {book && <LabBookDialog rx={book} onClose={() => setBook(null)} onDone={() => { setBook(null); find(); }} />}
       {fill && <FillDialog rx={fill} onClose={() => setFill(null)} onDone={() => { setFill(null); find(); }} />}
     </AutoShell>
   );

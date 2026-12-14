@@ -253,6 +253,7 @@ import DoctorVerification from "./pages/partner_portal/DoctorVerification";
 import RxBuilder from "./pages/partner_portal/RxBuilder";
 import PartnerRxLookup from "./pages/partner_portal/PartnerRxLookup";
 import PartnerChangePassword from "./pages/partner_portal/PartnerChangePassword";
+import PartnerTakings from "./pages/partner_portal/PartnerTakings";
 import PartnerStock from "./pages/partner_portal/PartnerStock";
 import PartnerEquipment from "./pages/partner_portal/PartnerEquipment";
 import MdbHome from "./pages/mdb/MdbHome";
@@ -657,6 +658,7 @@ function App() {
             <Route path="/service-partner/care/verification" element={<DoctorVerification/>}/>
             <Route path="/service-partner/care/rx/:bid" element={<RxBuilder/>}/>
             <Route path="/service-partner/rx-lookup" element={<PartnerRxLookup/>}/>
+            <Route path="/service-partner/takings" element={<PartnerTakings/>}/>
             <Route path="/service-partner/stock" element={<PartnerStock/>}/>
             <Route path="/service-partner/equipment" element={<PartnerEquipment/>}/>
             <Route path="/doctor/:slug" element={<PublicDoctor/>}/>

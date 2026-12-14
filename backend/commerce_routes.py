@@ -593,6 +593,10 @@ async def cust_verify_payment(oid: str, body: PayVerifyIn, request: Request,
     provider = get_provider("razorpay")
     if not provider or not provider.verify_payment_signature(body.model_dump()):
         raise HTTPException(400, "Invalid signature — payment not verified")
+    try:
+        rzp_method = ((await provider.fetch_payment(body.razorpay_payment_id)) or {}).get("method")
+    except Exception:  # noqa: BLE001
+        rzp_method = None
     now = now_iso()
     await db.partner_orders.update_one(
         {"id": oid},
@@ -601,6 +605,7 @@ async def cust_verify_payment(oid: str, body: PayVerifyIn, request: Request,
             "payment_method": "online",
             "payment_provider": "razorpay",
             "rzp_payment_id": body.razorpay_payment_id,
+            "rzp_method": rzp_method,
             "paid_at": now,
             # An online-paid order auto-progresses to confirmed so the partner
             # acts on it without needing to manually click "Confirm" first.

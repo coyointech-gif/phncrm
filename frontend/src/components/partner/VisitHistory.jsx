@@ -1,9 +1,39 @@
 import React, { useEffect, useState } from "react";
 import { ClockCounterClockwise, Heartbeat, Prescription, ArrowCounterClockwise, CaretDown } from "@phosphor-icons/react";
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from "recharts";
 import { partnerApi } from "../../lib/partnerApi";
 
 const VITALS = [["bp", "BP"], ["pulse", "Pulse"], ["temp", "Temp °F"], ["spo2", "SpO₂ %"], ["weight", "Wt kg"], ["sugar", "Sugar"]];
 const fmt = (s) => (s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+const SERIES = [["sys", "BP systolic", "#E11D2A"], ["dia", "BP diastolic", "#F59E0B"], ["sugar", "Sugar mg/dL", "#2563EB"]];
+
+const VitalsChart = ({ rows }) => {
+  const pts = [...rows].reverse().map((v) => {
+    const [sys, dia] = String(v.bp || "").split("/").map((x) => parseInt(x, 10));
+    return { date: new Date(v.date).toLocaleDateString("en-IN", { day: "numeric", month: "short" }), sys: sys || null, dia: dia || null, sugar: v.sugar ?? null, current: v.current };
+  }).filter((p) => p.sys || p.sugar);
+  const [on, setOn] = useState({ sys: true, dia: true, sugar: true });
+  if (pts.length < 2) return <div className="text-xs text-[#9CA3AF] mb-2" data-testid="vh-chart-empty">A trend chart appears once the patient has BP or sugar from two visits.</div>;
+  return (
+    <div className="mb-3" data-testid="vh-chart">
+      <div className="flex gap-1.5 mb-1">{SERIES.map(([k, l, c]) => (
+        <button key={k} type="button" onClick={() => setOn({ ...on, [k]: !on[k] })} className={`h-7 px-2.5 rounded-full text-[11px] font-semibold border transition-opacity ${on[k] ? "" : "opacity-40"}`} style={{ color: c, borderColor: c }} data-testid={`vh-chart-toggle-${k}`}>{l}</button>))}</div>
+      <div className="h-44">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={pts} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+            <CartesianGrid stroke="#F3F4F6" />
+            <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+            <YAxis tick={{ fontSize: 10 }} />
+            <Tooltip contentStyle={{ fontSize: 12, borderRadius: 10 }} />
+            <Legend wrapperStyle={{ display: "none" }} />
+            {SERIES.filter(([k]) => on[k]).map(([k, l, c]) => <Line key={k} type="monotone" dataKey={k} name={l} stroke={c} strokeWidth={2} dot={{ r: 3 }} connectNulls />)}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+};
 
 const RxCard = ({ r, onRepeat, canRepeat }) => {
   const [open, setOpen] = useState(false);
@@ -43,6 +73,7 @@ export const VisitHistory = ({ bid, onRepeat, canRepeat }) => {
           </div>
           <div className="overflow-x-auto" data-testid="vh-vitals">
             <div className="text-xs font-semibold text-[#6B7280] mb-1 inline-flex items-center gap-1"><Heartbeat size={14} />Vitals trend</div>
+            <VitalsChart rows={h.vitals} />
             {vit.length ? <table className="w-full text-xs"><thead className="text-[#6B7280]"><tr><th className="text-left py-1">Date</th>{VITALS.map(([, l]) => <th key={l} className="text-left px-1">{l}</th>)}</tr></thead>
               <tbody>{vit.map((v) => <tr key={v.booking_id} className="border-t" data-testid={`vh-vital-${v.booking_id}`}><td className="py-1.5 whitespace-nowrap">{fmt(v.date)}</td>{VITALS.map(([k]) => <td key={k} className="px-1">{v[k] ?? "—"}</td>)}</tr>)}</tbody></table>
               : <div className="text-sm text-[#9CA3AF]">No earlier vitals recorded.</div>}

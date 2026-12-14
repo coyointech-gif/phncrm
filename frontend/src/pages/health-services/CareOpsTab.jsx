@@ -65,6 +65,7 @@ function Settings() {
         ))}
         <Tog k="gst_enabled" s={s} set={setS} label="GST on commission" />
         <Num k="gst_rate" s={s} set={setS} label="GST rate %" />
+        <Num k="gateway_fee_pct" s={s} set={setS} label="Payment gateway fee %" sub="Deducted from app (online) payments before settlement" />
         <div className="text-[11px] text-[#8A8780] mt-2">GST applies to the commission amount only.</div>
       </Card>
       <Card title="Emergency OP" testid="care-settings-emergency">
@@ -115,18 +116,19 @@ function Settlements() {
   const load = () => api.get("/crm/care/settlements").then((r) => setD(r.data)).catch((e) => toast.error(formatApiError(e)));
   useEffect(() => { load(); }, []);
   const paid = async (r) => {
-    try { await api.post("/crm/care/settlements/paid", { partner_id: r.partner_id, amount: r.net, ref: "manual" }); toast.success(`Marked ${r.name} paid`); load(); }
+    try { await api.post("/crm/care/settlements/paid", { partner_id: r.partner_id, amount: r.settlement, ref: "manual" }); toast.success(r.settlement >= 0 ? `Marked ${r.name} paid` : `Marked commission collected from ${r.name}`); load(); }
     catch (e) { toast.error(formatApiError(e)); }
   };
   if (!d) return null;
   return (
     <Card title="Settlements" testid="care-settlements">
       <table className="w-full text-sm">
-        <thead className="text-[11px] text-[#8A8780] text-left"><tr><th>Partner</th><th>Type</th><th>Gross</th><th>Commission</th><th>GST</th><th>Net</th><th>Owed by partner</th><th /></tr></thead>
+        <thead className="text-[11px] text-[#8A8780] text-left"><tr><th>Partner</th><th>Type</th><th>Gross</th><th>Commission</th><th>GST</th><th>Gateway</th><th>Rescigo owes</th><th>Partner owes</th><th>Settlement</th><th /></tr></thead>
         <tbody>{d.rows.map((r) => (
           <tr key={r.partner_id} className="border-t" data-testid={`settle-${r.partner_id}`}>
-            <td className="py-2">{r.name}</td><td className="capitalize">{r.kind}</td><td>₹{r.gross}</td><td>₹{r.commission}</td><td>₹{r.gst}</td><td className="font-semibold">₹{r.net}</td><td>₹{r.owed_by_partner}</td>
-            <td>{r.payout ? <span className="text-xs text-green-700">Paid {r.payout.paid_at?.slice(0, 10)}</span> : <button onClick={() => paid(r)} className="text-xs underline text-[#B91C1C]" data-testid={`settle-paid-${r.partner_id}`}>Mark paid</button>}</td>
+            <td className="py-2">{r.name}</td><td className="capitalize">{r.kind}</td><td>₹{r.gross}</td><td>₹{r.commission}</td><td>₹{r.gst}</td><td>₹{r.gateway_fee || 0}</td><td>₹{r.owed_to_partner || 0}</td><td>₹{r.owed_by_partner}</td>
+            <td className={`font-semibold ${r.settlement < 0 ? "text-[#B91C1C]" : "text-green-700"}`} data-testid={`settle-amt-${r.partner_id}`}>{r.settlement < 0 ? `Collect ₹${-r.settlement}` : `Pay ₹${r.settlement}`}</td>
+            <td>{r.payout ? <span className="text-xs text-green-700">Settled {r.payout.paid_at?.slice(0, 10)}</span> : <button onClick={() => paid(r)} className="text-xs underline text-[#B91C1C]" data-testid={`settle-paid-${r.partner_id}`}>{r.settlement < 0 ? "Mark collected" : "Mark paid"}</button>}</td>
           </tr>
         ))}</tbody>
       </table>

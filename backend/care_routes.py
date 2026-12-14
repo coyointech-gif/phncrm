@@ -40,7 +40,7 @@ DEFAULTS = {
     "instant_wait_min": 5, "followup_days": 3, "call_limit_min": 30,
     "refill_enabled": True, "refill_days_before": 2, "op_whatsapp": True,
     "blocked_tele_categories": ["narcotic", "psychotropic"], "video_provider": "builtin",
-    "commission": {"pharmacy": 5.0, "lab": 5.0, "doctor": 0.0}, "gst_enabled": True, "gst_rate": 18.0,
+    "commission": {"pharmacy": 5.0, "lab": 5.0, "doctor": 0.0}, "gst_enabled": True, "gst_rate": 18.0, "gateway_fee_pct": 2.0,
     "fee_bands": {}, "tv_enabled": True,
     "walkin_enabled": True, "emergency_enabled": True, "emergency_fee_enabled": False, "emergency_fee": 0, "clinical_override": True, "emergency_limit": 0,
     "features": {}
@@ -57,14 +57,15 @@ def _today() -> str:
 
 
 # ───────────────────────── commission / GST (used by order + booking flows)
-async def money_split(tid: str, partner: dict, amount: float) -> dict:
+async def money_split(tid: str, partner: dict, amount: float, online: bool = False) -> dict:
     s = await care_settings(tid)
     kind = partner.get("subcategory")
     pct = partner.get("care_commission_pct")
     pct = float(pct if pct is not None else s["commission"].get(kind, 0) if kind in ("doctor", "lab", "pharmacy") else 0)
     comm = round(amount * pct / 100, 2)
     gst = round(comm * float(s["gst_rate"]) / 100, 2) if s["gst_enabled"] and not partner.get("gst_not_applicable") else 0.0
-    return {"gross": round(amount, 2), "commission_pct": pct, "commission": comm, "gst": gst, "partner_net": round(amount - comm - gst, 2)}
+    gw = round(amount * float(s.get("gateway_fee_pct") or 0) / 100, 2) if online else 0.0
+    return {"gross": round(amount, 2), "commission_pct": pct, "commission": comm, "gst": gst, "gateway_fee": gw, "partner_net": round(amount - comm - gst - gw, 2)}
 
 
 # ───────────────────────── OP queue
@@ -946,7 +947,7 @@ async def rx_accept(rid: str, body: AcceptIn, cust: dict = Depends(get_current_c
              "delivery_phone": cust.get("phone"), "customer_notes": q.get("note"), "items": items, "subtotal": sub,
              "delivery_fee": float(q.get("delivery_fee") or 0), "deposit_total": 0.0, "total": total,
              "payment_method": "online" if body.payment_method == "online" else "cod", "payment_status": "pending", "status": "confirmed",
-             "fulfilment": rx.get("fulfilment") or "delivery", "money": await money_split(cust["tenant_id"], partner, total),
+             "fulfilment": rx.get("fulfilment") or "delivery", "money": await money_split(cust["tenant_id"], partner, total, body.payment_method == "online"),
              "events": [{"status": "confirmed", "at": now_iso(), "by": cust["id"], "by_kind": "customer", "note": "Quote accepted"}],
              "has_rental": False, "prescription": {"id": rx["id"], "rx_no": rx["rx_no"], "patient_name": rx["patient_name"],
                                                     "patient_age": rx.get("patient_age"), "doctor_name": rx["doctor_name"], "files": len(rx.get("files") or [])},
@@ -1016,6 +1017,10 @@ async def admin_care_settings_save(body: dict, user: dict = Depends(require_role
                 clean[k] = int(clean[k])
                 if not 0 <= clean[k] <= 60:
                     raise HTTPException(400, f"{k} must be between 0 and 60")
+        if "gateway_fee_pct" in clean:
+            clean["gateway_fee_pct"] = float(clean["gateway_fee_pct"])
+            if not 0 <= clean["gateway_fee_pct"] <= 5:
+                raise HTTPException(400, "Payment gateway fee must be between 0 and 5%")
         if "gst_rate" in clean:
             clean["gst_rate"] = float(clean["gst_rate"])
             if not 0 <= clean["gst_rate"] <= 28:
@@ -1078,9 +1083,11 @@ async def admin_settlements(frm: Optional[str] = None, to: Optional[str] = None,
         p = partners.get(pid)
         if not p or not amount:
             return
-        m = await money_split(tid, p, float(amount))
-        a = agg.setdefault(pid, {"partner_id": pid, "name": p["name"], "kind": kind, "gross": 0, "commission": 0, "gst": 0, "net": 0, "owed_by_partner": 0, "count": 0})
-        a["gross"] += m["gross"]; a["commission"] += m["commission"]; a["gst"] += m["gst"]; a["net"] += m["partner_net"]; a["count"] += 1
+        m = await money_split(tid, p, float(amount), paid_online)
+        a = agg.setdefault(pid, {"partner_id": pid, "name": p["name"], "kind": kind, "gross": 0, "commission": 0, "gst": 0, "gateway_fee": 0, "net": 0, "owed_by_partner": 0, "owed_to_partner": 0, "count": 0})
+        a["gross"] += m["gross"]; a["commission"] += m["commission"]; a["gst"] += m["gst"]; a["gateway_fee"] += m["gateway_fee"]; a["net"] += m["partner_net"]; a["count"] += 1
+        if paid_online:
+            a["owed_to_partner"] += m["partner_net"]
         if not paid_online:
             a["owed_by_partner"] += m["commission"] + m["gst"]
     oq = {"tenant_id": tid, "status": {"$nin": ["cancelled", "rejected"]}, **({"created_at": rng} if rng else {})}
@@ -1090,7 +1097,7 @@ async def admin_settlements(frm: Optional[str] = None, to: Optional[str] = None,
         dd = b.get("details") or {}
         await add(b.get("partner_id"), b.get("amount"), dd.get("payment_method") not in ("clinic", "cash") and not dd.get("collected_by"), b.get("type"))
     paid = {x["partner_id"]: x for x in await db.care_payouts.find({"tenant_id": tid, "period": f"{frm or 'all'}:{to or 'all'}"}, {"_id": 0}).to_list(2000)}
-    rows = [{**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "payout": paid.get(a["partner_id"])} for a in agg.values()]
+    rows = [{**{k: round(v, 2) if isinstance(v, float) else v for k, v in a.items()}, "settlement": round(a["owed_to_partner"] - a["owed_by_partner"], 2), "payout": paid.get(a["partner_id"])} for a in agg.values()]
     return {"rows": sorted(rows, key=lambda r: -r["gross"])}
 
 

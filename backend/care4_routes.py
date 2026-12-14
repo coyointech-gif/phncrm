@@ -530,6 +530,14 @@ async def rx_lookup(body: LookupIn, ctx=Depends(get_current_partner)):
             continue
         if kind == "pharmacy":
             items = [{**m, **(await _price(p["id"], m))} for m in items]
+        else:
+            from care5_routes import lab_match
+            items = await lab_match(p["id"], [t["name"] for t in items])
+            lb = e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"]}, {"_id": 0, "no": 1, "payment_status": 1, "partner_id": 1, "details.slot_date": 1})
+            out.append({"id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),
+                        "patient_name": e.get("patient_name"), "patient_age": e.get("patient_age"), "items": items, "address": cust.get("address"),
+                        "lab_booking": lb and {"no": lb["no"], "paid": lb.get("payment_status") == "paid", "here": lb["partner_id"] == p["id"], "date": (lb.get("details") or {}).get("slot_date")}})
+            continue
         mirror = await db.prescriptions.find_one({"erx_id": e["id"], "reorder_of": None}, {"_id": 0, "status": 1, "partner_id": 1, "order_no": 1, "quote_amount": 1})
         out.append({"quote_amount": (mirror or {}).get("quote_amount"), "fill_status": (mirror or {}).get("status"), "filled_here": (mirror or {}).get("partner_id") == p["id"], "order_no": (mirror or {}).get("order_no"),
                     "id": e["id"], "rx_no": e["rx_no"], "date": e["created_at"], "doctor_name": e.get("doctor_name"), "registration_no": e.get("registration_no"),

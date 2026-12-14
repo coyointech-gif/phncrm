@@ -4,7 +4,7 @@ import { CalendarBlank } from "@phosphor-icons/react";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Calendar } from "../ui/calendar";
 
-export const DatePick = ({ value, onChange, testid, placeholder = "Pick a date", className = "" }) => {
+export const DatePick = ({ value, onChange, testid, placeholder = "Pick a date", className = "", past = false }) => {
   const [open, setOpen] = useState(false);
   const d = value ? parseISO(value) : undefined;
   return (
@@ -16,9 +16,9 @@ export const DatePick = ({ value, onChange, testid, placeholder = "Pick a date",
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0 z-[60]" align="start">
-        <Calendar mode="single" selected={d} defaultMonth={d} disabled={{ before: startOfDay(new Date()) }}
+        <Calendar mode="single" selected={d} defaultMonth={d} disabled={past ? { after: new Date() } : { before: startOfDay(new Date()) }}
           onSelect={(x) => { onChange(x ? format(x, "yyyy-MM-dd") : ""); setOpen(false); }} data-testid={`${testid}-calendar`} />
-        {value && <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="w-full py-2 text-xs text-[#DC2626] border-t" data-testid={`${testid}-clear`}>Clear date</button>}
+        {value && !past && <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="w-full py-2 text-xs text-[#DC2626] border-t" data-testid={`${testid}-clear`}>Clear date</button>}
       </PopoverContent>
     </Popover>
   );
