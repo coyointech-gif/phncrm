@@ -14072,3 +14072,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - 9 PM IST end-of-day takings alert to partner bell (eod_sweep via mgmt-reports 15-min cron). Partner bell now a real notifications dropdown.
 - Tested: iteration_352 (24/26 → both bugs fixed: stock aggregation, PDF escaping) + regression 73/73.
 - Backlog: GST rate per medicine in master; Swiggy/Zomato not applicable.
+
+## 2026-12-15 — Rx documents & routing, doctor website builder, profile crash fix
+- Production fix: DoctorProfileEditor crashed on legacy null qualifications/languages/etc. (RCA by deployer) — now coalesced. Also fixed MeERx crash on structured qualifications.
+- After signing, Rx builder shows "Generate documents": separate Medicine Prescription and Lab Test Order PDFs (?part=medicines|tests); routing per document — patient chooses (default) or send to a chosen pharmacy/lab (care8_routes.py route_rx, partner alert + customer alert). Partner Rx page has "Sent to you" inbox. Customer sees split PDFs + routing notes.
+- Doctor website builder /service-partner/care/website: 4 presets + custom colours, tagline, section visibility/order, services, health articles (CRUD, publish), URL/share, publish instantly (doctor_profiles.public), live preview desktop/tablet/mobile using shared DoctorSite component; public /doctor/:slug renders the themed site with timings + articles, Rescigo logo + Powered-by footer.
+- Tested: iteration_353 (17/17 new + regression) + fixes (route reset, stale lab booking, preset/custom theme, article preview refresh).

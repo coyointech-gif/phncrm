@@ -1,10 +1,10 @@
-import { CalendarDots, ArrowsClockwise, SealCheck, MagnifyingGlass, ShieldCheck, Pill, Wheelchair, IdentificationCard, Globe, UserCircle, House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask, Money, Receipt } from "@phosphor-icons/react";
+import { CalendarDots, ArrowsClockwise, SealCheck, MagnifyingGlass, ShieldCheck, Pill, Wheelchair, IdentificationCard, Globe, UserCircle, House, Users, VideoCamera, Gear, UserPlus, Storefront, ShoppingBag, Truck, FirstAid, Package, Cube, ClipboardText, Flask, Money, Receipt, Browser } from "@phosphor-icons/react";
 
 export const doctorNav = (d) => d?.role === "op_desk"
   ? [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true }, { to: "/service-partner/care/queue", label: "Patient Queue", icon: Users }]
   : [{ to: "/service-partner/care", label: "Dashboard", icon: House, end: true },
      { to: "/service-partner/care/profile", label: "My Practice", icon: IdentificationCard },
-     { to: "/service-partner/care/website", label: "My Public Website", icon: Globe },
+     { to: "/service-partner/care/website", label: "My Public Website", icon: Browser },
      { to: "/service-partner/care/queue", label: "OP Queue", icon: Users },
      { to: "/service-partner/care/video", label: "Video Consultations", icon: VideoCamera, badge: d?.stats?.unread_chats },
      { to: "/service-partner/care/schedule", label: "My Schedule", icon: CalendarDots },

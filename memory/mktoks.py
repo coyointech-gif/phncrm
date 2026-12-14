@@ -26,3 +26,6 @@ async def go():
         open('/root/co_tok.txt', 'w').write(create_access_token(co['id'], co['email'], co['role'], co['tenant_id']))
         print('co', co['email'])
 asyncio.run(go())
+
+from core import create_customer_token  # noqa: E402
+open("/root/cust_tok.txt", "w").write(create_customer_token("8769131f-db26-4a8c-b8e3-564634ef5e17", "9019069059", "tenant_rescigo_default"))

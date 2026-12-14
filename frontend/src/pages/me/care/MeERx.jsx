@@ -10,7 +10,7 @@ export const RxLetterhead = ({ d }) => (
     <div className="p-4 border-b-4 border-[#DC2626] flex justify-between gap-3">
       <div>
         <div className="text-lg font-semibold">{d.doctor_name}</div>
-        <div className="text-xs text-[#666]">{d.doctor_qualifications} {d.specialty ? `· ${d.specialty}` : ""}</div>
+        <div className="text-xs text-[#666]">{Array.isArray(d.doctor_qualifications) ? d.doctor_qualifications.map((q) => (q && typeof q === "object" ? q.degree : q)).filter(Boolean).join(", ") : d.doctor_qualifications} {d.specialty ? `· ${d.specialty}` : ""}</div>
         <div className="text-xs text-[#666]">Reg. No: {d.registration_no || "—"}</div>
       </div>
       <div className="text-right text-xs text-[#666]">
@@ -57,6 +57,8 @@ export default function MeERx() {
     <div className="px-4 py-5 font-body pb-24 space-y-4" data-testid="erx-page">
       <BackButton fallback="/me/care/consults" />
       <RxLetterhead d={d} />
+      {[["pharmacy_route", "Medicines"], ["lab_route", "Lab tests"]].map(([k, l]) => d[k]?.partner_name && (
+        <div key={k} className="rounded-xl bg-[#EFF6FF] text-[#1D4ED8] text-sm px-3 py-2" data-testid={`erx-${k}`}>{l}: your doctor sent these to <b>{d[k].partner_name}</b>. They'll contact you, or you can take it anywhere else.</div>))}
       {(() => {
         const dl = async (part, name) => { const { data } = await custApi.get(`/me/care/rx/${eid}/pdf`, { params: part ? { part } : {}, responseType: "blob" }); const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = name; a.click(); };
         const both = (d.medicines || []).length > 0 && (d.tests || []).length > 0;

@@ -1,0 +1,43 @@
+{
+  "summary": "Iter353: tested profile page with legacy null fields, Rx documents (separate medicine Rx / lab order PDFs + routing to the patient or a partner), the partner Rx inbox, the customer split PDF downloads, the doctor website builder with live preview and articles, and the public doctor site. New backend suite: 17/17 passed. Regression (iter349-352): 73/73 passed. UI: all requested flows work after one fix by the tester. Found and fixed one CRITICAL crash: /me/care/rx/<erx> crashed for every new prescription because MeERx.jsx rendered doctor_qualifications, which is a list of objects. Two remaining issues: (1) switching pharmacy routing back to 'patient chooses' leaves the mirrored prescription assigned to the old pharmacy; (2) the builder's live preview does not refresh after an article is published or deleted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/service-partners/me/care/rx/{erx}/route (kind=pharmacy, mode=patient)", "issue": "After a pharmacy partner route, sending mode=patient only overwrites e_prescriptions.pharmacy_route. The mirrored prescriptions doc keeps partner_id/partner_name = Apollo and status 'submitted'. Verified: the customer page still shows 'Waiting for Apollo Pharmacy MG Road', and the pharmacy's normal prescriptions queue still holds it. Fix: in patient mode, if the mirror is not quoted/ordered, reset partner_id/partner_name to null and status to the default, and add a history entry."},
+      {"endpoint": "POST /route (kind=lab, mode=partner)", "issue": "Returns 409 whenever e.lab_booking_id is set, even when that lab booking is cancelled, rejected or a no-show. rx_row already ignores those statuses, so the two are inconsistent."},
+      {"endpoint": "PUT /api/service-partners/me/care/website", "issue": "A preset theme (e.g. medical_green) sent with non-matching colours is stored as theme=medical_green with custom colours, so the label and the colours disagree. The UI does switch to 'custom', so this only affects API clients."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeERx.jsx (customer /me/care/rx/<erx>)", "issue": "FIXED BY TESTER: 'Objects are not valid as a React child (degree, institution, year, cert_path)'. The page crashed for every prescription issued since qualifications became structured. Now renders the degrees joined with commas.", "selector": "erx-download-med", "priority": "CRITICAL"},
+      {"component": "DoctorWebsite live preview", "issue": "Publishing or deleting an article in the Health Articles tab does not update ws-preview-frame. Preview data (/website/preview) loads only once on mount and ArticlesTab does not trigger a reload, so the article only appears after a full page reload. Spec says the preview 'updates instantly'.", "selector": "ws-preview-frame / ws-art-publish", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Doctor sidebar", "issues": ["'My Public Website' and 'Website & Domain' sit next to each other with the same globe icon. It is confusing which one to use."]},
+      {"screen": "Partner Rx lookup", "issues": ["The inbox tab says 'Sent to you' without the (n) count until the tab is clicked (the count loads lazily)."]},
+      {"screen": "Customer /me/care/rx/<erx>", "issues": ["Only the pharmacy routing is shown ('Waiting for Apollo…'). The lab routing ('Sent to Trivandrum Diagnostics') is not shown to the patient."]},
+      {"screen": "Doctor profile editor", "issues": ["Registration date and valid-till fields use the browser's native date picker (mm/dd/yyyy) instead of the shadcn calendar (existing issue)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter353_rxroute_website.py", "/app/backend/tests/ui_fixture_iter353.py", "/app/backend/tests/ui_fixture_iter353_profile.py", "/app/test_reports/pytest/iter353.xml", "/app/test_reports/pytest/regression_353.xml"],
+  "action_items": [
+    "route_rx mode=patient for pharmacy: release the mirrored prescriptions doc from the previously chosen pharmacy if it is not quoted/ordered",
+    "DoctorWebsite: reload the preview data after article create/update/delete (pass a callback from the parent to ArticlesTab)",
+    "route_rx lab: ignore cancelled/rejected/no_show lab bookings in the 409 check",
+    "Review the MeERx qualifications fix made by the tester, and check any other place that renders doctor_qualifications as text (the PDF already handles the list)",
+    "Optional: show the lab routing status to the customer, and show the inbox count before the tab is clicked"
+  ],
+  "critical_code_review_comments": [
+    "care8 put_website line 183: the preset/colours check is convoluted. If colours differ from the preset, force theme='custom'.",
+    "rx_partners fetches 200 rows and sorts by km in Python. Fine for now, but nothing filters by distance.",
+    "Doctor PDF button (rxdoc-pdf-pharmacy) uses window.open plus a blob URL. In headless the popup stayed about:blank within 2.5 s, so it is not confirmed in the browser. The backend PDFs are confirmed correct."
+  ],
+  "updated_files": ["/app/frontend/src/pages/me/care/MeERx.jsx", "/app/backend/tests/test_iter353_rxroute_website.py", "/app/backend/tests/ui_fixture_iter353.py", "/app/backend/tests/ui_fixture_iter353_profile.py"],
+  "success_rate": {"backend": "100% (17/17 new, 73/73 regression)", "frontend": "~90% (customer Rx page crash fixed by tester; preview article refresh fails)"},
+  "seed_data_creation": "Temporary TEST bookings, eRx, mirror prescriptions, alerts and articles, all deleted by id. Dr. Vikram's profile fields were nulled and then restored from a snapshot. The website field was restored to its original state (absent → default rescigo_classic, public=true, public site returns 200). ERX numbers ERX-00069 and later were used up by the tests.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Fixtures: tests/ui_fixture_iter353.py create → a TEST doctor booking with a prefilled rx_draft (meds + tests) for CID b6e7915f… (customer phone 9000000002); 'clean <bid>' removes it with its eRx, mirror and alerts. ui_fixture_iter353_profile.py null|restore. The customer location prompt (me-loc-prompt) blocks clicks; dismiss it with 'Skip for now'. Fill/Book dialog testids: rxf-dialog and lb-dialog."
+}

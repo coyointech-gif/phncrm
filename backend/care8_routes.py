@@ -68,6 +68,10 @@ async def route_rx(eid: str, body: RouteIn, ctx=Depends(doctor_only)):
     key = f"{body.kind}_route"
     if body.mode == "patient":
         route = {"mode": "patient", "at": now_iso()}
+        if body.kind == "pharmacy" and (e.get("pharmacy_route") or {}).get("partner_id"):
+            await db.prescriptions.update_one({"erx_id": eid, "reorder_of": None, "status": "submitted", "partner_id": e["pharmacy_route"]["partner_id"]},
+                                              {"$set": {"partner_id": None, "partner_name": None, "status": "draft", "updated_at": now_iso()},
+                                               "$push": {"history": {"status": "draft", "at": now_iso(), "by": e.get("doctor_name"), "note": "Doctor let the patient choose the pharmacy"}}})
     else:
         t = body.partner_id and await db.service_partners.find_one({"id": body.partner_id, "tenant_id": p["tenant_id"], "subcategory": {"$in": list(KIND_SUB[body.kind])},
                                                                     "is_active": True, "is_verified": {"$ne": False}}, {"_id": 0})
@@ -80,7 +84,7 @@ async def route_rx(eid: str, body: RouteIn, ctx=Depends(doctor_only)):
             if rx:
                 await db.prescriptions.update_one({"id": rx["id"]}, {"$set": {"partner_id": t["id"], "partner_name": t["name"], "status": "submitted", "updated_at": now_iso()},
                                                                      "$push": {"history": {"status": "submitted", "at": now_iso(), "by": e.get("doctor_name"), "note": f"Sent by doctor to {t['name']}"}}})
-        elif e.get("lab_booking_id"):
+        elif e.get("lab_booking_id") and await db.health_bookings.find_one({"id": e["lab_booking_id"], "status": {"$nin": ["cancelled", "rejected", "no_show"]}}, {"_id": 1}):
             raise HTTPException(409, "These tests are already booked with a lab")
         route = {"mode": "partner", "partner_id": t["id"], "partner_name": t["name"], "at": now_iso()}
         await partner_alert(p["tenant_id"], t["id"], f"rx_sent_{body.kind}",
@@ -180,7 +184,8 @@ async def put_website(body: WebsiteIn, ctx=Depends(doctor_only)):
     if not d or not d.get("slug"):
         raise HTTPException(400, "Save your profile (with a profile link) first")
     w = body.model_dump()
-    w["colors"] = PRESETS[body.theme] if body.theme != "custom" and w["colors"] == PRESETS.get(body.theme) else w["colors"]
+    if body.theme != "custom" and w["colors"] != PRESETS[body.theme]:
+        w["theme"] = "custom"
     w["sections"] = _norm_sections(w["sections"])
     w["services"] = [s.strip()[:60] for s in body.services if s.strip()][:20]
     w["updated_at"] = now_iso()

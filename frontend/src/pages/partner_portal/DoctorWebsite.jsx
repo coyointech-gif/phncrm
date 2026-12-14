@@ -30,11 +30,11 @@ const Preview = ({ data, device, setDevice }) => {
   );
 };
 
-const Articles = () => {
+const Articles = ({ onChanged }) => {
   const [list, setList] = useState([]);
   const [ed, setEd] = useState(null);
-  const load = () => partnerApi.get("/service-partners/me/care/articles").then((r) => setList(r.data.articles)).catch(() => {});
-  useEffect(() => { load(); }, []);
+  const load = () => partnerApi.get("/service-partners/me/care/articles").then((r) => { setList(r.data.articles); onChanged && onChanged(); }).catch(() => {});
+  useEffect(() => { partnerApi.get("/service-partners/me/care/articles").then((r) => setList(r.data.articles)).catch(() => {}); }, []);
   const save = async () => {
     const body = { ...ed, tags: (ed.tagsText || "").split(",").map((t) => t.trim()).filter(Boolean) };
     delete body.tagsText;
@@ -132,7 +132,7 @@ export default function DoctorWebsite() {
               <label className="block text-xs text-[#6B7280] pt-2">Services / conditions treated (comma separated)<input value={w.servicesText || ""} onChange={(e) => setW({ ...w, servicesText: e.target.value })} placeholder="Diabetes care, Hypertension, Lifestyle medicine" className={`${inp} mt-1`} data-testid="ws-services" /></label>
             </div>
           </Panel>}
-          {tab === "articles" && <Panel title="Health articles" icon={Article} testid="ws-articles-panel"><div className="px-5 pb-5"><Articles /></div></Panel>}
+          {tab === "articles" && <Panel title="Health articles" icon={Article} testid="ws-articles-panel"><div className="px-5 pb-5"><Articles onChanged={() => partnerApi.get("/service-partners/me/care/website/preview").then((r) => setBase(r.data)).catch(() => {})} /></div></Panel>}
           {tab === "url" && <Panel title="URL & booking" icon={LinkIcon} testid="ws-url">
             <div className="px-5 pb-5 space-y-3 text-sm">
               <div className="flex items-center gap-2 border rounded-xl px-3 h-11"><span className="flex-1 truncate font-mono" data-testid="ws-url-value">{url}</span>
