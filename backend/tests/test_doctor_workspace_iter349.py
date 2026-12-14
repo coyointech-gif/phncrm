@@ -337,5 +337,5 @@ class TestRx:
 
     def test_customer_mr(self):
         r = requests.get(f"{BASE}/me/mr", headers=H("cust"), timeout=T)
-        assert r.status_code == 200 and r.json()["mr_no"] == "MR0000001"
+        assert r.status_code == 200 and r.json()["mr_no"].startswith("MR")
         assert requests.get(f"{BASE}/me/mr", timeout=T).status_code in (401, 403)

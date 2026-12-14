@@ -1,0 +1,49 @@
+{
+  "summary": "Iter352 tests: partner branding/logo, co-branded Rx and lab report PDFs, lab report upload with real Gemini AI read, customer and doctor report access, visit-history lab trend chart, POS billing counter, takings/settlement exclusion, monthly statement and the 9 PM EOD alert. New suite tests/test_iter352_pos_labreports_branding.py: 24/26 pass. Regression iter349/350/351: 47/47 pass. UI runs on desktop (IST timezone context): POS create/search/PDF/cancel, lab report panel (AI fill, out-of-range error toast, upload, list, View), customer report download plus the 'Lab report ready' popup, doctor visit-history chart (chol/LDL toggles, lab reports, Open report), takings statement panel and PDF download, admin branding select. All of these work. Found 2 backend bugs (POS oversell with duplicate lines; PDF 500 when text contains '<' or '&') and some minor issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/service-partners/me/pos/bills", "issue": "Stock is checked per line, not per medicine. Two lines of the same medicine (19 + 19 with 36 in stock) get billed with 200. consume_fefo then takes only what is there, so the bill shows 38 sold but only 36 leave stock. Fix: sum qty by medicine_id before the saleable_qty check. Also fractional qty (e.g. 0.4) passes the check, but consume_fefo gets int(round(qty)) = 0, so nothing is deducted.", "priority": "HIGH"},
+      {"endpoint": "GET /api/service-partners/me/pos/bills/{id}/pdf (and the same pattern in care2 _rx_pdf and the statement PDF)", "issue": "500 error (reportlab paraparser ValueError) when the item name or customer name contains '<' or '&', e.g. 'Gel <5g> & co'. User text is put into Paragraph() without escaping. Fix: xml.sax.saxutils.escape() on all user strings (item names, customer, doctor, notes, complaints/diagnosis/advice in Rx, partner name/address).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "brand_pdf.stamp_report", "issue": "Every original report page shows 'Page 1' in its footer: each page is stamped on a new canvas, so getPageNumber() is always 1. The stamp also paints a white strip over the bottom 1.3 cm of the lab's own page, which can hide its signature or footer."},
+      {"endpoint": "upload_report cover / _rx_pdf / lab_results.date", "issue": "Dates use the UTC now_iso()[:10]. An upload at 01:32 IST on 15 Dec shows 'Date: 2026-12-14' on the cover. The Rx PDF date is also created_at[:10] in UTC. Use the IST date."},
+      {"endpoint": "_statement payouts window", "issue": "paid_at is compared with plain 'YYYY-MM-01'..'YYYY-MM-DDT23:59:59' strings against UTC ISO values. Payouts made between 00:00 and 05:30 IST on the 1st land in the previous month."},
+      {"endpoint": "eod_takings alert visibility", "issue": "The alert rows are created correctly (one per partner, deduped, text has takings and settlement direction). But the partner bell (pshell-bell) is a static link to /service-partner/orders with a permanent red dot and does not list mdb_partner_alerts. The only screen that reads /service-partners/me/mdb/alerts is PartnerCompliance (the 'Verification & Documents' page), so owners won't notice the 9 PM alert."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PartnerBilling Today's register", "issue": "The summary panel titled \"Today's register\" follows the register search box and the picked date. Typing a search shows Bills 0 / ₹0 even though there are sales today, which is misleading. Either show the day's totals regardless of q, or retitle the panel.", "selector": "[data-testid=pos-day-total]", "priority": "LOW"},
+      {"component": "PartnerBilling medicine line", "issue": "GST defaults to a hard-coded 12% for every medicine instead of the medicine's GST rate. The UI does not warn when qty exceeds the shown stock (only the backend 400 toast does).", "selector": "[data-testid^=pos-gst-]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Save & print / PDF / lab View", "issue": "window.open is called after an await (blob fetch), so strict popup blockers may block it. It worked in Chromium tests. Consider opening the window first, or using an anchor download. There is no 'share' action (e.g. WhatsApp / navigator.share) even though the brief says print/share.", "affected_selectors": ["pos-save-print", "pos-pdf-<billno>", "lab-report-view-<id>"]}
+    ],
+    "design_issues": [
+      {"screen": "Rx PDF header", "issues": ["The doctor's name is printed twice: once in the brand band when the partner has no logo, and again in the header table."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter352_pos_labreports_branding.py", "/app/test_reports/pytest/iter352.xml"],
+  "action_items": [
+    "POS create_bill: sum qty per medicine_id across lines before the stock check; reject or handle fractional qty consistently with consume_fefo",
+    "Escape user text in every reportlab Paragraph (POS bill, Rx, statement) to stop the 500 on '<' and '&'",
+    "Show mdb_partner_alerts (eod_takings) in the partner bell or dashboard for all partner kinds, not only on the Compliance page",
+    "Use IST dates in the lab report cover, the Rx PDF date and lab_results.date; use IST bounds for statement payouts",
+    "brand_pdf.stamp_report: put the right page number on original pages (offset +1) and reconsider the white strip covering the lab's own footer",
+    "Optional: decouple the 'Today's register' summary from the search query; use the medicine's own GST rate"
+  ],
+  "critical_code_review_comments": [
+    "care7 create_bill: the counter $inc runs before insert, so a failed insert skips a bill number. Acceptable, but note for GST sequential invoicing.",
+    "care7 list_bills: summary is computed on the filtered rows (q). The UI labels it as the day's register.",
+    "care6 upload_report accepts uploads on cancelled bookings and sets status=completed with no status guard.",
+    "care6 extract: no size-0 check; Gemini errors return 502 with a clear message (fine).",
+    "Object storage: test uploads (logos, reports) have no delete path. Orphan objects stay when a logo is replaced."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter352_pos_labreports_branding.py"],
+  "success_rate": {"backend": "92% (24/26 new tests; 47/47 regression)", "frontend": "95% (all requested flows work; minor UX notes)"},
+  "seed_data_creation": "Only temporary TEST data, all removed: TEST-LAB-352-* lab bookings (copied from RSG-LAB-2026-00009, payment pending) with their lab_results and customer_alerts; POS bills created through the API and UI (APO-2612-0002 and others), voided and deleted, with stock moves removed, stock back to 38 and the counter reset to 1; eod_takings alerts and cron_runs eod-takings-2026-12-15 deleted so tonight's real 9 PM run still fires; Apollo logo_path restored; Dr. Vikram branding_mode unset again. Uploaded storage objects stay (no delete API).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest tests/test_iter352_pos_labreports_branding.py -p no:cacheprovider (it cleans up itself; the AI extract test is a real Gemini call taking about 10 s). The 2 failing tests (test_duplicate_lines_oversell, test_pdf_with_markup_chars) should pass after the fixes. The EOD test runs eod_sweep(force=True) in a subprocess and then deletes the new alerts and the cron_runs doc. For UI: /tmp/seed352.py-style seed (copy of lab booking d0459ed2 with status confirmed) and open it on /service-partner/health. Customer page: click 'Skip for now' (me-loc-prompt) BEFORE 'Later' on the alert popup. Admin partners page is /admin/service-partners (edit-<pid>). Mint a customer token with core.create_customer_token(CID,'9000000002','tenant_rescigo_default')."
+}

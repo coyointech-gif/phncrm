@@ -164,6 +164,11 @@ async def save_clinical(bid: str, body: VitalsIn, ctx: dict = Depends(doctor_onl
 
 # ───────────────────────── e-Rx PDF
 def _rx_pdf(d: dict, brand: dict) -> bytes:
+    from xml.sax.saxutils import escape
+    d = {k: (escape(v) if isinstance(v, str) else v) for k, v in d.items()}
+    d["clinic"] = {k: escape(v) if isinstance(v, str) else v for k, v in (d.get("clinic") or {}).items()}
+    d["medicines"] = [{k: escape(v) if isinstance(v, str) else v for k, v in m.items()} for m in d.get("medicines") or []]
+    d["tests"] = [escape(t) for t in d.get("tests") or []]
     from brand_pdf import page_cb, HEADER_SPACE
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -186,7 +191,7 @@ def _rx_pdf(d: dict, brand: dict) -> bytes:
     head.setStyle(TableStyle([("BOTTOMPADDING", (0, 0), (-1, 0), 8), ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#E5E7EB")), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
     el = [head, Spacer(1, 8),
           Paragraph(f"Patient: <b>{d.get('patient_name') or '—'}</b>{(', ' + str(d['patient_age']) + 'y') if d.get('patient_age') else ''}"
-                    f" &nbsp;&nbsp; Rx: {d['rx_no']} &nbsp;&nbsp; Date: {str(d.get('created_at'))[:10]}", sm), Spacer(1, 6)]
+                    f" &nbsp;&nbsp; Rx: {d['rx_no']} &nbsp;&nbsp; Date: {datetime.fromisoformat(d['created_at']).astimezone(timezone(timedelta(hours=5, minutes=30))):%d %b %Y}", sm), Spacer(1, 6)]
     v = d.get("vitals") or {}
     if v:
         el.append(Paragraph("Vitals: " + " · ".join(f"{k.upper()} {v[k]}" for k in ("bp", "pulse", "temp", "spo2", "weight", "sugar") if v.get(k)), sm))
@@ -213,7 +218,12 @@ def _rx_pdf(d: dict, brand: dict) -> bytes:
 
 async def _pdf_resp(d: dict) -> Response:
     from brand_pdf import get_brand
-    return Response(_rx_pdf(d, await get_brand(d.get("doctor_id"))), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}.pdf"'})
+    brand = await get_brand(d.get("doctor_id"))
+    if not brand["logo"] and (d.get("clinic") or {}).get("name") and d["clinic"]["name"] != d.get("doctor_name"):
+        brand["name"] = d["clinic"]["name"]
+    elif not brand["logo"]:
+        brand["name"] = "Prescription"
+    return Response(_rx_pdf(d, brand), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{d["rx_no"]}.pdf"'})
 
 
 @cust_router.get("/rx/{eid}/pdf")

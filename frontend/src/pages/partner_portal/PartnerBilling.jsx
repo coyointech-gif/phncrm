@@ -10,7 +10,20 @@ const inp = "h-9 px-2 rounded-lg border border-[#E5E7EB] text-sm text-[#111827]"
 const rs = (n) => `₹${(+n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const GST = [0, 5, 12, 18];
 const blank = { name: "", qty: 1, unit_price: 0, discount_pct: 0, gst_pct: 0 };
-const openPdf = async (url) => { try { const { data } = await partnerApi.get(url, { responseType: "blob" }); window.open(URL.createObjectURL(data), "_blank"); } catch { toast.error("Couldn't open the PDF"); } };
+const openPdf = async (url) => {
+  const w = window.open("", "_blank");
+  try { const { data } = await partnerApi.get(url, { responseType: "blob" }); const u = URL.createObjectURL(data); if (w) w.location.href = u; else window.location.assign(u); }
+  catch { if (w) w.close(); toast.error("Couldn't open the PDF"); }
+};
+const sharePdf = async (b) => {
+  try {
+    const { data } = await partnerApi.get(`/service-partners/me/pos/bills/${b.id}/pdf`, { responseType: "blob" });
+    const file = new File([data], `${b.bill_no}.pdf`, { type: "application/pdf" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `Bill ${b.bill_no}` }); return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    toast.success("Bill downloaded — attach it on WhatsApp or email");
+  } catch (e) { if (e?.name !== "AbortError") toast.error("Couldn't share the bill"); }
+};
 
 const LabPicker = ({ onPick }) => {
   const [tests, setTests] = useState([]);
@@ -148,6 +161,7 @@ export default function PartnerBilling() {
                   <td className="px-3">{b.items.length}</td><td className="px-3 uppercase">{b.payment_method}</td><td className="px-3 font-semibold">{rs(b.total)}</td>
                   <td className="px-3 whitespace-nowrap">
                     <button type="button" onClick={() => openPdf(`/service-partners/me/pos/bills/${b.id}/pdf`)} className="text-xs font-semibold text-[#2563EB] mr-3" data-testid={`pos-pdf-${b.bill_no}`}>PDF</button>
+                    <button type="button" onClick={() => sharePdf(b)} className="text-xs font-semibold text-[#16A34A] mr-3" data-testid={`pos-share-${b.bill_no}`}>Share</button>
                     {b.status === "paid" && <button type="button" onClick={() => voidBill(b)} className="text-xs font-semibold text-[#DC2626] inline-flex items-center gap-0.5" data-testid={`pos-void-${b.bill_no}`}><Prohibit size={12} />Cancel</button>}
                   </td>
                 </tr>))}

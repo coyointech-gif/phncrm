@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Bell, List, X, Headset, SignOut } from "@phosphor-icons/react";
 import { clearPartnerToken, partnerApi } from "../../lib/partnerApi";
 import { navFor, subFor } from "./partnerNavs";
+import { PartnerBell } from "./PartnerBell";
 
 let _who = null;
 export const Logo = ({ sub }) => (
@@ -47,7 +48,7 @@ export function PartnerShell({ sub, nav, title, subtitle, right, children, testi
             {subtitle && <div className="text-sm text-[#4B5563] truncate">{subtitle}</div>}
           </div>
           {right}
-          <Link to="/service-partner/orders" className="relative p-2 hidden sm:block" data-testid="pshell-bell"><Bell size={24} /><span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#E11D2A]" /></Link>
+          <PartnerBell />
         </header>
         <main className="p-4 lg:p-8">{children}</main>
       </div>

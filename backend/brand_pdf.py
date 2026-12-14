@@ -54,7 +54,7 @@ def draw_header(c, brand, w, h, top=1.0 * cm):
     c.line(1.6 * cm, y - 1.75 * cm, w - 1.6 * cm, y - 1.75 * cm)
 
 
-def draw_footer(c, brand, w):
+def draw_footer(c, brand, w, page=None):
     c.setFillColor(colors.HexColor("#6B7280"))
     c.setFont("Helvetica", 7.5)
     if brand["mode"] == "partner_footer":
@@ -63,7 +63,7 @@ def draw_footer(c, brand, w):
         c.drawString(2.25 * cm, 0.72 * cm, "Powered by Rescigo Health  ·  Verify at rescigo.health")
     else:
         c.drawString(1.6 * cm, 0.72 * cm, f"{brand['name']} in partnership with Rescigo Health  ·  rescigo.health")
-    c.drawRightString(w - 1.6 * cm, 0.72 * cm, f"Page {c.getPageNumber()}")
+    c.drawRightString(w - 1.6 * cm, 0.72 * cm, f"Page {page or c.getPageNumber()}")
 
 
 def page_cb(brand):
@@ -110,13 +110,15 @@ def stamp_report(src: bytes, mime: str, brand: dict, cover_lines: list) -> bytes
     for pg in PdfReader(io.BytesIO(buf.getvalue())).pages:
         out.add_page(pg)
     if mime == "application/pdf":
+        n = len(out.pages)
         for pg in PdfReader(io.BytesIO(src)).pages:
+            n += 1
             pw, ph = float(pg.mediabox.width), float(pg.mediabox.height)
             sb = io.BytesIO()
             sc = canvas.Canvas(sb, pagesize=(pw, ph))
             sc.setFillColor(colors.white)
-            sc.rect(0, 0, pw, 1.3 * cm, stroke=0, fill=1)
-            draw_footer(sc, brand, pw)
+            sc.rect(0, 0.45 * cm, pw, 0.5 * cm, stroke=0, fill=1)
+            draw_footer(sc, brand, pw, n)
             sc.save()
             pg.merge_page(PdfReader(io.BytesIO(sb.getvalue())).pages[0])
             out.add_page(pg)

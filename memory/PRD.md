@@ -14063,3 +14063,12 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Vitals trend chart (BP sys/dia, sugar) in Rx builder visit history.
 - Razorpay payment method (upi/card) now stored on bookings and orders.
 - Tested: iteration_351 (47/47 backend) + fixes re-verified (47/47).
+
+## 2026-12-15 — Statements, lab reports, co-branding, EOD alert, POS billing
+- Co-branding (brand_pdf.py): admin sets partner branding_mode at create/edit — Standard `co_brand` (partner logo + Rescigo logo, default) or Premium `partner_footer` (partner logo, "Powered by Rescigo Health" footer). Applies to prescriptions, lab reports, POS bills; statements always co-branded. Partner logo upload (object storage) on Billing page.
+- Lab reports (care6_routes.py): multipart upload to object storage + key values (sugar/HbA1c/cholesterol/LDL/HDL/TG) typed or read by AI (Gemini 3 Flash via Emergent key), branded PDF (cover + original pages), customer & doctor download, lab_results feed the doctor's trend chart.
+- POS billing counter (care7_routes.py, /service-partner/billing): GST-inclusive bills, CGST/SGST split, stock check (aggregated per medicine) + FEFO, void restores stock, register, PDF/share. POS walk-in bills have no Rescigo commission; included in takings, excluded from settlements.
+- Monthly payout statement JSON + PDF (/service-partner/takings).
+- 9 PM IST end-of-day takings alert to partner bell (eod_sweep via mgmt-reports 15-min cron). Partner bell now a real notifications dropdown.
+- Tested: iteration_352 (24/26 → both bugs fixed: stock aggregation, PDF escaping) + regression 73/73.
+- Backlog: GST rate per medicine in master; Swiggy/Zomato not applicable.

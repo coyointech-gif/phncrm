@@ -67,9 +67,15 @@ def _calc(items: List[BillLine]):
 async def create_bill(body: BillIn, ctx=Depends(get_current_partner)):
     from mdb_stock import consume_fefo, saleable_qty
     p = _owner(ctx)
+    need: dict = {}
     for i in body.items:
-        if i.medicine_id and (have := await saleable_qty(p["id"], i.medicine_id)) < i.qty:
-            raise HTTPException(400, f"Only {have} of {i.name} in stock")
+        if i.medicine_id:
+            if i.qty != int(i.qty):
+                raise HTTPException(400, f"Use whole units for {i.name}")
+            need[i.medicine_id] = (need.get(i.medicine_id, (0, i.name))[0] + int(i.qty), i.name)
+    for mid, (q, name) in need.items():
+        if (have := await saleable_qty(p["id"], mid)) < q:
+            raise HTTPException(400, f"Only {have} of {name} in stock")
     rows, t = _calc(body.items)
     now = datetime.now(IST)
     seq = await db.counters.find_one_and_update({"_id": f"pos:{p['id']}:{now:%y%m}"}, {"$inc": {"n": 1}}, upsert=True, return_document=True)
@@ -102,10 +108,11 @@ async def list_bills(day: Optional[str] = None, q: str = "", ctx=Depends(get_cur
         rq = re.escape(q.strip())
         flt["$or"] = [{"bill_no": {"$regex": rq, "$options": "i"}}, {"customer_name": {"$regex": rq, "$options": "i"}}, {"customer_phone": {"$regex": rq}}]
     rows = await db.pos_bills.find(flt, {"_id": 0}).sort("created_at", -1).to_list(500)
-    paid = [r for r in rows if r["status"] == "paid"]
+    day_rows = rows if not q.strip() else await db.pos_bills.find({"partner_id": p["id"], "created_at": {"$gte": lo, "$lt": hi}}, {"_id": 0, "status": 1, "total": 1, "gst": 1, "discount": 1, "payment_method": 1}).to_list(2000)
+    paid = [r for r in day_rows if r["status"] == "paid"]
     by = {m: round(sum(r["total"] for r in paid if r["payment_method"] == m), 2) for m in ("cash", "upi", "card")}
     return {"day": day, "bills": rows, "summary": {"count": len(paid), "total": round(sum(r["total"] for r in paid), 2), "gst": round(sum(r["gst"] for r in paid), 2),
-                                                    "discount": round(sum(r["discount"] for r in paid), 2), "voided": len(rows) - len(paid), **by}}
+                                                    "discount": round(sum(r["discount"] for r in paid), 2), "voided": len(day_rows) - len(paid), **by}}
 
 
 class VoidIn(BaseModel):
@@ -124,6 +131,11 @@ async def void_bill(bid: str, body: VoidIn, ctx=Depends(get_current_partner)):
     return {"ok": True}
 
 
+def _e(v) -> str:
+    from xml.sax.saxutils import escape
+    return escape(str(v or ""))
+
+
 def _bill_pdf(b: dict, brand: dict) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -133,15 +145,15 @@ def _bill_pdf(b: dict, brand: dict) -> bytes:
     sm = getSampleStyleSheet()["BodyText"].clone("sm", fontSize=9, leading=12)
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=1.6 * cm, rightMargin=1.6 * cm, topMargin=HEADER_SPACE, bottomMargin=1.8 * cm, title=b["bill_no"])
-    head = Table([[Paragraph(f"<b>{brand['name']}</b><br/>{brand.get('address') or ''}<br/>{brand.get('phone') or ''}"
-                             + (f"<br/>GSTIN: {brand['gst_no']}" if brand.get("gst_no") else ""), sm),
+    head = Table([[Paragraph(f"<b>{_e(brand['name'])}</b><br/>{_e(brand.get('address'))}<br/>{_e(brand.get('phone'))}"
+                             + (f"<br/>GSTIN: {_e(brand['gst_no'])}" if brand.get("gst_no") else ""), sm),
                    Paragraph(f"<para alignment='right'><b><font size=12>{'VOID · ' if b['status'] == 'void' else ''}TAX INVOICE</font></b><br/>{b['bill_no']}<br/>"
                              f"{datetime.fromisoformat(b['created_at']).astimezone(IST):%d %b %Y, %I:%M %p}</para>", sm)]], colWidths=[10 * cm, 7.8 * cm])
-    el = [head, Spacer(1, 6), Paragraph(f"Bill to: <b>{b['customer_name']}</b>{(' · ' + b['customer_phone']) if b.get('customer_phone') else ''}"
-                                        + (f" &nbsp; Doctor: {b['doctor_name']}" if b.get("doctor_name") else ""), sm), Spacer(1, 6)]
+    el = [head, Spacer(1, 6), Paragraph(f"Bill to: <b>{_e(b['customer_name'])}</b>{(' · ' + _e(b['customer_phone'])) if b.get('customer_phone') else ''}"
+                                        + (f" &nbsp; Doctor: {_e(b['doctor_name'])}" if b.get("doctor_name") else ""), sm), Spacer(1, 6)]
     rows = [["#", "Item", "Batch", "Qty", "Rate", "Disc", "GST", "Amount"]]
     for n, i in enumerate(b["items"], 1):
-        rows.append([n, Paragraph(i["name"], sm), i.get("batch") or "", f"{i['qty']:g}", f"{i['unit_price']:.2f}", f"{i['discount']:.2f}", f"{i['gst_pct']:g}%", f"{i['amount']:.2f}"])
+        rows.append([n, Paragraph(_e(i["name"]), sm), i.get("batch") or "", f"{i['qty']:g}", f"{i['unit_price']:.2f}", f"{i['discount']:.2f}", f"{i['gst_pct']:g}%", f"{i['amount']:.2f}"])
     t = Table(rows, colWidths=[0.8 * cm, 6.6 * cm, 2 * cm, 1.2 * cm, 1.8 * cm, 1.6 * cm, 1.4 * cm, 2.4 * cm], repeatRows=1)
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#FDECEC")), ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#DDDDDD")),
                            ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("ALIGN", (3, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
@@ -152,7 +164,7 @@ def _bill_pdf(b: dict, brand: dict) -> bytes:
     tt = Table(tot, colWidths=[5 * cm, 3 * cm], hAlign="RIGHT")
     tt.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("FONTNAME", (0, -2), (-1, -2), "Helvetica-Bold"),
                             ("LINEABOVE", (0, -2), (-1, -2), 0.8, colors.black)]))
-    el += [tt, Spacer(1, 14), Paragraph("Prices are inclusive of GST. Thank you!" + (f"<br/>{b['notes']}" if b.get("notes") else ""), sm)]
+    el += [tt, Spacer(1, 14), Paragraph("Prices are inclusive of GST. Thank you!" + (f"<br/>{_e(b['notes'])}" if b.get("notes") else ""), sm)]
     doc.build(el, onFirstPage=page_cb(brand), onLaterPages=page_cb(brand))
     return buf.getvalue()
 
@@ -173,8 +185,9 @@ async def _statement(p: dict, month: str) -> dict:
         raise HTTPException(400, "Use a YYYY-MM month")
     y, m = map(int, month.split("-"))
     t = await compute_takings(p, f"{month}-01", monthrange(y, m)[1])
-    lo, hi = f"{month}-01", f"{month}-{monthrange(y, m)[1]:02d}T23:59:59"
-    pays = await db.care_payouts.find({"partner_id": p["id"], "paid_at": {"$gte": lo, "$lte": hi}}, {"_id": 0}).sort("paid_at", 1).to_list(200)
+    from care5_routes import _day_range
+    lo, hi = _day_range(f"{month}-01", monthrange(y, m)[1])
+    pays = await db.care_payouts.find({"partner_id": p["id"], "paid_at": {"$gte": lo, "$lt": hi}}, {"_id": 0}).sort("paid_at", 1).to_list(200)
     settled = round(sum(float(x.get("amount") or 0) for x in pays), 2)
     pos = sum(r["amount"] for r in t["rows"] if r["kind"] == "pos")
     return {"month": month, "partner": {"name": p.get("business_name") or p["name"], "kind": p.get("subcategory"), "gst_no": p.get("gst_no")},
@@ -202,7 +215,7 @@ def _statement_pdf(s: dict, brand: dict) -> bytes:
     grid = TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#DDDDDD")), ("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#FDECEC"))])
     el = [Paragraph(f"<b><font size=13>Payout statement · {datetime.strptime(s['month'], '%Y-%m'):%B %Y}</font></b>", sm),
-          Paragraph(f"{s['partner']['name']} ({s['partner']['kind']}){(' · GSTIN ' + s['partner']['gst_no']) if s['partner'].get('gst_no') else ''}", sm), Spacer(1, 8)]
+          Paragraph(f"{_e(s['partner']['name'])} ({s['partner']['kind']}){(' · GSTIN ' + s['partner']['gst_no']) if s['partner'].get('gst_no') else ''}", sm), Spacer(1, 8)]
     coll = [["Collections", "Counter", "App", "Total"]] + [[k.upper(), rs(s["counter"].get(k, 0)), rs(s["app"].get(k, 0)), rs(s["by_method"].get(k, 0))] for k in ("cash", "upi", "card")]
     coll += [["Wallet / other online", "-", rs(s["app"]["wallet"] + s["app"]["netbanking"] + s["app"]["online"]), rs(s["by_method"]["wallet"] + s["by_method"]["other_online"])],
              ["Total", rs(s["counter"]["total"]), rs(s["app"]["total"]), rs(tt["gross"])]]

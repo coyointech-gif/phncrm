@@ -140,12 +140,15 @@ async def upload_report(bid: str, file: UploadFile = File(...), values: str = Fo
     except ValueError:
         raise HTTPException(400, "Values must be JSON")
     d = b.get("details") or {}
+    from care5_routes import IST
+    from datetime import datetime
+    today = datetime.now(IST).date().isoformat()
     rid = new_id()
     base = f"{APP_NAME}/lab-reports/{p['id']}/{bid}/{rid}"
     await asyncio.to_thread(put_object, f"{base}.{REPORT[file.content_type]}", data, file.content_type)
     brand = await get_brand(p["id"])
     lines = [("Laboratory Report", True), (f"Patient: {d.get('patient_name') or '—'}{(' · ' + str(d['patient_age']) + 'y') if d.get('patient_age') else ''}", False),
-             (f"Booking: {b['no']}   ·   Date: {now_iso()[:10]}", False), (f"Tests: {', '.join(t.get('name', '') for t in d.get('tests') or [])}", False), ("", False)]
+             (f"Booking: {b['no']}   ·   Date: {today}", False), (f"Tests: {', '.join(t.get('name', '') for t in d.get('tests') or [])}", False), ("", False)]
     lines += [(f"{VALUE_KEYS[k].replace(' %', '')}: {v:g} {UNITS.get(k, 'mg/dL')}", True) for k, v in vals.items()]
     if notes.strip():
         lines += [("", False), (f"Notes: {notes.strip()[:300]}", False)]
@@ -164,7 +167,7 @@ async def upload_report(bid: str, file: UploadFile = File(...), values: str = Fo
     if b.get("customer_id"):
         if vals:
             await db.lab_results.insert_one({"id": new_id(), "tenant_id": b["tenant_id"], "customer_id": b["customer_id"], "booking_id": bid, "report_id": rid,
-                                             "lab_id": p["id"], "lab_name": brand["name"], "date": d.get("slot_date") or now_iso()[:10], "values": vals, "created_at": now_iso()})
+                                             "lab_id": p["id"], "lab_name": brand["name"], "date": d.get("slot_date") or today, "values": vals, "created_at": now_iso()})
         await notify_customer(tenant_id=b["tenant_id"], customer_id=b["customer_id"], event="lab_report_ready", dedupe_key=f"labrep:{rid}",
                               link="/me/health/bookings", ref_type="health_booking", ref_id=bid, ref_no=b["no"], who=brand["name"])
     return {k: v for k, v in rep.items() if not k.endswith("path")}
