@@ -1308,6 +1308,8 @@ async def schedule_request(rid: str, body: ScheduleIn,
         task_id = await _create_task_for_request(tid, sr, body, user)
         upd["task_id"] = task_id
     await db.service_requests.update_one({"id": rid}, {"$set": upd})
+    from whatsapp_core import on_pickup_scheduled
+    on_pickup_scheduled(rid)
     await _push_event(rid, "scheduled", actor=user,
                       extra={"date": body.scheduled_date,
                               "staff_id": body.assigned_staff_id,

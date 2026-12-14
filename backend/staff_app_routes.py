@@ -1660,6 +1660,8 @@ async def staff_draft_invoice(
         except Exception:
             pass
     await db.invoices.insert_one(invoice)
+    from whatsapp_core import on_invoice_created
+    on_invoice_created(invoice["id"])
 
     # ── Pass 2: commit the QR-bag mutations only after calc + invoice
     # persistence succeeded. If any of the validation steps above raised,
@@ -3259,6 +3261,8 @@ async def pos_create_invoice(
         except Exception:
             pass
     await db.invoices.insert_one(invoice)
+    from whatsapp_core import on_invoice_created
+    on_invoice_created(invoice["id"])
     # Link the bags back to the invoice for audit lookups
     await db.qr_bags.update_many(
         {"tenant_id": tid, "qr_code": {"$in": bag_codes_used}},

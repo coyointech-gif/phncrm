@@ -461,6 +461,12 @@ api_router.include_router(ticket_rating_router)
 api_router.include_router(staff_review_router)
 api_router.include_router(maps_route_router)
 api_router.include_router(customer_due_link_router)
+from whatsapp_crm_routes import router as wa_crm_router, public_router as wa_public_router, cron_router as wa_cron_router  # noqa: E402
+from whatsapp_broadcast_routes import router as wa_broadcast_router  # noqa: E402
+api_router.include_router(wa_broadcast_router)
+api_router.include_router(wa_crm_router)
+api_router.include_router(wa_public_router)
+api_router.include_router(wa_cron_router)
 app.include_router(api_router)
 
 # Serve uploaded / AI-generated media files as static (no auth)

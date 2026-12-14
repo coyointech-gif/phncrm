@@ -769,6 +769,8 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     invoice["ebill_base_url"] = base
     await db.invoices.insert_one(invoice)
     invoice.pop("_id", None)
+    from whatsapp_core import on_invoice_created
+    on_invoice_created(invoice["id"])
     if invoice["discount"]:
         await audit(tid, user["id"], "finance.invoice.discount", invoice["invoice_no"], meta=invoice["discount"])
     from invoice_prepaid import apply_prepaid

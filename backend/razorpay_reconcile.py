@@ -65,6 +65,8 @@ async def _record(inv, payment_id, order_id, amount, source, link_id, method, vp
         {"$setOnInsert": {**pay, "id": new_id(), "created_at": now_iso()},
          "$push": {"events": {"event": source, "at": now_iso()}}}, upsert=True)
     await _mark_invoice_paid(inv["tenant_id"], inv["id"], pay)
+    from whatsapp_core import on_invoice_paid
+    on_invoice_paid(inv["tenant_id"], inv["id"], amount)
     from service_delay import invalidate
     invalidate(inv["tenant_id"])
     return True

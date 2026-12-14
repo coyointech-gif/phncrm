@@ -1,79 +1,120 @@
-# Rescigo Master Database & Healthcare Data Governance
+# Rescigo Health — WhatsApp CRM
 
-A central, verified healthcare catalog inside Super Admin that every doctor, clinic, hospital, lab, pharmacy and equipment partner picks from, instead of typing everything themselves.
-Rescigo owns the master catalog. Partners own their own stock, prices and documents, and these are kept separate from the catalog.
+A WhatsApp inbox and broadcast centre inside the Superadmin and Office Staff dashboards. Staff read and reply to WhatsApp messages without leaving the app, and every reply shows who sent it.
+Invoices, pickup details, due reminders and prescription/lab-report alerts go out automatically when the superadmin turns them on. Broadcasts can reach any filtered group of customers or partners.
 
 ## Who it's for
-- **Super Admin**: runs the master catalogs, imports data and approves changes.
-- **Compliance Officer** (new staff role, assigned by Super Admin): reviews and approves stakeholder documents and licences. Only Super Admin and Compliance Officers can open sensitive documents (PAN, bank proof, licences).
-- **Partners** (doctors, clinics, hospitals, labs, pharmacies, equipment rental/sale): pick from the master lists, upload their own certificates and manage their own stock.
+- **Superadmin:**
+  - Sees everything.
+  - Turns automatic WhatsApp on or off, overall and per message type.
+  - Edits message wording.
+  - Approves broadcasts before they go out.
+- **Office staff:** see and reply to all WhatsApp chats, send invoices and other documents, and create broadcasts (sent only after superadmin approval).
+- **Customers and partners:** receive messages on WhatsApp and reply. Their replies land in the inbox.
 
-## Core features and experience (Phase 1 — MVP)
-**1. Master Database section in Super Admin**
-- New main menu item, **MASTER DATABASE**, with a dashboard showing record counts per catalog, approval status, recent imports and missing data.
-- Every master record has a version, approval status (Draft / Pending / Active / Inactive), source, last-verified date and a full change history (who changed what, and the before/after values).
-- Records are switched off (deactivated), never deleted, once anything uses them.
+## Core features and experience
 
-**2. Stakeholder Registry and Compliance**
-- A different registration checklist for each category: medical professionals, healthcare establishments, diagnostic services, medicine businesses, equipment businesses, home healthcare and other service partners.
-- Common fields include legal and brand name, contact person, verified mobile and email, and PAN (restricted). GST is optional: GSTIN and the certificate are asked for only when GST applies. Location comes from the **existing location hierarchy**. Other fields: address, GPS pin, website, social links, bank account (restricted), and registration and compliance status.
-- **Document Type Master**: Super Admin defines which documents each category must upload.
-- **Stakeholder Documents**: each document records its category, issuing authority, licence number, issue and expiry dates, file, version, verification status, who verified it and when, any rejection reason, and a renewal reminder date. Files are stored privately.
-- **Approval workflow**: the partner submits; the system checks required fields and dates; a Compliance Officer reviews; then the stakeholder is approved, rejected or asked for more documents. Statuses: Verified / Under Review / Rejected / Expired.
-- **Expiry automation**: reminders go out before a document expires. Super Admin can choose to suspend a partner when a required licence expires.
+### 1. WhatsApp Inbox (Superadmin + Office Staff)
+- A chat list on the left (unread, open, closed, search by name, phone or MR number) and the conversation on the right.
+- **Every outgoing message shows the staff member's name and time**, for example "Replied by Anjali · 10:42 AM". Automatic messages are labelled "Auto".
+- A customer side panel, taken from existing records: customer ID or MR number, plan, address and ward, due amount, recent invoices, upcoming pickups or collections, and prescriptions and lab reports.
+- **Quick actions inside the chat:**
+  - Send invoice (PDF and pay link)
+  - Send pickup details
+  - Send prescription or lab report
+  - Send payment link for the due amount
+  - Use a saved quick reply
+  - Raise a complaint ticket
+- **Partner chats** (doctors, pharmacies, labs) show the partner panel instead: settlements due and recent orders.
+- A new message shows an unread badge in the sidebar and plays a sound.
+- Unknown numbers can be linked to an existing customer or partner. A number that isn't anyone yet can be saved as a new CRM lead.
 
-**3. Departments, Specialities and Qualifications**
-- A four-level medical structure kept as separate concepts: Department → Speciality → Subspeciality → Service. One speciality or service can link to several departments, so nothing is duplicated.
-- Pre-loaded with your 20 modern-medicine groups and their specialities, plus Ayurveda, Homoeopathy, Siddha, Unani and Naturopathy & Yoga as separate medical systems. This is marked as Rescigo's own working structure, not an official government classification.
-- **Qualification Master**: pre-loaded with your groups (MBBS, BDS, BAMS, BHMS, BSMS, BUMS, MD, MS, DNB, DM, MCh, DrNB, MDS, nursing, pharmacy, physiotherapy, psychology, fellowships and diplomas). Each record has a code, full name, medical system, recognising authority, the professions it applies to, linked specialities and effective dates.
-- **Professional Licence Master**: registration types and the authority that issues each one (NMC/State Medical Council, Dental, AYUSH, Homoeopathy, Kerala Nurses and Midwives Council, Kerala State Pharmacy Council, physiotherapy and allied health), with validity and renewal rules.
-- A qualification never automatically means the person can register or practise independently.
+### 2. Broadcasts (under CRM)
+- **Step 1: pick an audience.**
+  - **Customers** or **Partners** (by partner type: doctor, pharmacy, lab and others).
+  - Or hand-pick individual people.
+- **Step 2: filter, combining any of these:**
+  - **Plan:** subscription or plan type, active or expired.
+  - **Location:** State, District, Local body (LSGD), Health Zone, Ward.
+  - **Payment dues:** has dues, due above an amount, overdue more than N days.
+- **Step 3: pick a message template, fill in the variables, attach a file (optional) and preview it.** The recipient count is shown live as filters change.
+- **Step 4: send now or schedule.**
+  - Office staff submit it as **"Waiting for approval"**.
+  - The superadmin approves or rejects it, with a reason.
+  - Broadcasts the superadmin creates go out directly.
+- A delivery report for each broadcast: sent, delivered, read, failed and replied, with each person's status. Replies land in the inbox.
+- People who reply STOP are automatically left out of every future broadcast.
 
-**4. Medicine Master and Pharmacy Stock**
-- Structured in layers: Generic (active ingredient) → Brand and manufacturer → Formulation (form, strength, route, pack) → Regulatory details (schedule H/H1/X/G/NRx/OTC, prescription required, cold chain, CDSCO reference, MRP/NPPA price, GST). Each product also has a therapeutic category, ATC code, barcode, image, package insert, and status (Active / Discontinued / Recalled).
-- Pre-loaded with your therapeutic categories as search groups only. Your example medicines (Dolo 650, Glycomet and others) are added as **Draft** records marked "needs verification", and stay Draft until someone checks them.
-- Changes to regulatory fields (schedule, prescription required, approval reference) need a second approval.
-- **Pharmacy stock**: the pharmacy searches the master by name, generic name or barcode, then adds its own details: batch, manufacture and expiry dates, quantity, purchase and selling rates, MRP, storage location, supplier, invoice reference and reorder level.
-- **Expiry control**: alerts at 180, 90, 60 and 30 days (configurable). Expired and recalled batches are blocked from sale everywhere in the app. There are near-expiry and batch stock reports, plus quarantine for recalls.
-- If a pharmacy can't find a medicine, it submits it for approval rather than creating a duplicate.
+### 3. Automatic messages (Superadmin control panel)
+- **Auto-WhatsApp: a master switch.** When it is off, nothing goes out automatically.
+- A switch for each message, so each can be on or off on its own:
+  1. **New invoice:** invoice PDF, amount and pay link, sent when an invoice is created.
+  2. **Pickup / collection scheduled:** date, time slot, staff name and address, sent when a pickup is scheduled or changed.
+  3. **Payment due reminders:** sent N days before the due date, on the due date and every N days after. The superadmin sets N.
+  4. **Prescription / lab report ready:** a document link, sent when a doctor finalises a prescription or a lab uploads a report.
+- **Customize the message:**
+  - The superadmin picks which approved template each event uses and maps its blanks to app data (customer name, invoice number, amount, pickup date and others).
+  - A live preview shows the final message.
+  - A send-a-test button sends it to any number.
+- **Per-customer opt-out:** staff can stop automatic WhatsApp for a single customer from their profile.
+- **Message log:** every automatic message with its status, and the reason for any failure.
 
-**5. Equipment Master and Partner Equipment**
-- Pre-loaded with your 8 equipment categories and their sub-items. Each record covers manufacturer, brand and model, intended use, specifications, CDSCO risk class and licence, power, size and weight, accessories, warranty, maintenance, calibration and sterilisation requirements, user manual, images and image rights, and reference purchase price and rental rate.
-- **Partner equipment**: the partner selects a master model and adds individual units (serial number, condition, and maintenance and calibration status). It can then list each unit for rent (per day, week or month, deposit, delivery and installation charges, service area), for sale, or both. Availability: Available / Rented / Repair.
-- New models a partner adds go to Super Admin for approval before joining the catalog.
+### 4. Paying from WhatsApp
+- Invoice and due messages carry the app's **existing payment link**. One tap opens the existing payment page, where the customer can pay by UPI, card or other methods.
+- Once paid, the invoice is marked paid automatically through the existing payment flow. A thank-you note appears in the chat thread.
+- Partner settlement messages carry the statement PDF only. Partners don't pay through WhatsApp.
 
-**6. CSV Import Centre**
-- One downloadable template per catalog, covering stakeholders, documents, doctors, departments and specialities, qualifications, medicines, pharmacy stock batches, equipment and partner equipment. Hospital/clinic and pharmacy templates are ready now; their import goes live in phase 2. The template pack includes a guide and sample rows marked **MOCK**.
-- Process: upload to a holding area → check headers, data types, required fields and links → detect duplicates → preview accepted and rejected rows separately → Super Admin approves → records are saved → you get an import report and history.
-- Modes: Insert new / Update existing / Upsert after reviewing changes. Medicine and equipment regulatory changes always need manual approval.
+### 5. WhatsApp Dashboard
+- Today's messages in and out, unread chats and average first-reply time.
+- **Replies per staff member.**
+- Automatic messages sent, failed and opted-out.
+- Broadcasts waiting for approval.
 
-**7. Existing partners**
-- Existing doctors, pharmacies, labs and other partners are linked to the new master. Their current details are kept and mapped where they match. A "Complete your profile" checklist then asks each partner for missing items (master selections and required documents) inside their portal.
+### 6. Settings (Superadmin)
+- Connect the 2Factor WhatsApp number: WABA ID, Phone Number ID and the API key, entered through a secure key card.
+- Connection test and the incoming-message (webhook) address to give to 2Factor.
+- The list of approved templates: name, language, category and its blanks.
 
 ## User flow
-- **Super Admin**: Master Database → open a catalog → add, edit or import → approve → the record is available to all partners. The dashboard flags gaps and pending approvals.
-- **Compliance Officer**: Verification queue → open stakeholder → view documents privately → approve, reject or request more → the partner is notified.
-- **Partner**: sign up or log in → follow the checklist for their category → choose specialities and qualifications, or medicines and equipment, from the master → upload documents → wait for verification → once approved, manage their stock and listings with only their own details to fill in.
+1. The superadmin connects WhatsApp in Settings, adds the approved templates and switches on the automatic messages wanted.
+2. An office staff member creates an invoice. The customer gets the invoice and pay link on WhatsApp, pays, and the invoice turns paid.
+3. The customer replies "When is my pickup?". The chat lights up in the inbox, and any office staff member opens it.
+4. The staff member taps "Send pickup details", and the reply shows their name.
+5. To remind everyone in Ward 12 with dues over ₹500, staff filter by Ward and Dues, choose the reminder template and submit it.
+6. The superadmin sees "1 broadcast waiting", previews it, approves it, and it goes out. The report shows delivery, read and replies.
 
 ## UI/UX feel
-- The existing Rescigo red, navy and white look, using the original Rescigo logo only.
-- Super Admin gets a tiled Control Centre: one card per catalog, each showing its record count and status. Each catalog uses dense, searchable tables with filters, side panels for editing, and a change-history drawer.
-- Partners see a clean "search the master, then add your details" flow, with the catalog details shown read-only and pre-filled.
-- Clear status badges (Verified, Under Review, Rejected, Expired, Draft, Recalled) and expiry countdowns.
+- Inside the existing Rescigo dashboards, with the same logo, red, navy and white colours, sidebar and card styles.
+- The chat looks like familiar WhatsApp Web: customer bubbles on the left, Rescigo bubbles on the right, the staff name under each reply, and delivery ticks.
+- The broadcast builder is a simple four-step flow, with a live recipient count and a phone-style message preview.
+- The automatic-message panel is a clean list of switches, each with an "Edit message" and "Send test" button.
 
 ## Implementation phases
-**Phase 1 — MVP (built now)**: everything in Core features above: Master Database section, Stakeholder Registry and compliance workflow, Compliance Officer role, document expiry reminders, Departments/Specialities/Qualifications/Licences, Medicine Master with pharmacy batch stock and expiry blocking, Equipment Master with serialised partner units and rent/sale listings, CSV Import Centre, and linking existing partners.
-
-**Phase 2**: Hospital & Clinic, Pharmacy and Laboratory directories, seeded by importing Kerala DHS and Clinical Establishment register files you supply, with a separate facilities table (ICU, OT, dialysis and others). Also: nearby search for pharmacies, labs and rental providers on a map; equipment rental operations (bookings, agreements, deposits, delivery, return inspection, damage charges, maintenance and calibration logs); and diagnostic test and lab package masters.
-
-**Phase 3**: Additional masters (procedures, consumables, suppliers, insurers/TPAs, health schemes, ambulance, home care, medical waste, service pricing, regulatory authorities, notification templates). Also: medical coding (ICD-10, SNOMED CT, LOINC, each kept with its official version), connecting a licensed medicine data provider, GSTIN and council verification where official access allows, and expansion beyond Kerala.
+- **Phase 1 (MVP, built now):**
+  - WhatsApp Settings, the Inbox (read, reply, staff name on each reply, the side panel and quick actions) and the Dashboard.
+  - The automatic-message panel with its master and per-message switches: invoice with pay link, pickup details, due reminders, and prescription or lab report ready.
+  - Template mapping with preview and test send, the message log and opt-out.
+  - Broadcasts to customers or partners with plan, location (state, district, LSGD, health zone, ward) and payment-due filters, plus the approval flow and delivery reports.
+- **Phase 2:**
+  - Rigo AI suggests replies to staff and gives an after-hours first reply that hands over to a human.
+  - Saved audience groups for reuse, and an escalation queue for chats left unreplied.
+- **Phase 3:**
+  - Staff performance and WhatsApp reports with export, chat labels, and transcript export to PDF.
 
 ## Assumptions
-- The existing location hierarchy is reused for every address and location pick. No new location master is built. GPS pins are stored separately from addresses.
-- The current database is kept. The PostgreSQL/PostGIS tables you described are recreated as separate collections with the same separation and rules: catalog, documents, partner stock and finance are never mixed, and every partner record is only visible to that partner and to permitted staff.
-- Pre-loaded data covers only what you listed (taxonomy, qualifications, licence types, therapeutic and equipment categories). No outside data is fetched automatically. Local bodies, wards, hospitals, medicines and equipment beyond your examples arrive through CSV imports from files you provide.
-- Example medicines and any unverified data stay as Draft until checked. Nothing is presented as a complete Indian medicine catalog.
-- Compliance Officers can see sensitive documents and approve verifications, but cannot change master catalog records or finance settings.
-- Expiry reminders use the existing in-app and push alerts. WhatsApp is used where it's already enabled.
-- Bank account and PAN details are shown masked, except to Super Admin and Compliance Officers.
-- Nothing is verified automatically against external government portals in Phase 1. Verification is manual, and the officer records where they checked.
+- **Provider:**
+  - One Rescigo WhatsApp number, connected through your 2Factor account.
+  - 2Factor's public documentation only confirms sending approved templates. Two-way chat, files and delivery ticks need 2Factor to share its WhatsApp webhook and session-message details for your account.
+  - Template sending works from day one. The rest switches on once a real incoming test message is received; nothing is faked.
+- **Templates:** WhatsApp only allows automatic messages and broadcasts through **templates approved by Meta**. "Customize" means choosing the template and filling its blanks from app data. Free-text replies are possible only within 24 hours of the customer's last message.
+- **Security:**
+  - The 2Factor password and API key pasted earlier in chat must be changed. The new key is entered only in the secure key card.
+  - Keys stay on the server and never reach the browser.
+- **Data:** customers, partners, invoices, pickups, prescriptions, lab reports, payment links and location fields (state, district, LSGD, health zone, ward) all come from existing records. Nothing is duplicated, and existing data is not changed or reset.
+- **Other:**
+  - Office staff see all chats, and every reply is stamped with the staff name.
+  - The existing payment link and payment page are reused, with no new payment provider.
+  - A "payment received" receipt is not sent on WhatsApp (not selected).
+  - Chat history is kept indefinitely.
+  - Every send, approval and setting change is recorded in the existing audit log.
+  - Nothing is published to rescigo.in without your approval.

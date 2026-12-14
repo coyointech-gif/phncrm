@@ -168,6 +168,8 @@ async def upload_report(bid: str, file: UploadFile = File(...), values: str = Fo
         if vals:
             await db.lab_results.insert_one({"id": new_id(), "tenant_id": b["tenant_id"], "customer_id": b["customer_id"], "booking_id": bid, "report_id": rid,
                                              "lab_id": p["id"], "lab_name": brand["name"], "date": d.get("slot_date") or today, "values": vals, "created_at": now_iso()})
+        from whatsapp_core import on_lab_report
+        on_lab_report(bid, rid)
         await notify_customer(tenant_id=b["tenant_id"], customer_id=b["customer_id"], event="lab_report_ready", dedupe_key=f"labrep:{rid}",
                               link="/me/health/bookings", ref_type="health_booking", ref_id=bid, ref_no=b["no"], who=brand["name"])
     return {k: v for k, v in rep.items() if not k.endswith("path")}

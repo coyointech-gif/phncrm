@@ -37,3 +37,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: whatsapp-tick
+    description: "Every 15 min: sends approved scheduled WhatsApp broadcasts and, once a day after the set hour (IST), WhatsApp payment-due reminders"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/whatsapp-tick"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

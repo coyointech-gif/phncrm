@@ -749,6 +749,8 @@ async def doc_erx(bid: str, body: ERxIn, ctx: dict = Depends(doctor_only)):
            "status": "final", "audit": (b["details"].get("rx_versions") or []) + [{"version": "final", "at": now_iso(), "by": p["name"], "action": "Finalised & digitally signed"}]}
     await db.e_prescriptions.insert_one(doc)
     doc.pop("_id", None)
+    from whatsapp_core import on_rx_final
+    on_rx_final(doc["id"])
     await db.health_bookings.update_one({"id": bid}, {"$set": {"status": "completed", "details.erx_id": doc["id"], "details.completed_at": now_iso(),
                                                               "details.op_status": "done", "updated_at": now_iso()}})
     if b.get("customer_id"):

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
+  WhatsappLogo, Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   Wallet,
@@ -124,6 +124,7 @@ const MODULES = [
       { to: "/crm/tasks", label: "Tasks", icon: ChatsCircle, perm: "crm" },
       { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle, perm: "crm.chats" },
       { to: "/crm/handoff-queue", label: "AI Handoff Queue", icon: ChatsCircle, perm: "crm.chats", badgeApi: "/crm/handoff-queue/count", badgeTone: "danger" },
+      { to: "/crm/whatsapp", label: "WhatsApp CRM", icon: WhatsappLogo, badgeApi: "/crm/whatsapp/unread-count", badgeTone: "danger" },
       { to: "/crm/phone", label: "Phone CRM", icon: Phone, perm: "crm.chats" },
     ],
   },

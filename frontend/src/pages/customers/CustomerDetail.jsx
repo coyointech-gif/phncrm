@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { WaAutoToggle } from "../../components/whatsapp/WaAutoToggle";
 import { useParams, Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
@@ -111,6 +112,7 @@ export default function CustomerDetail() {
       subtitle="360° Customer profile"
       actions={
         <div className="flex gap-2">
+          <WaAutoToggle customerId={c.id}/>
           <Link to={`/crm/chats?start=${c.id}`} data-testid="btn-message-customer"
                 className="h-10 px-3 rounded-md text-sm bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold inline-flex items-center gap-1.5">
             <ChatCircleText size={14} weight="fill" />Message customer

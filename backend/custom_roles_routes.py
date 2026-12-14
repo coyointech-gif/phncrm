@@ -147,6 +147,7 @@ MODULES_CATALOG = [
         {"key": "crm.tickets",              "label": "Tickets"},
         {"key": "crm.tasks",                "label": "Tasks"},
         {"key": "crm.chats",                "label": "Chats · Rigo"},
+        {"key": "crm.whatsapp",             "label": "WhatsApp CRM"},
         {"key": "crm.followups",            "label": "Followups"},
     ]),
     _mod("operations", "Operations & Chain of Custody", [

@@ -187,6 +187,12 @@ import Chats from "./pages/crm/Chats";
 import CrmTasks from "./pages/crm/CrmTasks";
 import StaffTeamTasks from "./pages/staff-app/StaffTeamTasks";
 import HandoffQueue from "./pages/crm/HandoffQueue";
+import WaInbox from "./pages/crm/whatsapp/WaInbox";
+import WaBroadcasts, { WaBroadcastDetail } from "./pages/crm/whatsapp/WaBroadcasts";
+import WaBroadcastNew from "./pages/crm/whatsapp/WaBroadcastNew";
+import WaAuto from "./pages/crm/whatsapp/WaAuto";
+import WaDashboard from "./pages/crm/whatsapp/WaDashboard";
+import WaSettings from "./pages/crm/whatsapp/WaSettings";
 import PhoneCRM from "./pages/crm/PhoneCRM";
 import PhoneReport from "./pages/crm/PhoneReport";
 import PhonePasscodes from "./pages/crm/PhonePasscodes";
@@ -748,6 +754,13 @@ function App() {
             <Route path="/crm/tasks" element={<P><CrmTasks /></P>} />
             <Route path="/crm/chats" element={<P><Chats /></P>} />
             <Route path="/crm/handoff-queue" element={<P><HandoffQueue /></P>} />
+            <Route path="/crm/whatsapp" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WaInbox /></P>} />
+            <Route path="/crm/whatsapp/broadcasts" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WaBroadcasts /></P>} />
+            <Route path="/crm/whatsapp/broadcasts/new" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WaBroadcastNew /></P>} />
+            <Route path="/crm/whatsapp/broadcasts/:id" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WaBroadcastDetail /></P>} />
+            <Route path="/crm/whatsapp/dashboard" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WaDashboard /></P>} />
+            <Route path="/crm/whatsapp/auto" element={<P roles={["superadmin"]}><WaAuto /></P>} />
+            <Route path="/crm/whatsapp/settings" element={<P roles={["superadmin"]}><WaSettings /></P>} />
             <Route path="/crm/phone" element={<P><PhoneCRM /></P>} />
             <Route path="/crm/phone/report" element={<P><PhoneReport /></P>} />
             <Route path="/crm/phone/passcodes" element={<P><PhonePasscodes /></P>} />
