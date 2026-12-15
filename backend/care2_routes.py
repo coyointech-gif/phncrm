@@ -65,7 +65,7 @@ async def dashboard(ctx: dict = Depends(get_current_partner)):
            "city": p.get("city"), "verified": p.get("is_verified", True), "op_tv_slug": p.get("op_tv_slug")}, "user": {"name": ctx["user"].get("name"), "email": ctx["user"].get("email")}}
     if sub == "doctor":
         prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0}) or {}
-        rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "$or": [{"details.slot_date": today}, {"details.instant": True, "created_at": {"$gte": today}}]},
+        rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "details.direct_rx": {"$ne": True}, "$or": [{"details.slot_date": today}, {"details.instant": True, "created_at": {"$gte": today}}]},
                                              {"_id": 0}).to_list(500)
         mode = lambda b: "instant" if b["details"].get("instant") else b["details"].get("mode") or "teleconsult"  # noqa: E731
         live = [b for b in rows if b["status"] not in ("cancelled", "expired")]

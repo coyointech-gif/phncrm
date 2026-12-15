@@ -1,5 +1,5 @@
 import React from "react";
-import { SealCheck, CalendarCheck, VideoCamera, ShoppingCart, UploadSimple, Flask, Heartbeat, ShieldCheck, FirstAid, Leaf, Truck, Lightning, House, Headset, Pill, Stethoscope } from "@phosphor-icons/react";
+import { SealCheck, CalendarCheck, VideoCamera, ShoppingCart, Phone, Flask, Heartbeat, ShieldCheck, FirstAid, Leaf, Truck, Lightning, House, Headset, Pill, Stethoscope } from "@phosphor-icons/react";
 
 const IMG = {
   pharmacy: "https://images.unsplash.com/photo-1580281657527-47f249e8f4df?crop=entropy&cs=srgb&fm=jpg&q=80&w=1200",
@@ -14,7 +14,7 @@ export const TEMPLATES = [
 ];
 const DEFAULTS = {
   doctor: { services: ["General Medicine", "Chronic Care", "Preventive Care", "Lifestyle & Wellness"], buttons: [["Book Clinic OP", CalendarCheck], ["Book Video Consult", VideoCamera]], badge: "Verified Doctor" },
-  pharmacy: { services: ["Prescription Medicines", "OTC & Wellness", "Health Supplements", "Home Delivery"], buttons: [["Order Medicines", ShoppingCart], ["Upload Prescription", UploadSimple]], badge: "Genuine Medicines" },
+  pharmacy: { services: ["Prescription Medicines", "OTC & Wellness", "Health Supplements", "Home Delivery"], buttons: [["Order Medicines", ShoppingCart], ["Call the Store", Phone]], badge: "Genuine Medicines" },
   lab: { services: ["Accurate Results", "Fast Reporting", "Home Collection", "Expert Support"], buttons: [["Book a Test", Flask]], badge: "Trusted · Accurate · Fast" },
 };
 const ICONS = [Stethoscope, Heartbeat, ShieldCheck, Leaf, Pill, Truck, Lightning, House, Headset, FirstAid];

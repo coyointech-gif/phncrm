@@ -70,7 +70,7 @@ async def money_split(tid: str, partner: dict, amount: float, online: bool = Fal
 
 # ───────────────────────── OP queue
 async def _queue(pid: str, date: str) -> tuple[list, dict]:
-    rows = await db.health_bookings.find({"partner_id": pid, "type": "doctor", "details.mode": "clinic", "details.slot_date": date,
+    rows = await db.health_bookings.find({"partner_id": pid, "type": "doctor", "details.direct_rx": {"$ne": True}, "details.mode": "clinic", "details.slot_date": date,
                                           "status": {"$nin": ["cancelled"]}}, {"_id": 0}).to_list(500)
     rows.sort(key=lambda b: (b["details"].get("token_no") or 999))
     st = await db.op_queue_state.find_one({"partner_id": pid, "date": date}, {"_id": 0}) or {"now_serving": 0, "status": "not_started"}
@@ -657,7 +657,7 @@ async def doc_instant_act(bid: str, act: str, ctx: dict = Depends(doctor_only)):
 @partner_router.get("/today")
 async def doc_today(ctx: dict = Depends(doctor_only)):
     p = await _doctor(ctx)
-    rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "status": {"$nin": ["cancelled"]},
+    rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "details.direct_rx": {"$ne": True}, "status": {"$nin": ["cancelled"]},
                                           "$or": [{"details.slot_date": _today()}, {"details.instant": True, "status": {"$in": ["confirmed", "in_progress"]}}]},
                                          {"_id": 0}).to_list(300)
     prof = await db.doctor_profiles.find_one({"partner_id": p["id"]}, {"_id": 0, "instant_online": 1, "specialty": 1, "registration_no": 1}) or {}

@@ -38,7 +38,7 @@ export default function PartnerWebsite() {
           <input value={s.tagline || ""} onChange={(e) => set("tagline", e.target.value)} placeholder="Tagline, e.g. Genuine medicines · Quick service" className={`${inp} mt-2`} data-testid="site-tagline" />
           <input value={(s.services || []).join(", ")} onChange={(e) => set("services", e.target.value.split(",").map((x) => x.trimStart()).slice(0, 12))} placeholder="Highlights, comma separated (e.g. Home Delivery, Health Supplements)" className={`${inp} mt-2`} data-testid="site-services" />
           <div className="mt-3"><PhotoPicker kind="hero" label="Page image" value={s.hero_image_url} testid="site-hero-photo" onChange={(url) => set("hero_image_url", url)} /></div>
-          <textarea value={s.about || ""} onChange={(e) => set("about", e.target.value)} rows={4} placeholder="About your clinic / hospital" className="w-full mt-2 p-3 rounded-xl border text-sm" data-testid="site-about" />
+          <textarea value={s.about || ""} onChange={(e) => set("about", e.target.value)} rows={4} placeholder={s.kind === "pharmacy" ? "About your pharmacy" : s.kind === "lab" ? "About your lab" : "About your clinic / hospital"} className="w-full mt-2 p-3 rounded-xl border text-sm" data-testid="site-about" />
           <div className="grid grid-cols-2 gap-2 mt-2">
             <input value={s.seo_title || ""} onChange={(e) => set("seo_title", e.target.value)} placeholder="SEO title" className={inp} data-testid="site-seo-title" />
             <input value={s.seo_description || ""} onChange={(e) => set("seo_description", e.target.value)} placeholder="SEO description" className={inp} data-testid="site-seo-desc" />

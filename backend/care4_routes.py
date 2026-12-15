@@ -133,7 +133,7 @@ async def get_schedule(week_start: Optional[str] = None, ctx=Depends(doctor_only
     s = await _sched(p["id"])
     ws = date.fromisoformat(week_start) if week_start else _today() - timedelta(days=_today().weekday())
     end = ws + timedelta(days=7)
-    rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "status": {"$nin": ["cancelled", "no_show"]},
+    rows = await db.health_bookings.find({"partner_id": p["id"], "type": "doctor", "details.direct_rx": {"$ne": True}, "status": {"$nin": ["cancelled", "no_show"]},
                                           "details.slot_date": {"$gte": ws.isoformat(), "$lt": end.isoformat()}}, {"_id": 0, "details.slot_date": 1, "details.slot_time": 1, "details.mode": 1}).to_list(3000)
     dur = s["settings"]["duration_min"]
     days = []
@@ -191,7 +191,7 @@ async def add_leave(body: LeaveIn, ctx=Depends(doctor_only)):
         raise HTTPException(400, "Dates must be YYYY-MM-DD")
     if t < f or f < _today():
         raise HTTPException(400, "Leave must start today or later and end after it starts")
-    n = await db.health_bookings.count_documents({"partner_id": p["id"], "type": "doctor", "status": {"$in": ["pending", "confirmed"]},
+    n = await db.health_bookings.count_documents({"partner_id": p["id"], "type": "doctor", "details.direct_rx": {"$ne": True}, "status": {"$in": ["pending", "confirmed"]},
                                                   "details.slot_date": {"$gte": f.isoformat(), "$lte": t.isoformat()}})
     lv = {"id": new_id(), "from": f.isoformat(), "to": t.isoformat(), "reason": body.reason, "created_at": now_iso()}
     await db.doctor_schedules.update_one({"partner_id": p["id"]}, {"$push": {"leaves": lv}, "$setOnInsert": {"windows": [], "tenant_id": p["tenant_id"]}}, upsert=True)

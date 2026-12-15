@@ -206,6 +206,8 @@ def create_service_partner_token(user_id: str, partner_id: str,
         "exp": datetime.now(timezone.utc)
                 + (timedelta(minutes=ACCESS_TOKEN_MINUTES) if force_logout else timedelta(days=STAY_LOGGED_IN_DAYS)),
     }
+    if not force_logout:
+        payload["long"] = True
     return jwt.encode(payload, _jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
@@ -235,6 +237,8 @@ async def get_current_partner(request: Request, authorization: str = Header(defa
         raise HTTPException(401, "Partner not found")
     if not partner.get("is_active", True):
         raise HTTPException(403, "Partner deactivated")
+    if partner.get("force_logout") and payload.get("long"):
+        raise HTTPException(401, "Session ended by admin — please log in again")
     if pu.get("must_change_password") and not request.url.path.endswith(("/service-partners/me", "/service-partners/me/change-password")):
         raise HTTPException(403, "PASSWORD_CHANGE_REQUIRED: Set a new password to continue")
     return {"user": pu, "partner": partner}

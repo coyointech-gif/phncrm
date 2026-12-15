@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 356: tested partner top-right profile menu, admin force-logout toggle + sliding session refresh, doctor Create Prescription (quick-rx) -> Rx builder, rx-favs pin/unpin + frequent chips, test autosuggest, typed public URLs (/pharmacy, /lab, /doctor) + /clinic redirect, 5 site templates, doctor photo URL + upload (object storage), OP-desk regression. Backend 18/18 pass (after 1 frontend fix). Frontend: all requested flows work; one bug fixed (/clinic redirect never redirected), one functional issue reported (direct-Rx bookings pollute OP queue/KPIs).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/service-partners/me/care/quick-rx", "issue": "The booking it creates (type=doctor, status=confirmed, details.direct_rx=true) is not filtered out anywhere (grep 'direct_rx' only finds the insert). It appears in the doctor dashboard Clinic Queue (OP) as 'Online · Booked' with Check-in/Call Now buttons, and is counted in Today's Appointments, Clinic Tokens and Consultation Summary. Each Create Prescription adds a fake OP token. Filter direct_rx in the queue, dashboard and stats queries, or give it its own status/type."},
+      {"endpoint": "PUT /api/admin/service-partners/{id} force_logout=true", "issue": "Turning force logout ON does not revoke 30-day tokens that were already issued. Partners holding one stay signed in for up to 30 days, and session-refresh only stops issuing new tokens. Consider a token version or iat check in get_current_partner, so that turning it ON takes effect right away."},
+      {"endpoint": "PUT /api/service-partners/me/care/site", "issue": "SiteIn replaces every field (model_dump with defaults). A client that sends only some fields resets socials, branding and template to their defaults. The current UI sends the whole object, so this is OK for now."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ClinicRedirect.jsx", "issue": "It fetched /api/partner-site/{slug}, which returns 404 (the real route is /api/public/partner-site), so /clinic/<slug> never redirected and just rendered under /clinic. FIXED by testing agent. Verified: /clinic/apollo-pharmacy-mg-road -> /pharmacy/..., /clinic/trivandrum-diagnostics -> /lab/..., an unknown slug shows site-404.", "selector": "[data-testid=clinic-redirecting]", "priority": "MEDIUM (fixed)"},
+      {"component": "CreatePrescription / RxBuilder for op_desk", "issue": "OP desk users who open /service-partner/care/prescribe still see the full form; the API correctly returns 403 with a toast. /service-partner/care/rx/{bid} gets stuck on 'Loading…' forever with the 403 toast shown twice. Add an access-denied state or route guard.", "selector": "[data-testid=qrx-phone], [data-testid=rx-builder]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Public pharmacy/lab page (/pharmacy/:slug, /lab/:slug)", "issues": ["The generic 'Book OP' and 'Lab tests' links below the hero show on pharmacy and lab pages too. 'Book OP' makes no sense for a pharmacy or lab.", "Hero button 0 ('Order Medicines' / 'Book a Test') opens tel:, and button 1 ('Upload Prescription') goes to '/'. Neither leads to an order or booking flow.", "/pharmacy/<lab-slug> also renders the lab (no kind check on typed routes)."]},
+      {"screen": "PartnerWebsite editor (pharmacy/lab)", "issues": ["The About placeholder says 'About your clinic / hospital' even for pharmacy and lab.", "There is no live template preview, unlike the doctor editor."]},
+      {"screen": "Profile menu", "issues": ["The brief lists 'Alerts' inside the profile menu, but alerts live in the separate bell (PartnerBell) next to the menu, not as a menu item. The doctor menu shows Profile & Verification, My Profile, Verification & Documents, Change Password, Help & Support, Log out."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter356_partner_menu_rx_sites.py", "/app/test_reports/pytest/iter356.xml"],
+  "action_items": [
+    "Exclude details.direct_rx bookings from the doctor OP queue, dashboard KPIs and consultation stats (or create them with a separate status) so Create Prescription doesn't add fake OP tokens",
+    "Optional: revoke existing long-lived partner tokens when admin turns force_logout ON (token version / iat check)",
+    "Add an access-denied state for op_desk on /service-partner/care/prescribe and /care/rx/:bid (currently the form shows / page stuck on Loading)",
+    "Hide 'Book OP' on pharmacy/lab public pages; wire Order Medicines / Upload Prescription / Book a Test to real flows",
+    "Note: frontend hot reload did NOT pick up a file edit (bundle stale ~5 min, no 'Compiling' in log); testing agent restarted frontend. If your frontend edits don't show up, restart frontend"
+  ],
+  "critical_code_review_comments": [
+    "care8 quick_rx: uses customer phone regex suffix match, which is fine with digits only. The booking's patient_name is the typed name even when an existing customer with another name is matched by phone.",
+    "RxBuilder addMed (master search) doesn't de-duplicate, while addFavMed does",
+    "ProfileMenu useSessionRefresh: 'rescigo_partner_refreshed' isn't cleared on logout, so after logging in again within 6h there is no refresh. This is harmless because login already issues the right expiry.",
+    "PhotoPicker 'Use link' saves the doctor photo right away, while template and other changes need Save. This mix is a little confusing but works."
+  ],
+  "updated_files": ["/app/frontend/src/pages/public/ClinicRedirect.jsx", "/app/backend/tests/test_iter356_partner_menu_rx_sites.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "~92% (all 8 requested flows pass after ClinicRedirect fix; direct-Rx queue pollution + op_desk UX outstanding)"},
+  "seed_data_creation": "Created TEST_ customers 'TEST_QuickRx Patient' (9000000356) and 'TEST_UI QuickRx' (9000000357), plus direct-rx bookings RSG-DOC-2026-00055/56/57 (+1 from the rerun), all soft-cancelled (status=cancelled). Doctor force_logout was toggled and left False (it was unset/None before). Pharmacy site template/tagline restored to 1/empty. Doctor website template and photo restored. Lab hero_image_url unset. The site_images records/objects from the uploads remain. The HbA1c test pin (pre-existing) was unpinned by accident during the UI unpin loop and re-pinned (new id).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: python3 /app/memory/mktoks.py (doc/ph/lab/sa). An OP desk token was generated ad hoc into /root/op_tok.txt via create_service_partner_token for opdesk.test@rescigo.in. Partner login is email OTP; the test replaces otp_hash in service_partner_login_otps for the challenge it created. Slugs: doctor dr-vikram-iyer, pharmacy apollo-pharmacy-mg-road, lab trivandrum-diagnostics. Doctor partner id b7f321c1-3c1d-4c91-a21f-7b8e85292b6a.",
+  "rca of the issue": "ClinicRedirect: the frontend called the wrong API path (/api/partner-site instead of /api/public/partner-site, the care3 public_router prefix). The 404 made it fall back to 'stay'. Direct-Rx queue pollution: quick_rx inserts a normal confirmed doctor booking for today with mode=clinic, and the queue and dashboard queries have no direct_rx filter."
+}

@@ -408,5 +408,5 @@ async def public_site(slug: str):
     return {"name": p.get("business_name") or p["name"], "kind": p.get("subcategory") or p.get("category"), "address": p.get("address"), "city": p.get("city"),
             "phone": p.get("phone"), "logo_url": p.get("logo_url"), "about": s.get("about"), "brand_color": s.get("brand_color") or "#E11D2A",
             "banner_text": s.get("banner_text"), "socials": s.get("socials") or {}, "branding": s.get("branding") or "co_branded", "doctors": docs,
-            "seo_title": s.get("seo_title"), "seo_description": s.get("seo_description"), "slug": s.get("slug"),
+            "seo_title": s.get("seo_title"), "seo_description": s.get("seo_description"), "slug": s.get("slug"), "partner_id": p["id"],
             "template": s.get("template") or 1, "hero_image_url": s.get("hero_image_url"), "tagline": s.get("tagline"), "services": s.get("services") or []}

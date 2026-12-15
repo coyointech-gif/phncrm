@@ -14,6 +14,8 @@ export default function CreatePrescription() {
   const [found, setFound] = useState(null);
   const [p, setP] = useState({ name: "", age: "", gender: "" });
   const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(false);
+  useEffect(() => { partnerApi.get("/service-partners/me").then(r => setDenied(r.data.user?.role === "op_desk" || r.data.partner?.subcategory !== "doctor")).catch(() => {}); }, []);
   useEffect(() => {
     const d = phone.replace(/\D/g, "");
     if (d.length !== 10) { setFound(null); return undefined; }
@@ -27,6 +29,7 @@ export default function CreatePrescription() {
       nav(`/service-partner/care/rx/${r.data.booking_id}`);
     } catch (e) { toast.error(fmtPartnerErr(e)); setBusy(false); }
   };
+  if (denied) return <AutoShell title="Create Prescription" testid="create-prescription"><div className="max-w-md rounded-2xl border bg-white p-6" data-testid="rx-access-denied"><div className="font-semibold">Doctors only</div><p className="text-sm text-[#6B7280] mt-1">Only the doctor can write prescriptions. OP desk staff can manage the queue and check-ins.</p></div></AutoShell>;
   return (
     <AutoShell title="Create Prescription" subtitle="Write a prescription for any patient — no booking needed" testid="create-prescription">
       <div className="grid lg:grid-cols-[1fr_360px] gap-4 max-w-5xl">
