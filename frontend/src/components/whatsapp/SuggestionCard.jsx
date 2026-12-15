@@ -9,7 +9,7 @@ export const SuggestionCard = ({ conv, lastInId, onUse }) => {
   const [hint, setHint] = useState("");
   const [hidden, setHidden] = useState(null);
   const [local, setLocal] = useState(null);
-  const text = local?.for === lastInId ? local.text : (s?.for_msg_id === lastInId ? s.text : null);
+  const text = !lastInId ? null : local?.for === lastInId ? local.text : (s?.for_msg_id === lastInId ? s.text : null);
   if (!lastInId || hidden === lastInId) return null;
   const regen = async () => {
     setBusy(true);

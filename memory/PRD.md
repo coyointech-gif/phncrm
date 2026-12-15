@@ -14097,3 +14097,4 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Public URLs by type: /doctor/:slug, /pharmacy/:slug, /lab/:slug (kind-checked); legacy /clinic/:slug redirects.
 - 5 page templates (Clean Medical, Minimalist Classic, Modern Gradient, Professional Clinic, Wellness & Care) prefilled with partner details; doctor photo upload (object storage) or https link; partner page image/tagline/highlights.
 - Backlog: guest return path after login from pharmacy/lab hero buttons; RFC 5987 filenames if Cloudflare errors recur; 2Factor inbound webhook setup in prod.
+- 2026-12-16: Fixed WhatsApp inbox blank page (SuggestionCard crashed on chats with no incoming message). Prod: no inbound webhook ever received — 2Factor must be set to POST to the prod webhook URL from Settings.
