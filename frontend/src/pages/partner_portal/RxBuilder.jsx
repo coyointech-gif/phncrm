@@ -42,8 +42,9 @@ export default function RxBuilder() {
     setD(r.data);
     const src = r.data.final || r.data.draft || {};
     setF({ ...EMPTY, allergies: r.data.health.allergies || [], history: r.data.health.history || "", complaints: r.data.booking.reason || "", ...Object.fromEntries(Object.entries(src).filter(([k]) => k in EMPTY)) });
-  }).catch((e) => { if (e.response?.status === 403) setDenied(true); else toast.error(fmtPartnerErr(e)); });
+  }).catch((e) => { if (e.response?.status === 403) setDenied(true); else { setDenied("err"); toast.error(fmtPartnerErr(e)); } });
   useEffect(() => { load(); }, [bid]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (denied === "err") return <AutoShell title="Digital Prescription Builder" testid="rx-builder"><div className="text-sm text-[#6B7280]" data-testid="rx-load-error">This consultation could not be opened. Go back and try again.</div></AutoShell>;
   if (denied) return <AutoShell title="Digital Prescription Builder" testid="rx-builder"><div className="max-w-md rounded-2xl border bg-white p-6" data-testid="rx-access-denied"><div className="font-semibold">Doctors only</div><p className="text-sm text-[#6B7280] mt-1">Only the doctor can write prescriptions. OP desk staff can manage the queue and check-ins.</p></div></AutoShell>;
   if (!d) return <AutoShell title="Digital Prescription Builder" testid="rx-builder"><div className="text-sm text-[#6B7280]">Loading…</div></AutoShell>;
   const final = !!d.final;

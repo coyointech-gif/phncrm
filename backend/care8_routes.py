@@ -306,8 +306,6 @@ async def upload_site_image(file: UploadFile = File(...), kind: str = "photo", c
     url = f"/api/public/site-image/{iid}"
     if kind == "photo" and p.get("subcategory") == "doctor":
         await db.doctor_profiles.update_one({"partner_id": p["id"]}, {"$set": {"photo_url": url, "updated_at": now_iso()}})
-    elif kind == "hero":
-        await db.service_partners.update_one({"id": p["id"]}, {"$set": {"site.hero_image_url": url}})
     return {"url": url}
 
 

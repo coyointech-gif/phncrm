@@ -191,6 +191,12 @@ class TestSites:
         assert r.status_code == 403
         assert requests.get(f"{API}/public/site-image/nope", timeout=T).status_code == 404
         pytest.lab_site_before = cur
+        # restore lab hero (upload sets site.hero_image_url directly)
+        from pymongo import MongoClient as _MC
+        from dotenv import load_dotenv
+        load_dotenv("/app/backend/.env")
+        _sdb = _MC(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        _sdb.service_partners.update_one({"site.slug": cur["slug"]}, {"$set": {"site.hero_image_url": cur["hero_image_url"]}} if cur.get("hero_image_url") else {"$unset": {"site.hero_image_url": ""}})
 
     def test_partner_site_template_roundtrip(self):
         cur = requests.get(f"{API}/service-partners/me/care/site", headers=H("ph"), timeout=T).json()

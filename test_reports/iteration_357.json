@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 357 retest of the iter356 fixes. Backend: 30/30 passed (12 new in test_iter357_retest_fixes.py plus 18 regression tests from iter356). Frontend: every fix requested in this retest works. Results: (1) Direct-Rx bookings stay out of the OP queue, /me/care/today, schedule and dashboard. A Create Prescription made through the UI left Today's Appointments and Clinic Tokens at 0 and did not appear in the OP Queue. (2) Turning force_logout ON makes long tokens return 401 'Session ended by admin', both on /me and on session-refresh. Short tokens, including the OP desk's, still work. Turning it OFF makes long tokens work again and session-refresh hands out a new 30-day token. The admin toggle UI works both ways. (3) The OP desk sees rx-access-denied on /care/prescribe (no form is shown) and on /care/rx/{bid} (no endless Loading). (4) /pharmacy/<lab-slug> and /lab/<pharmacy-slug> show site-404, and the correct typed URLs render. (5) Pharmacy and lab pages no longer show site-book-op or site-lab. Pharmacy buttons are 'Order Medicines' and 'Call the Store'; lab has 'Book a Test'. Button 0 goes to /me/services/partner/{id} and /me/health/labs/{id} for a signed-in customer. (6) The About placeholder reads 'About your pharmacy' and 'About your lab'. (7) The profile menu (pmenu) works for pharmacy and lab. One new integration issue: in the doctor workspace, a revoked long token leaves the page on 'Loading…' instead of sending the user to login.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/service-partners/me/site-image?kind=hero", "issue": "Uploading writes site.hero_image_url straight away, so any upload, even a preview, replaces the live hero image. The iter356 regression test had overwritten the lab hero this way; the test now restores it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Force logout ON with a partner holding an old 30-day token", "issue": "The backend correctly returns 401 'Session ended by admin', but partnerApi has no global 401 handler. On /service-partner/care (PartnerCare.jsx load() only calls toast.error) the page stays on 'Loading…' forever, the token stays in localStorage and the user is never sent to /service-partner/login. Some other pages (PartnerDashboard, PartnerHealth) do handle 401 themselves. Fix: add a response interceptor in lib/partnerApi.js that, on 401 for non-login routes, clears rescigo_partner_token and goes to /service-partner/login with a 'Session ended' message.", "affected_selectors": ["dstat-appointments", "pmenu-trigger"]}
+    ],
+    "design_issues": [
+      {"screen": "/pharmacy/apollo-pharmacy-mg-road header", "issues": ["The partner logo_url shows as a plain green rectangle. This looks like a placeholder logo in the seed data."]},
+      {"screen": "Pharmacy/lab public pages, guest visitor", "issues": ["Order Medicines / Book a Test sends a signed-out visitor to /me/login with no return path, so after login they are not taken back to the pharmacy or lab page."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter357_retest_fixes.py", "/app/backend/tests/test_iter356_partner_menu_rx_sites.py", "/app/test_reports/pytest/pytest_iter357.xml"],
+  "action_items": [
+    "Add a global 401 handler in frontend/src/lib/partnerApi.js: clear the token and redirect to /service-partner/login, so force logout actually signs the partner out of the doctor workspace (it currently sticks on Loading…)",
+    "Optional: RxBuilder.jsx stays on Loading… for a 404 or other non-403 error (it only shows a toast). Show an error state instead.",
+    "Optional: CreatePrescription.jsx starts with denied=false, so the form flashes for the OP desk before /me resolves. Start from a loading state.",
+    "Optional: keep the return path when a guest clicks the hero buttons on pharmacy/lab pages and is sent to /me/login"
+  ],
+  "critical_code_review_comments": [
+    "get_current_partner revocation only applies to tokens with the 'long' claim, which is correct. Short tokens still last up to ACCESS_TOKEN_MINUTES after force logout is turned ON. That is by design but worth documenting.",
+    "Every doctor list/KPI query now carries the direct_rx $ne filter (care_routes _queue/doc_today, care2 dashboard, care4 schedule/leaves). Any new query on doctor bookings must add the same filter; a shared helper would prevent regressions."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter357_retest_fixes.py", "/app/backend/tests/test_iter356_partner_menu_rx_sites.py (restores the lab hero_image_url after the upload test)"],
+  "success_rate": {"backend": "100% (30/30)", "frontend": "95% (all requested fixes pass; 1 new integration issue: no redirect on a revoked session)"},
+  "seed_data_creation": "Created TEST_ customer 'TEST_Iter357 UI Rx' (phone 9000000358, id 559a23f3-dcad-4fcd-8601-2905106c6dc2). Created direct-rx bookings from the UI and the API, all set to status=cancelled. Reused phone 9000000357 (an existing TEST customer from iter356). Re-running the iter356 upload test overwrote the lab partner's site.hero_image_url; I removed it again (it was unset before) and fixed the test to restore it. New site_images records/objects remain. force_logout for Dr. Vikram's partner was toggled several times and is left False (confirmed in DB). Found but did not touch: RSG-DOC-2026-00054 'TEST QuickRx', a direct-rx booking still in 'confirmed' status (created by the main agent). It is already hidden from the queue.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: python3 /app/memory/mktoks.py (doc/ph/lab/sa/cust; these are short tokens). OP desk token: create_service_partner_token for opdesk.test@rescigo.in -> /root/op_tok.txt (see /tmp/optok.py pattern). For a long token, call create_service_partner_token(..., False) (/root/doc_long_tok.txt). Partner token localStorage key: rescigo_partner_token. Customer: rescigo_cust_token + rescigo_cust_user (JSON from GET /api/me). Admin: rescigo_token + rescigo_user (JSON from /api/auth/me). Doctor dashboard API: /api/service-partners/me/care/dashboard. Admin toggle testid: force-logout-{partner_id}. Always leave force_logout False for b7f321c1-3c1d-4c91-a21f-7b8e85292b6a.",
+  "rca of the issue": "Revoked session not redirecting: partnerApi.js's response interceptor only handles 403 PASSWORD_CHANGE_REQUIRED. PartnerCare.jsx load() catches the error with a toast and never sets d, so it shows Loading… forever. Steps to reproduce: mint a long token, put it in localStorage, turn force_logout ON, open /service-partner/care. Fix: handle 401 globally in partnerApi."
+}

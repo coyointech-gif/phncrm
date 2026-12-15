@@ -9,7 +9,7 @@ export const PhotoPicker = ({ kind = "photo", value, onChange, label = "Your pho
   const [busy, setBusy] = useState(false);
   const upload = async (file) => {
     const fd = new FormData(); fd.append("file", file); setBusy(true);
-    try { const r = await partnerApi.post(`/service-partners/me/site-image?kind=${kind}`, fd); onChange(r.data.url, true); toast.success("Photo uploaded"); }
+    try { const r = await partnerApi.post(`/service-partners/me/site-image?kind=${kind}`, fd); onChange(r.data.url, true); toast.success(kind === "hero" ? "Image uploaded — press Save to publish it" : "Photo uploaded"); }
     catch (e) { toast.error(fmtPartnerErr(e)); } finally { setBusy(false); }
   };
   const useUrl = () => { if (!/^https:\/\//.test(url.trim())) return toast.error("Paste a link starting with https://"); onChange(url.trim(), false); setUrl(""); };

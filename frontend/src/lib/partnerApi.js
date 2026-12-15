@@ -15,6 +15,12 @@ partnerApi.interceptors.response.use((r) => r, (e) => {
   if (e?.response?.status === 403 && typeof d === "string" && d.startsWith("PASSWORD_CHANGE_REQUIRED") && !window.location.pathname.endsWith("/change-password")) {
     window.location.assign("/service-partner/change-password");
   }
+  const path = window.location.pathname;
+  if (e?.response?.status === 401 && localStorage.getItem(KEY) && path.startsWith("/service-partner") && !path.endsWith("/login")) {
+    localStorage.removeItem(KEY);
+    sessionStorage.setItem("rescigo_partner_session_msg", typeof d === "string" ? d : "Your session ended — please log in again");
+    window.location.assign("/service-partner/login");
+  }
   return Promise.reject(e);
 });
 

@@ -14089,3 +14089,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - After signing, Rx builder shows "Generate documents": separate Medicine Prescription and Lab Test Order PDFs (?part=medicines|tests); routing per document — patient chooses (default) or send to a chosen pharmacy/lab (care8_routes.py route_rx, partner alert + customer alert). Partner Rx page has "Sent to you" inbox. Customer sees split PDFs + routing notes.
 - Doctor website builder /service-partner/care/website: 4 presets + custom colours, tagline, section visibility/order, services, health articles (CRUD, publish), URL/share, publish instantly (doctor_profiles.public), live preview desktop/tablet/mobile using shared DoctorSite component; public /doctor/:slug renders the themed site with timings + articles, Rescigo logo + Powered-by footer.
 - Tested: iteration_353 (17/17 new + regression) + fixes (route reset, stale lab booking, preset/custom theme, article preview refresh).
+
+## 2026-12-15 — Service-partner dashboard, Create Prescription, typed public sites (iter 356/357, preview only)
+- Top-right profile menu (Profile & Verification, Change Password, Help & Support, Log out) + bell for alerts in PartnerShell (ProfileMenu.jsx).
+- Admin per-partner "Force logout" toggle (ServicePartners.jsx). OFF (default) = 30-day sliding session via POST /service-partners/me/session-refresh; ON = 12h token and existing long tokens revoked at once ("long" JWT claim). Global partnerApi 401 handler sends to login with message.
+- Doctor "Create Prescription" (/service-partner/care/prescribe → POST /me/care/quick-rx, direct_rx bookings kept out of OP queue/KPIs) → Rx builder with medicine search, test autosuggest (/me/care/test-suggest), pinned + frequent medicines/tests (/me/care/rx-favs). OP desk sees access-denied.
+- Public URLs by type: /doctor/:slug, /pharmacy/:slug, /lab/:slug (kind-checked); legacy /clinic/:slug redirects.
+- 5 page templates (Clean Medical, Minimalist Classic, Modern Gradient, Professional Clinic, Wellness & Care) prefilled with partner details; doctor photo upload (object storage) or https link; partner page image/tagline/highlights.
+- Backlog: guest return path after login from pharmacy/lab hero buttons; RFC 5987 filenames if Cloudflare errors recur; 2Factor inbound webhook setup in prod.

@@ -22,6 +22,7 @@ export default function PartnerLogin() {
   const [ttl, setTtl] = useState(0);
   const otpRef = useRef(null);
 
+  useEffect(() => { const m = sessionStorage.getItem("rescigo_partner_session_msg"); if (m) { sessionStorage.removeItem("rescigo_partner_session_msg"); toast.info(m); } }, []);
   useEffect(() => {
     if (isPartnerAuthed()) nav("/service-partner/dashboard", { replace: true });
   }, []);
