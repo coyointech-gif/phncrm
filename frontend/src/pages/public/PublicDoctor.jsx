@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { TemplateHero } from "../../components/site/SiteTemplates";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { DoctorSite } from "../../components/doctor/DoctorSite";
 import axios from "axios";
@@ -35,7 +36,9 @@ export function PublicPartnerSite() {
         <div className="flex items-center gap-2">{s.logo_url && <img src={s.logo_url} alt="" className="h-9" />}<span className="font-bold text-lg">{s.name}</span></div>
         {s.branding !== "white_label" && <img src="/brand/rescigo-logo.png" alt="Rescigo Health" className="h-7 opacity-80" />}
       </header>
-      <section className="px-5 py-14 text-white" style={{ background: c }}><div className="max-w-4xl mx-auto"><h1 className="text-4xl font-bold">{s.banner_text || s.name}</h1><p className="mt-2 opacity-90">{[s.address, s.city].filter(Boolean).join(", ")}</p>{s.phone && <p className="opacity-90">{s.phone}</p>}</div></section>
+      <div className="max-w-6xl mx-auto px-4 pt-6"><TemplateHero t={s.template || 1} kind={s.kind === "lab" ? "lab" : s.kind === "pharmacy" ? "pharmacy" : "doctor"} wide={typeof window !== "undefined" && window.innerWidth >= 900}
+        data={{ title: s.banner_text || s.name, verified: true, tagline: s.tagline || [s.address, s.city].filter(Boolean).join(", "), image: s.hero_image_url, services: s.services, lines: [s.phone ? `Call ${s.phone}` : ""] }}
+        onAction={(i) => { if (i === 0 && s.phone) window.location.href = `tel:${s.phone}`; else window.location.href = "/"; }} /></div>
       <div className="max-w-4xl mx-auto px-5 py-8 space-y-6">
         {s.about && <p className="text-[#374151] whitespace-pre-line" data-testid="site-about-text">{s.about}</p>}
         {s.doctors.length > 0 && <div><h2 className="text-xl font-bold mb-3">Our doctors</h2><div className="grid sm:grid-cols-2 gap-3">

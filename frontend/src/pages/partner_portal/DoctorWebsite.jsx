@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { Palette, ListBullets, Article, Link as LinkIcon, Desktop, DeviceTablet, DeviceMobile, ArrowUp, ArrowDown, Eye, FloppyDisk, Copy, ShareNetwork, Globe, Plus, Trash, PencilSimple } from "@phosphor-icons/react";
 import { AutoShell, Panel } from "../../components/partner/PartnerShell";
 import { DoctorSite } from "../../components/doctor/DoctorSite";
+import { TemplatePicker } from "../../components/site/SiteTemplates";
+import { PhotoPicker } from "../../components/site/PhotoPicker";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 
 const PRESET_LABEL = { professional_blue: "Professional Blue", medical_green: "Medical Green", premium_violet: "Premium Violet", rescigo_classic: "Rescigo Classic" };
@@ -107,6 +109,13 @@ export default function DoctorWebsite() {
         <div className="space-y-4">
           {tab === "theme" && <Panel title="Theme & Appearance" icon={Palette} testid="ws-theme">
             <div className="px-5 pb-5 space-y-4">
+              <div className="space-y-2"><div className="text-sm font-semibold">Page template</div>
+                <TemplatePicker value={w.template || 0} onChange={(t) => setW({ ...w, template: t })} testid="ws-template" />
+                <p className="text-xs text-[#6B7280]">Your name, qualifications, specialty, services and photo fill in automatically. Pick "Classic" by choosing a colour theme below without a template.</p>
+                {w.template ? <button type="button" onClick={() => setW({ ...w, template: null })} className="text-xs text-[#2563EB] underline" data-testid="ws-template-classic">Use the classic layout instead</button> : null}
+              </div>
+              <PhotoPicker kind="photo" value={base?.photo_url} testid="ws-photo"
+                onChange={async (url, uploaded) => { try { if (!uploaded) await partnerApi.put("/service-partners/me/care/website/photo", { photo_url: url }); setBase({ ...base, photo_url: url }); if (!uploaded) toast.success("Photo saved"); } catch (e) { toast.error(fmtPartnerErr(e)); } }} />
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{Object.entries(cfg.presets).map(([k, c]) => (
                 <button key={k} type="button" onClick={() => setW({ ...w, theme: k, colors: c })} className={`rounded-xl border-2 p-2 text-left transition-colors ${w.theme === k ? "border-[#2563EB]" : "border-[#E5E7EB]"}`} data-testid={`ws-preset-${k}`}>
                   <div className="h-10 rounded-lg mb-1.5 flex overflow-hidden"><div className="flex-1" style={{ background: c.primary }} /><div className="w-1/4" style={{ background: c.button }} /><div className="w-1/4" style={{ background: c.background }} /></div>

@@ -323,6 +323,10 @@ class SiteIn(BaseModel):
     branding: str = Field("co_branded", pattern="^(rescigo|co_branded|white_label)$")
     seo_title: Optional[str] = Field(None, max_length=80)
     seo_description: Optional[str] = Field(None, max_length=200)
+    template: int = Field(1, ge=1, le=5)
+    hero_image_url: Optional[str] = Field(None, max_length=600, pattern=r"^(https://|/api/).*")
+    tagline: Optional[str] = Field(None, max_length=160)
+    services: List[str] = Field(default_factory=list, max_length=12)
 
 
 @partner_router.get("/site")
@@ -334,7 +338,8 @@ async def get_site(ctx: dict = Depends(get_current_partner)):
         slug = base if not await db.service_partners.find_one({"site.slug": base, "id": {"$ne": p["id"]}}) else f"{base}-{p['id'][:4]}"
         await db.service_partners.update_one({"id": p["id"]}, {"$set": {"site.slug": slug}})
         s["slug"] = slug
-    return {**s, "features": await effective_features(p)}
+    return {**s, "kind": p.get("subcategory") or p.get("category"), "name": p.get("business_name") or p["name"],
+            "address": p.get("address"), "phone": p.get("phone"), "logo_url": p.get("logo_url"), "features": await effective_features(p)}
 
 
 @partner_router.put("/site")
@@ -403,4 +408,5 @@ async def public_site(slug: str):
     return {"name": p.get("business_name") or p["name"], "kind": p.get("subcategory") or p.get("category"), "address": p.get("address"), "city": p.get("city"),
             "phone": p.get("phone"), "logo_url": p.get("logo_url"), "about": s.get("about"), "brand_color": s.get("brand_color") or "#E11D2A",
             "banner_text": s.get("banner_text"), "socials": s.get("socials") or {}, "branding": s.get("branding") or "co_branded", "doctors": docs,
-            "seo_title": s.get("seo_title"), "seo_description": s.get("seo_description")}
+            "seo_title": s.get("seo_title"), "seo_description": s.get("seo_description"), "slug": s.get("slug"),
+            "template": s.get("template") or 1, "hero_image_url": s.get("hero_image_url"), "tagline": s.get("tagline"), "services": s.get("services") or []}

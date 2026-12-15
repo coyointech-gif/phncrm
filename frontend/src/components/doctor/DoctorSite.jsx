@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { SealCheck, Star, VideoCamera, Buildings, House, Translate, Globe, CalendarCheck, ShieldCheck, FileText, ChatCircleDots, Stethoscope, GraduationCap, Briefcase, MapPin, Clock, Article, IdentificationCard } from "@phosphor-icons/react";
 
+import { TemplateHero } from "../site/SiteTemplates";
+
 const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const HIGHLIGHTS = [[CalendarCheck, "Easy online booking"], [ShieldCheck, "Rescigo verified doctor"], [VideoCamera, "Teleconsultation"], [FileText, "Digital prescription"], [ChatCircleDots, "Reports & follow-up"]];
 
@@ -34,7 +36,13 @@ export function DoctorSite({ d, onBook }) {
   const specs = [d.specialty, ...(d.secondary_specialties || []), ...(w.services || [])].filter(Boolean);
   const book = (mode) => (onBook ? onBook(mode) : null);
   const blocks = {
-    hero: (
+    hero: w.template ? (
+      <TemplateHero key="hero" t={w.template} kind="doctor" wide={mid}
+        data={{ title: name, verified: d.verified, tagline: w.tagline, image: d.photo_url, services: w.services,
+                lines: [(d.qualifications || []).map((q) => q.degree).filter(Boolean).join(", "), d.specialty,
+                        [d.experience_years ? `${d.experience_years}+ Years Experience` : "", (d.languages || []).join(", ")].filter(Boolean).join(" · ")] }}
+        onAction={(i) => book(i === 0 ? "clinic" : "video")} />
+    ) : (
       <section key="hero" className="rounded-3xl overflow-hidden" style={{ background: `linear-gradient(120deg, ${c.background}, #ffffff)` }} data-testid="site-hero">
         <div className={`p-6 gap-6 ${wide ? "grid grid-cols-[220px_1fr_340px] items-center" : "flex flex-col"}`}>
           <div className={`rounded-3xl overflow-hidden bg-white flex items-center justify-center font-bold ${wide ? "w-[220px] h-[240px] text-6xl" : "w-28 h-28 text-4xl"}`} style={{ color: c.primary }}>

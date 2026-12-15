@@ -52,6 +52,13 @@ export default function ServicePartnersAdmin() {
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
+  const toggleForceLogout = async (p) => {
+    try {
+      await api.put(`/admin/service-partners/${p.id}`, { force_logout: !p.force_logout });
+      toast.success(p.force_logout ? `${p.name} now stays logged in (30-day sliding session)` : `${p.name} will be logged out after 12 hours`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
   const resetPwd = async (p) => {
     if (!window.confirm(`Generate a new temporary password for ${p.name}? The old password will stop working.`)) return;
     try {
@@ -156,6 +163,11 @@ export default function ServicePartnersAdmin() {
                     }`}>
                       {p.is_active ? "Active" : "Inactive"}
                     </span>
+                    <button onClick={() => toggleForceLogout(p)} data-testid={`force-logout-${p.id}`}
+                            title="When on, the partner is logged out after 12 hours. When off, they stay logged in while using the app."
+                            className={`mt-1 block text-[10px] px-2 py-0.5 rounded border ${p.force_logout ? "border-[#C25D38] text-[#C25D38]" : "border-[#2D5A27] text-[#2D5A27]"}`}>
+                      Force logout: {p.force_logout ? "On" : "Off"}
+                    </button>
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">

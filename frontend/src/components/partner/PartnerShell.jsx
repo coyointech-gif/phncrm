@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Bell, List, X, Headset, SignOut } from "@phosphor-icons/react";
+import { List, X } from "@phosphor-icons/react";
 import { clearPartnerToken, partnerApi } from "../../lib/partnerApi";
-import { navFor, subFor } from "./partnerNavs";
+import { navFor, subFor, menuFor } from "./partnerNavs";
+import { ProfileMenu } from "./ProfileMenu";
 import { PartnerBell } from "./PartnerBell";
 
 let _who = null;
@@ -14,7 +15,7 @@ export const Logo = ({ sub }) => (
 );
 
 /** Navy sidebar shell for service-provider portals (doctor, OP desk, pharmacy, lab). nav: [{to, label, icon, badge, end}] */
-export function PartnerShell({ sub, nav, title, subtitle, right, children, testid }) {
+export function PartnerShell({ sub, nav, menu, title, subtitle, right, children, testid }) {
   const [open, setOpen] = useState(false);
   const navi = useNavigate();
   const side = (
@@ -30,10 +31,6 @@ export function PartnerShell({ sub, nav, title, subtitle, right, children, testi
           </NavLink>
         ))}
       </nav>
-      <div className="p-3 space-y-2">
-        <a href="mailto:support@rescigo.in" className="flex items-center gap-3 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-sm" data-testid="pnav-help"><Headset size={20} /> Help & Support</a>
-        <button onClick={() => { clearPartnerToken(); _who = null; navi("/service-partner/login"); }} className="w-full flex items-center gap-3 px-4 py-2 rounded-xl text-sm text-white/60 hover:text-white" data-testid="pnav-logout"><SignOut size={18} /> Log out</button>
-      </div>
     </aside>
   );
   return (
@@ -49,6 +46,7 @@ export function PartnerShell({ sub, nav, title, subtitle, right, children, testi
           </div>
           {right}
           <PartnerBell />
+          <ProfileMenu items={menu ?? (sub === "Clinic OP Desk" ? [] : menuFor({ subcategory: sub === "Doctor Workspace" ? "doctor" : "other" }))} onLogout={() => { clearPartnerToken(); _who = null; navi("/service-partner/login"); }} />
         </header>
         <main className="p-4 lg:p-8">{children}</main>
       </div>
@@ -99,5 +97,5 @@ export function AutoShell({ title, subtitle, children, testid, right }) {
     if (_who && _who.tok === tok) { setWho(_who); return; }
     partnerApi.get("/service-partners/me/dashboard").then((r) => { _who = { p: r.data.partner, role: r.data.user?.role, tok }; setWho(_who); }).catch(() => {});
   }, []);
-  return <PartnerShell sub={subFor(who?.p, who?.role)} nav={navFor(who?.p, who?.role)} title={title} subtitle={subtitle || who?.p?.business_name || who?.p?.name} right={right} testid={testid}>{children}</PartnerShell>;
+  return <PartnerShell sub={subFor(who?.p, who?.role)} nav={navFor(who?.p, who?.role)} menu={menuFor(who?.p, who?.role)} title={title} subtitle={subtitle || who?.p?.business_name || who?.p?.name} right={right} testid={testid}>{children}</PartnerShell>;
 }

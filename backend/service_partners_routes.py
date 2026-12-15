@@ -129,6 +129,7 @@ class PartnerUpdate(BaseModel):
     days_open: Optional[List[str]] = None
     subscription_plan_id: Optional[str] = None
     is_active: Optional[bool] = None
+    force_logout: Optional[bool] = None
     delivery_rate_per_km: Optional[float] = Field(default=None, ge=0, le=500)
     min_order_amount: Optional[float] = Field(default=None, ge=0)
     convenience_charge: Optional[float] = Field(default=None, ge=0)
@@ -191,8 +192,11 @@ def _public_partner(p: dict) -> dict:
     return {k: v for k, v in p.items() if k not in ("_id",)}
 
 
+STAY_LOGGED_IN_DAYS = 30
+
+
 def create_service_partner_token(user_id: str, partner_id: str,
-                                   email: str, tenant_id: str) -> str:
+                                   email: str, tenant_id: str, force_logout: bool = True) -> str:
     payload = {
         "sub": user_id,
         "partner_id": partner_id,
@@ -200,7 +204,7 @@ def create_service_partner_token(user_id: str, partner_id: str,
         "tenant_id": tenant_id,
         "type": "service_partner",
         "exp": datetime.now(timezone.utc)
-                + timedelta(minutes=ACCESS_TOKEN_MINUTES),
+                + (timedelta(minutes=ACCESS_TOKEN_MINUTES) if force_logout else timedelta(days=STAY_LOGGED_IN_DAYS)),
     }
     return jwt.encode(payload, _jwt_secret(), algorithm=JWT_ALGORITHM)
 
@@ -528,7 +532,7 @@ async def partner_login_verify(body: VerifyOtpIn, request: Request):
         {"id": pu["id"]}, {"$set": {"last_login_at": now_iso()}},
     )
     token = create_service_partner_token(
-        pu["id"], partner["id"], pu["email"], pu["tenant_id"],
+        pu["id"], partner["id"], pu["email"], pu["tenant_id"], bool(partner.get("force_logout")),
     )
     await audit(pu["tenant_id"], pu["id"],
                 "service_partner.login.otp_verified", partner["id"],
@@ -593,3 +597,12 @@ async def partner_change_password(body: ChangePasswordIn,
                 "service_partner.password_changed",
                 ctx["partner"]["id"])
     return {"ok": True}
+
+
+@partner_router.post("/me/session-refresh")
+async def partner_session_refresh(ctx: dict = Depends(get_current_partner)):
+    """Sliding session: partners with force-logout off stay signed in while they use the app."""
+    p, pu = ctx["partner"], ctx["user"]
+    if p.get("force_logout"):
+        return {"access_token": None, "force_logout": True}
+    return {"access_token": create_service_partner_token(pu["id"], p["id"], pu["email"], pu["tenant_id"], False), "force_logout": False}

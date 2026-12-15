@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { Globe, Palette, LinkSimple, CheckCircle } from "@phosphor-icons/react";
 import { partnerApi, fmtPartnerErr } from "../../lib/partnerApi";
 import { AutoShell, Panel } from "../../components/partner/PartnerShell";
+import { TemplatePicker } from "../../components/site/SiteTemplates";
+import { PhotoPicker } from "../../components/site/PhotoPicker";
 
 const inp = "w-full h-10 px-3 rounded-xl border text-sm";
 
@@ -17,19 +19,25 @@ export default function PartnerWebsite() {
   if (!s) return <AutoShell title="Website & Domain"><div className="text-sm">Loading…</div></AutoShell>;
   const set = (k, v) => setS({ ...s, [k]: v });
   const save = async () => {
-    try { const { features, domain, domain_token, domain_status, domain_verified_at, ...body } = s; const { data } = await partnerApi.put("/service-partners/me/care/site", { ...body, brand_color: body.brand_color || null }); setS({ ...s, ...data }); toast.success("Website saved"); }
+    try { const { features, domain, domain_token, domain_status, domain_verified_at, kind, name, address, phone, logo_url, ...body } = s; body.services = (body.services || []).map((x) => x.trim()).filter(Boolean); const { data } = await partnerApi.put("/service-partners/me/care/site", { ...body, brand_color: body.brand_color || null }); setS({ ...s, ...data }); toast.success("Website saved"); }
     catch (e) { toast.error(fmtPartnerErr(e)); }
   };
   const addDomain = async () => { try { const { data } = await partnerApi.post("/service-partners/me/care/site/domain", { domain: dom }); setDns(data); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
   const verify = async () => { try { const { data } = await partnerApi.post("/service-partners/me/care/site/domain/verify"); data.verified ? toast.success(data.message) : toast.error(data.message); load(); } catch (e) { toast.error(fmtPartnerErr(e)); } };
-  const url = `${window.location.origin}/clinic/${s.slug}`;
+  const prefix = s.kind === "pharmacy" ? "pharmacy" : s.kind === "lab" ? "lab" : s.kind === "doctor" ? "doctor" : "site";
+  const url = `${window.location.origin}/${prefix}/${s.slug}`;
   const domOn = s.features?.custom_domain?.on;
   return (
     <AutoShell title="Website & Domain" testid="partner-website">
       <div className="grid xl:grid-cols-2 gap-4">
         <Panel title="Your Rescigo page" icon={Globe}>
-          <div className="flex items-center gap-1 text-sm"><span className="text-[#9CA3AF]">/clinic/</span><input value={s.slug || ""} onChange={(e) => set("slug", e.target.value)} className="flex-1 h-9 px-2 rounded-lg border" data-testid="site-slug" /></div>
+          <div className="flex items-center gap-1 text-sm"><span className="text-[#9CA3AF]">/{prefix}/</span><input value={s.slug || ""} onChange={(e) => set("slug", e.target.value)} className="flex-1 h-9 px-2 rounded-lg border" data-testid="site-slug" /></div>
           <input value={s.banner_text || ""} onChange={(e) => set("banner_text", e.target.value)} placeholder="Banner headline" className={`${inp} mt-2`} data-testid="site-banner" />
+          <div className="mt-3 space-y-2"><div className="text-sm font-semibold">Page template</div>
+            <TemplatePicker value={s.template || 1} onChange={(t) => set("template", t)} testid="site-template" /></div>
+          <input value={s.tagline || ""} onChange={(e) => set("tagline", e.target.value)} placeholder="Tagline, e.g. Genuine medicines · Quick service" className={`${inp} mt-2`} data-testid="site-tagline" />
+          <input value={(s.services || []).join(", ")} onChange={(e) => set("services", e.target.value.split(",").map((x) => x.trimStart()).slice(0, 12))} placeholder="Highlights, comma separated (e.g. Home Delivery, Health Supplements)" className={`${inp} mt-2`} data-testid="site-services" />
+          <div className="mt-3"><PhotoPicker kind="hero" label="Page image" value={s.hero_image_url} testid="site-hero-photo" onChange={(url) => set("hero_image_url", url)} /></div>
           <textarea value={s.about || ""} onChange={(e) => set("about", e.target.value)} rows={4} placeholder="About your clinic / hospital" className="w-full mt-2 p-3 rounded-xl border text-sm" data-testid="site-about" />
           <div className="grid grid-cols-2 gap-2 mt-2">
             <input value={s.seo_title || ""} onChange={(e) => set("seo_title", e.target.value)} placeholder="SEO title" className={inp} data-testid="site-seo-title" />

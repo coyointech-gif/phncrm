@@ -259,6 +259,8 @@ import DoctorVerification from "./pages/partner_portal/DoctorVerification";
 import RxBuilder from "./pages/partner_portal/RxBuilder";
 import PartnerRxLookup from "./pages/partner_portal/PartnerRxLookup";
 import PartnerChangePassword from "./pages/partner_portal/PartnerChangePassword";
+import CreatePrescription from "./pages/partner_portal/CreatePrescription";
+import { ClinicRedirect } from "./pages/public/ClinicRedirect";
 import PartnerTakings from "./pages/partner_portal/PartnerTakings";
 import DoctorWebsite from "./pages/partner_portal/DoctorWebsite";
 import PartnerPosBilling from "./pages/partner_portal/PartnerBilling";
@@ -666,13 +668,17 @@ function App() {
             <Route path="/service-partner/care/followups" element={<DoctorFollowups/>}/>
             <Route path="/service-partner/care/verification" element={<DoctorVerification/>}/>
             <Route path="/service-partner/care/rx/:bid" element={<RxBuilder/>}/>
+            <Route path="/service-partner/care/prescribe" element={<CreatePrescription/>}/>
             <Route path="/service-partner/rx-lookup" element={<PartnerRxLookup/>}/>
             <Route path="/service-partner/takings" element={<PartnerTakings/>}/>
             <Route path="/service-partner/billing" element={<PartnerPosBilling/>}/>
             <Route path="/service-partner/stock" element={<PartnerStock/>}/>
             <Route path="/service-partner/equipment" element={<PartnerEquipment/>}/>
             <Route path="/doctor/:slug" element={<PublicDoctor/>}/>
-            <Route path="/clinic/:slug" element={<PublicPartnerSite/>}/>
+            <Route path="/clinic/:slug" element={<ClinicRedirect/>}/>
+            <Route path="/pharmacy/:slug" element={<PublicPartnerSite/>}/>
+            <Route path="/lab/:slug" element={<PublicPartnerSite/>}/>
+            <Route path="/site/:slug" element={<PublicPartnerSite/>}/>
             <Route path="/h/:token" element={<PublicHealthShare/>}/>
             <Route path="/service-partner/care/consult/:bid" element={<PartnerConsult/>}/>
             <Route path="/service-partner/rx-quotes" element={<PartnerRxQuotes/>}/>

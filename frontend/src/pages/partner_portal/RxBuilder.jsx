@@ -8,6 +8,8 @@ import { MasterSearch } from "./PartnerStock";
 import { VisitHistory } from "../../components/partner/VisitHistory";
 import { DatePick } from "../../components/partner/DatePick";
 import { RxDocuments } from "../../components/partner/RxDocuments";
+import { useRxFavs, FavChips, TestSuggest } from "../../components/partner/RxFavs";
+import { PushPin } from "@phosphor-icons/react";
 
 const TESTS = ["Complete Blood Count (CBC)", "Fasting Blood Sugar (FBS)", "HbA1c", "Lipid Profile", "Serum Creatinine", "Thyroid Profile (T3, T4, TSH)", "Liver Function Test", "Urine Routine", "ECG (Resting)", "Chest X-Ray (PA View)"];
 const FREQ = ["1-0-0", "0-0-1", "1-0-1", "1-1-1", "0-1-0", "SOS"];
@@ -34,7 +36,7 @@ export default function RxBuilder() {
   const [d, setD] = useState(null);
   const [f, setF] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
-  const [custom, setCustom] = useState("");
+  const { favs, pin, unpin, pinnedOf } = useRxFavs();
   const load = () => partnerApi.get(`/service-partners/me/care/consults/${bid}/rx-builder`).then((r) => {
     setD(r.data);
     const src = r.data.final || r.data.draft || {};
@@ -44,6 +46,8 @@ export default function RxBuilder() {
   if (!d) return <AutoShell title="Digital Prescription Builder" testid="rx-builder"><div className="text-sm text-[#6B7280]">Loading…</div></AutoShell>;
   const final = !!d.final;
   const set = (p) => setF((s) => ({ ...s, ...p }));
+  const addFavMed = (m) => { if (f.medicines.some((x) => x.name === m.name)) return toast.info(`${m.name} is already added`); set({ medicines: [...f.medicines, { route: "oral", dose: "1-0-1", food: "after", days: 5, qty: 10, ...m }] }); };
+  const addTest = (t) => { if (!f.tests.includes(t)) set({ tests: [...f.tests, t] }); };
   const med = (i, p) => set({ medicines: f.medicines.map((m, j) => (j === i ? { ...m, ...p } : m)) });
   const addMed = (m) => set({ medicines: [...f.medicines, { name: m.name, strength: m.strength, generic: m.generic_names || "", medicine_id: m.id, route: m.route || "oral", dose: "1-0-1", food: "after", days: 5, qty: 10, category: m.schedule || null }] });
   const body = () => ({ ...f, followup_date: f.followup_date || null, medicines: f.medicines.map((m) => ({ ...m, days: m.days === "" ? null : +m.days, qty: m.qty === "" ? null : +m.qty })) });
@@ -87,7 +91,8 @@ export default function RxBuilder() {
         </div>
         <div className="space-y-4">
           <Panel title="Medicine Prescription" icon={Prescription} testid="rx-medicines">
-            <div className="px-5 pb-2"><MasterSearch cat="medicines" onPick={addMed} testid="rx-med-search" placeholder="Add medicine — search brand, generic or barcode from the Rescigo master" /></div>
+            <div className="px-5 pb-2 space-y-2"><MasterSearch cat="medicines" onPick={addMed} testid="rx-med-search" placeholder="Add medicine — search brand, generic or barcode from the Rescigo master" />
+              {!final && <FavChips kind="medicine" favs={favs} onAdd={addFavMed} unpin={unpin} testid="rx-med-favs" />}</div>
             <div className="overflow-x-auto px-3 pb-3">
               <table className="w-full text-[12.5px]"><thead className="text-[11px] text-[#6B7280]"><tr>{["#", "Medicine", "Strength", "Frequency", "Route", "Food", "Days", "Qty", ""].map((h) => <th key={h} className="text-left px-1.5 py-1">{h}</th>)}</tr></thead>
                 <tbody>{f.medicines.map((m, i) => (
@@ -99,7 +104,8 @@ export default function RxBuilder() {
                     <td className="px-1.5 w-24"><select value={m.food || ""} onChange={(e) => med(i, { food: e.target.value })} className={inp} aria-label="Food" data-testid={`rx-med-food-${i}`}><option value="after">After food</option><option value="before">Before food</option><option value="">Any time</option></select></td>
                     <td className="px-1.5 w-16"><input type="number" min={0} value={m.days ?? ""} onChange={(e) => med(i, { days: e.target.value })} className={inp} aria-label="Days" data-testid={`rx-med-days-${i}`} /></td>
                     <td className="px-1.5 w-16"><input type="number" min={0} value={m.qty ?? ""} onChange={(e) => med(i, { qty: e.target.value })} className={inp} aria-label="Quantity" data-testid={`rx-med-qty-${i}`} /></td>
-                    <td><button type="button" onClick={() => set({ medicines: f.medicines.filter((_, j) => j !== i) })} aria-label="Remove medicine" data-testid={`rx-med-del-${i}`}><Trash size={15} className="text-[#DC2626]" /></button></td>
+                    <td className="whitespace-nowrap"><button type="button" onClick={() => { const pd = pinnedOf("medicine", m.name); pd ? unpin(pd.id) : pin("medicine", m.name, m); }} aria-label="Pin medicine" title="Pin for quick use" data-testid={`rx-med-pin-${i}`} className="mr-1"><PushPin size={15} weight={pinnedOf("medicine", m.name) ? "fill" : "regular"} className="text-[#E11D2A]" /></button>
+                      <button type="button" onClick={() => set({ medicines: f.medicines.filter((_, j) => j !== i) })} aria-label="Remove medicine" data-testid={`rx-med-del-${i}`}><Trash size={15} className="text-[#DC2626]" /></button></td>
                   </tr>))}
                   {!f.medicines.length && <tr><td colSpan={9} className="text-center py-5 text-[#9CA3AF]">Search above to add medicines.</td></tr>}
                 </tbody></table>
@@ -109,9 +115,10 @@ export default function RxBuilder() {
             <Panel title="Investigations / Tests" icon={Flask} testid="rx-tests">
               <div className="px-5 pb-4 space-y-1.5 text-[13px]">
                 {[...TESTS, ...f.tests.filter((t) => !TESTS.includes(t))].map((t) => <label key={t} className="flex items-center gap-2"><input type="checkbox" checked={f.tests.includes(t)} data-testid={`rx-test-${t.replace(/\W+/g, "-").toLowerCase()}`}
-                  onChange={(e) => set({ tests: e.target.checked ? [...f.tests, t] : f.tests.filter((x) => x !== t) })} />{t}</label>)}
-                <div className="flex gap-2 pt-1"><input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other test" className={inp} data-testid="rx-test-custom" />
-                  <button type="button" onClick={() => { if (custom.trim()) { set({ tests: [...f.tests, custom.trim()] }); setCustom(""); } }} className="h-9 px-3 rounded-lg border" aria-label="Add test" data-testid="rx-test-add"><Plus size={14} /></button></div>
+                  onChange={(e) => set({ tests: e.target.checked ? [...f.tests, t] : f.tests.filter((x) => x !== t) })} /><span className="flex-1">{t}</span>
+                  <button type="button" onClick={(e) => { e.preventDefault(); const pd = pinnedOf("test", t); pd ? unpin(pd.id) : pin("test", t); }} aria-label={`Pin ${t}`} data-testid={`rx-test-pin-${t.replace(/\W+/g, "-").toLowerCase()}`}><PushPin size={13} weight={pinnedOf("test", t) ? "fill" : "regular"} className="text-[#E11D2A]" /></button></label>)}
+                {!final && <FavChips kind="test" favs={favs} onAdd={(x) => addTest(x.name)} unpin={unpin} testid="rx-test-favs" />}
+                <div className="pt-1"><TestSuggest onAdd={addTest} inp={inp} /></div>
               </div>
             </Panel>
             <Panel title="Doctor Advice" icon={ClipboardText} testid="rx-advice-panel">

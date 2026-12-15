@@ -3,7 +3,7 @@ doctor website builder (theme, sections, publish) and health articles."""
 import math
 import re
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from core import db, new_id, now_iso
 from service_partners_routes import get_current_partner
@@ -144,6 +144,7 @@ class WebsiteIn(BaseModel):
     tagline: Optional[str] = Field(None, max_length=160)
     services: List[str] = Field(default_factory=list, max_length=20)
     published: bool = True
+    template: Optional[int] = Field(None, ge=1, le=5)
 
 
 def _default_site():
@@ -271,3 +272,146 @@ async def delete_article(aid: str, ctx=Depends(doctor_only)):
     if not r.modified_count:
         raise HTTPException(404, "Article not found")
     return {"ok": True}
+
+
+class PhotoUrlIn(BaseModel):
+    photo_url: Optional[str] = Field(None, max_length=600, pattern=r"^(https://|/api/).*")
+
+
+@router.put("/service-partners/me/care/website/photo")
+async def set_photo_url(body: PhotoUrlIn, ctx=Depends(doctor_only)):
+    p = _is_doctor(ctx)
+    r = await db.doctor_profiles.update_one({"partner_id": p["id"]}, {"$set": {"photo_url": body.photo_url, "updated_at": now_iso()}})
+    if not r.matched_count:
+        raise HTTPException(400, "Save your profile first")
+    return {"photo_url": body.photo_url}
+
+
+@router.post("/service-partners/me/site-image")
+async def upload_site_image(file: UploadFile = File(...), kind: str = "photo", ctx=Depends(get_current_partner)):
+    """Doctor photo (kind=photo) or partner hero image (kind=hero) — stored in object storage, served publicly."""
+    import asyncio
+    from storage import APP_NAME, put_object
+    p = ctx["partner"]
+    if (ctx["user"].get("role") or "") == "op_desk":
+        raise HTTPException(403, "Not allowed")
+    data = await file.read()
+    ct = file.content_type or ""
+    if not ct.startswith("image/") or len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Upload a JPG/PNG/WebP image under 5 MB")
+    iid = new_id()
+    path = f"{APP_NAME}/site-images/{p['id']}/{iid}"
+    await asyncio.to_thread(put_object, path, data, ct)
+    await db.site_images.insert_one({"id": iid, "partner_id": p["id"], "path": path, "content_type": ct, "at": now_iso()})
+    url = f"/api/public/site-image/{iid}"
+    if kind == "photo" and p.get("subcategory") == "doctor":
+        await db.doctor_profiles.update_one({"partner_id": p["id"]}, {"$set": {"photo_url": url, "updated_at": now_iso()}})
+    elif kind == "hero":
+        await db.service_partners.update_one({"id": p["id"]}, {"$set": {"site.hero_image_url": url}})
+    return {"url": url}
+
+
+@router.get("/public/site-image/{iid}")
+async def site_image(iid: str):
+    import asyncio
+    from fastapi import Response
+    from storage import get_object
+    f = await db.site_images.find_one({"id": iid}, {"_id": 0})
+    if not f:
+        raise HTTPException(404, "Image not found")
+    data, ct = await asyncio.to_thread(get_object, f["path"])
+    return Response(data, media_type=f.get("content_type") or ct, headers={"Cache-Control": "public, max-age=86400"})
+
+
+# ---------- direct prescription (any patient) + doctor favourites ----------
+class QuickRxIn(BaseModel):
+    phone: str = Field(min_length=10, max_length=15)
+    name: str = Field(min_length=1, max_length=80)
+    age: Optional[int] = Field(None, ge=0, le=120)
+    gender: Optional[str] = Field(None, pattern="^(male|female|other)$")
+
+
+@router.post("/service-partners/me/care/quick-rx")
+async def quick_rx(body: QuickRxIn, ctx=Depends(doctor_only)):
+    """Opens a prescription for any patient (found or created by phone) without a booked consultation."""
+    from care4_routes import create_patient_profile
+    from health_booking_routes import _next_booking_no
+    from care_routes import _today
+    p = _is_doctor(ctx)
+    d10 = re.sub(r"\D", "", body.phone)[-10:]
+    if len(d10) != 10:
+        raise HTTPException(400, "Enter a valid 10-digit mobile number")
+    cust = await db.customers.find_one({"tenant_id": p["tenant_id"], "phone": {"$regex": f"{d10}$"}}, {"_id": 0, "id": 1, "name": 1}) \
+        or await create_patient_profile(p, d10, body.name)
+    now = now_iso()
+    b = {"id": new_id(), "no": await _next_booking_no(p["tenant_id"], "DOC"), "tenant_id": p["tenant_id"], "partner_id": p["id"], "partner_name": p["name"],
+         "customer_id": cust["id"], "customer_phone": d10, "type": "doctor", "status": "confirmed", "amount": 0.0, "currency": "INR", "payment_status": "exempt",
+         "details": {"mode": "clinic", "slot_date": _today(), "patient_name": body.name.strip(), "patient_age": body.age, "patient_gender": body.gender,
+                     "direct_rx": True, "op_status": "in_consult", "consult_started_at": now, "payment_method": "none"},
+         "timeline": [{"status": "confirmed", "at": now, "note": "Direct prescription"}], "created_at": now, "updated_at": now}
+    await db.health_bookings.insert_one(dict(b))
+    return {"booking_id": b["id"], "no": b["no"], "customer_id": cust["id"]}
+
+
+class FavIn(BaseModel):
+    kind: str = Field(pattern="^(medicine|test)$")
+    name: str = Field(min_length=1, max_length=160)
+    data: dict = Field(default_factory=dict)
+
+
+@router.get("/service-partners/me/care/rx-favs")
+async def rx_favs(ctx=Depends(doctor_only)):
+    p = _is_doctor(ctx)
+    pins = await db.doctor_rx_favs.find({"partner_id": p["id"]}, {"_id": 0}).sort("name", 1).to_list(200)
+    meds, tests = {}, {}
+    async for e in db.e_prescriptions.find({"doctor_id": p["id"]}, {"_id": 0, "medicines": 1, "tests": 1}).sort("created_at", -1).limit(200):
+        for m in e.get("medicines") or []:
+            k = (m.get("name") or "").strip()
+            if k:
+                meds.setdefault(k, {"count": 0, "data": m})["count"] += 1
+        for t in e.get("tests") or []:
+            k = (t if isinstance(t, str) else t.get("name") or "").strip()
+            if k:
+                tests[k] = tests.get(k, 0) + 1
+    top = lambda d, f: sorted(d.items(), key=lambda x: -f(x[1]))[:10]  # noqa: E731
+    return {"pinned": pins,
+            "frequent": {"medicine": [{"name": k, "count": v["count"], "data": {x: v["data"].get(x) for x in ("name", "strength", "generic", "medicine_id", "route", "dose", "food", "days", "qty", "category")}} for k, v in top(meds, lambda v: v["count"])],
+                         "test": [{"name": k, "count": v} for k, v in top(tests, lambda v: v)]}}
+
+
+@router.post("/service-partners/me/care/rx-favs")
+async def pin_fav(body: FavIn, ctx=Depends(doctor_only)):
+    p = _is_doctor(ctx)
+    keep = {x: body.data.get(x) for x in ("name", "strength", "generic", "medicine_id", "route", "dose", "food", "days", "qty", "category") if x in body.data}
+    await db.doctor_rx_favs.update_one({"partner_id": p["id"], "kind": body.kind, "name": body.name.strip()},
+                                       {"$set": {"data": keep, "updated_at": now_iso()}, "$setOnInsert": {"id": new_id(), "partner_id": p["id"], "kind": body.kind, "name": body.name.strip()}}, upsert=True)
+    return await rx_favs(ctx)
+
+
+@router.delete("/service-partners/me/care/rx-favs/{fid}")
+async def unpin_fav(fid: str, ctx=Depends(doctor_only)):
+    p = _is_doctor(ctx)
+    await db.doctor_rx_favs.delete_one({"id": fid, "partner_id": p["id"]})
+    return await rx_favs(ctx)
+
+
+@router.get("/service-partners/me/care/test-suggest")
+async def test_suggest(q: str = "", ctx=Depends(doctor_only)):
+    p = _is_doctor(ctx)
+    q = q.strip()
+    if len(q) < 2:
+        return []
+    rx = {"$regex": re.escape(q), "$options": "i"}
+    names = []
+    async for t in db.lab_tests.find({"tenant_id": p["tenant_id"], "name": rx}, {"_id": 0, "name": 1}).limit(15):
+        names.append(t["name"])
+    async for t in db.services_catalogue.find({"name": rx, "category": {"$in": ["lab", "lab_test", "diagnostics"]}}, {"_id": 0, "name": 1}).limit(15):
+        names.append(t["name"])
+    async for e in db.e_prescriptions.find({"doctor_id": p["id"], "tests": rx}, {"_id": 0, "tests": 1}).limit(30):
+        names += [t for t in e.get("tests") or [] if isinstance(t, str) and q.lower() in t.lower()]
+    seen, out = set(), []
+    for n in names:
+        if n.lower() not in seen:
+            seen.add(n.lower())
+            out.append(n)
+    return out[:12]
