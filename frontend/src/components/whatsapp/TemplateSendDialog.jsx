@@ -9,7 +9,7 @@ export const TemplateSendDialog = ({ open, onClose, convId, onSent }) => {
   const [vals, setVals] = useState([]);
   const [doc, setDoc] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) api.get("/crm/whatsapp/templates").then(r => setTpls(r.data || [])).catch(() => {}); }, [open]);
+  useEffect(() => { if (open) api.get("/crm/whatsapp/templates").then(r => setTpls((r.data || []).filter(t => !t.status || t.status === "APPROVED"))).catch(() => {}); }, [open]);
   const t = tpls.find(x => x.id === tid);
   useEffect(() => { setVals(Array(t?.var_count || 0).fill("")); }, [tid, t?.var_count]);
   const preview = (t?.body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => vals[n - 1] || m);

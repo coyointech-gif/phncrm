@@ -80,7 +80,7 @@ export default function WaInbox() {
               </div>
             </div>
             <ChatThread messages={data.messages}/>
-            <Composer conv={conv} sessionOpen={data.session_open} sessionSupported={data.session_supported} onSent={refresh}
+            <Composer conv={conv} lastInId={[...data.messages].reverse().find(m => m.direction === "in" && m.body)?.id} sessionOpen={data.session_open} sessionSupported={data.session_supported} onSent={refresh}
               onTemplate={() => setTplOpen(true)} onAction={action}/>
           </div>
           <div className="hidden xl:block min-w-0">

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { PencilSimple, PaperPlaneTilt, Power } from "@phosphor-icons/react";
 import AppShell from "../../../components/layout/AppShell";
 import { api, formatApiError } from "../../../lib/api";
-import WaTabs, { Pill, fmtDate } from "./WaTabs";
+import WaTabs, { Pill, fmtDate, usable } from "./WaTabs";
 import { Switch } from "../../../components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { BlankMapper, PhonePreview } from "../../../components/whatsapp/BlankMapper";
@@ -76,7 +76,7 @@ export default function WaAuto() {
   const [edit, setEdit] = useState(null);
   useEffect(() => {
     api.get("/crm/whatsapp/auto").then(r => setData(r.data)).catch(e => toast.error(formatApiError(e)));
-    api.get("/crm/whatsapp/templates").then(r => setTpls(r.data || [])).catch(() => {});
+    api.get("/crm/whatsapp/templates").then(r => setTpls((r.data || []).filter(usable))).catch(() => {});
   }, []);
   const save = async (auto) => {
     try { const r = await api.put("/crm/whatsapp/auto", auto); setData(r.data); toast.success("Saved"); return true; }

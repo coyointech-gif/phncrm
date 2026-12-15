@@ -4,6 +4,7 @@ import { api } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
 
 export const IS_SUPER = (u) => u?.role === "superadmin";
+export const usable = (t) => !t.status || t.status === "APPROVED";
 
 const TABS = [
   { to: "/crm/whatsapp", label: "Inbox", end: true },
@@ -43,7 +44,8 @@ export const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximum
 export const STATUS_TONE = {
   sent: "bg-[#E8EEF9] text-[#0B2B66]", delivered: "bg-[#E8EEF9] text-[#0B2B66]", read: "bg-[#DCEFD6] text-[#2D5A27]",
   failed: "bg-[#FBE3E3] text-[#A1121F]", skipped: "bg-[#EEEBE2] text-[#5C5A55]", queued: "bg-[#F9E4B7] text-[#7A5A11]",
-  pending_approval: "bg-[#F9E4B7] text-[#7A5A11]", approved: "bg-[#E8EEF9] text-[#0B2B66]", scheduled: "bg-[#E8EEF9] text-[#0B2B66]",
+  pending_approval: "bg-[#F9E4B7] text-[#7A5A11]", pending: "bg-[#F9E4B7] text-[#7A5A11]", in_appeal: "bg-[#F9E4B7] text-[#7A5A11]",
+  approved_tpl: "", paused: "bg-[#EEEBE2] text-[#5C5A55]", disabled: "bg-[#FBE3E3] text-[#A1121F]", approved: "bg-[#E8EEF9] text-[#0B2B66]", scheduled: "bg-[#E8EEF9] text-[#0B2B66]",
   sending: "bg-[#E8EEF9] text-[#0B2B66]", rejected: "bg-[#FBE3E3] text-[#A1121F]", cancelled: "bg-[#EEEBE2] text-[#5C5A55]",
 };
 

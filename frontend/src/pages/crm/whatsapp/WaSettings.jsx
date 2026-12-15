@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import { Copy, ArrowsClockwise, Trash, PencilSimple, CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import AppShell from "../../../components/layout/AppShell";
 import { api, formatApiError } from "../../../lib/api";
-import WaTabs, { fmtDate } from "./WaTabs";
+import WaTabs, { fmtDate, usable, Pill } from "./WaTabs";
+import { SubmitTemplateDialog } from "../../../components/whatsapp/SubmitTemplateDialog";
+import { Switch } from "../../../components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 
 const inp = "w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm";
@@ -17,7 +19,7 @@ const Connection = ({ s, setS }) => {
   const [test, setTest] = useState({ phone: "", template_id: "" });
   const [tpls, setTpls] = useState([]);
   const [num, setNum] = useState(null);
-  useEffect(() => { api.get("/crm/whatsapp/templates").then(r => setTpls(r.data || [])).catch(() => {}); }, []);
+  useEffect(() => { api.get("/crm/whatsapp/templates").then(r => setTpls((r.data || []).filter(usable))).catch(() => {}); }, []);
   const check = async () => { try { const r = await api.get("/crm/whatsapp/settings/check"); setNum(r.data); } catch (e) { setNum({ ok: false, message: formatApiError(e) }); } };
   const save = async () => { try { const r = await api.put("/crm/whatsapp/settings", form); setS({ ...s, ...r.data }); toast.success("Saved"); } catch (e) { toast.error(formatApiError(e)); } };
   const rotate = async () => { if (!window.confirm("Create a new webhook address? The old one stops working.")) return; const r = await api.post("/crm/whatsapp/settings/rotate-webhook"); setS({ ...s, ...r.data }); };
@@ -42,6 +44,11 @@ const Connection = ({ s, setS }) => {
         </div>
         {num && <div className={`text-xs rounded-md px-3 py-2 ${num.ok ? "bg-[#DCEFD6] text-[#2D5A27]" : "bg-[#FBE3E3] text-[#A1121F]"}`} data-testid="wa-number-result">
           {num.ok ? `Connected · ${num.verified_name} · ${num.number} · quality ${num.quality} · ${num.status}` : num.message}</div>}
+        <div className="flex items-center justify-between border-t border-[#F0EEE6] pt-3 text-sm">
+          <span>Rigo suggested replies in the inbox</span>
+          <Switch checked={s.ai_suggest !== false} data-testid="wa-ai-suggest-switch"
+            onCheckedChange={async (v) => { try { await api.put("/crm/whatsapp/settings/ai-suggest", { on: v }); setS({ ...s, ai_suggest: v }); toast.success(v ? "Suggestions on" : "Suggestions off"); } catch (e) { toast.error(formatApiError(e)); } }}/>
+        </div>
         <div className="border-t border-[#F0EEE6] pt-3 space-y-2">
           <div className="text-sm font-medium">Connection test</div>
           <div className="flex gap-2">
@@ -96,6 +103,7 @@ const TemplateForm = ({ initial, onClose, onSaved }) => {
 const Templates = () => {
   const [rows, setRows] = useState([]);
   const [edit, setEdit] = useState(null);
+  const [submit, setSubmit] = useState(false);
   const load = () => api.get("/crm/whatsapp/templates").then(r => setRows(r.data || [])).catch(() => {});
   useEffect(() => { load(); }, []);
   const sync = async () => {
@@ -108,16 +116,18 @@ const Templates = () => {
       <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
         <div className="font-heading text-lg">Approved templates</div>
         <div className="flex gap-2">
+          <button onClick={() => setSubmit(true)} data-testid="wa-submit-template-btn" className="px-3 py-1.5 rounded-full bg-[#2D5A27] text-white text-xs">Write & submit for approval</button>
           <button onClick={sync} data-testid="wa-sync-templates-btn" className="px-3 py-1.5 rounded-full border border-[#0B2B66] text-[#0B2B66] text-xs">Sync approved from WhatsApp</button>
           <button onClick={() => setEdit({})} data-testid="wa-add-template-btn" className="px-3 py-1.5 rounded-full bg-[#0B2B66] text-white text-xs">Add manually</button>
         </div>
       </div>
       <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead className="bg-[#F7F6F2] text-[11px] uppercase tracking-wider text-[#8A8780]"><tr><th className="text-left p-3">Name</th><th className="text-left p-3">Language</th><th className="text-left p-3">Category</th><th className="text-left p-3">Blanks</th><th className="text-left p-3">Text</th><th className="p-3"/></tr></thead>
+        <thead className="bg-[#F7F6F2] text-[11px] uppercase tracking-wider text-[#8A8780]"><tr><th className="text-left p-3">Name</th><th className="text-left p-3">Language</th><th className="text-left p-3">Category</th><th className="text-left p-3">Status</th><th className="text-left p-3">Blanks</th><th className="text-left p-3">Text</th><th className="p-3"/></tr></thead>
         <tbody>
-          {rows.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-[#8A8780]">No templates yet.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-[#8A8780]">No templates yet.</td></tr>}
           {rows.map(t => <tr key={t.id} className="border-t border-[#F0EEE6]" data-testid={`wa-tpl-row-${t.id}`}>
             <td className="p-3 font-mono text-xs">{t.name}</td><td className="p-3 text-xs">{t.language}</td><td className="p-3 text-xs capitalize">{t.category}</td>
+            <td className="p-3"><Pill status={(t.status || "approved").toLowerCase()} testid={`wa-tpl-status-${t.id}`}/>{t.rejected_reason && t.rejected_reason !== "NONE" && <div className="text-[10px] text-[#A1121F]">{t.rejected_reason}</div>}</td>
             <td className="p-3 text-xs">{t.var_count}{t.header_type !== "none" ? ` + ${t.header_type}` : ""}</td>
             <td className="p-3 text-xs text-[#5C5A55] max-w-sm truncate">{t.body}</td>
             <td className="p-3 text-right whitespace-nowrap">
@@ -125,6 +135,7 @@ const Templates = () => {
               <button onClick={() => del(t)} data-testid={`wa-tpl-del-${t.id}`} className="p-1.5 text-[#C8102E]"><Trash size={14}/></button></td>
           </tr>)}
         </tbody></table></div>
+      {submit && <SubmitTemplateDialog onClose={() => setSubmit(false)} onDone={load}/>}
       {edit && <TemplateForm initial={edit.id ? edit : null} onClose={() => setEdit(null)} onSaved={load}/>}
     </div>
   );

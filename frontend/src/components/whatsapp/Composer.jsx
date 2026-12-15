@@ -4,6 +4,7 @@ import { PaperPlaneRight, ChatText, Lightning, CurrencyInr, Ticket, X } from "@p
 import { api, formatApiError } from "../../lib/api";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { SuggestionCard } from "./SuggestionCard";
 
 const QuickReplies = ({ onPick }) => {
   const [rows, setRows] = useState([]);
@@ -52,7 +53,7 @@ const TicketDialog = ({ open, onClose, convId, onDone }) => {
   );
 };
 
-export const Composer = ({ conv, sessionOpen, sessionSupported, onSent, onTemplate, onAction }) => {
+export const Composer = ({ conv, lastInId, sessionOpen, sessionSupported, onSent, onTemplate, onAction }) => {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [ticket, setTicket] = useState(false);
@@ -71,6 +72,7 @@ export const Composer = ({ conv, sessionOpen, sessionSupported, onSent, onTempla
             : "More than 24 hours since their last message — WhatsApp only allows an approved template."}
         </div>
       )}
+      <SuggestionCard key={conv.id} conv={conv} lastInId={lastInId} onUse={setText}/>
       <div className="flex flex-wrap gap-1.5">
         <button onClick={onTemplate} data-testid="wa-send-template-btn" className={btn}><ChatText size={13}/>Send template</button>
         <Popover>

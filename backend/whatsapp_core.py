@@ -147,6 +147,8 @@ async def provider_send(s: dict, to: str, *, template=None, values=None, text=No
         raise WaError("WhatsApp is not connected — add the 2Factor API key in WhatsApp Settings")
     if not to:
         raise WaError("No valid WhatsApp number")
+    if template and template.get("status") and template["status"] != "APPROVED":
+        raise WaError(f"Template '{template['name']}' is {template['status'].lower()} — only Meta-approved templates can be sent")
     values = values or []
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=6.0)) as hx:

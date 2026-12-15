@@ -5,7 +5,7 @@ import { Users, Storefront, HandPointing, UploadSimple, X } from "@phosphor-icon
 import AppShell from "../../../components/layout/AppShell";
 import { api, formatApiError } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
-import WaTabs, { IS_SUPER } from "./WaTabs";
+import WaTabs, { IS_SUPER, usable } from "./WaTabs";
 import { BlankMapper, mappingReady, renderPreview, PhonePreview } from "../../../components/whatsapp/BlankMapper";
 
 const FIELDS = ["customer_name", "first_name", "customer_id", "mr_no", "due_amount", "bill_count", "company"];
@@ -100,7 +100,7 @@ export default function WaBroadcastNew() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api.get("/crm/whatsapp/broadcasts/options").then(r => setOpts(r.data)).catch(() => {});
-    api.get("/crm/whatsapp/templates").then(r => setTpls(r.data || [])).catch(() => {});
+    api.get("/crm/whatsapp/templates").then(r => setTpls((r.data || []).filter(usable))).catch(() => {});
   }, []);
   const audience = useMemo(() => ({ kind, partner_types: ptypes, picked: picked.map(({ kind: k, id }) => ({ kind: k, id })), filters: f }), [kind, ptypes, picked, f]);
   useEffect(() => {

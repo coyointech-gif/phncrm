@@ -57,7 +57,8 @@ def _public_settings(s: dict) -> dict:
             "webhook_url": f"{W.public_base()}/api/public/whatsapp/webhook/{s['webhook_token']}",
             "verify_token": s["webhook_token"], "last_webhook_at": s.get("last_webhook_at"),
             "two_way_live": bool(s.get("first_inbound_at")), "first_inbound_at": s.get("first_inbound_at"),
-            "session_supported": W.session_supported(s), "last_test": s.get("last_test"), "updated_at": s.get("updated_at")}
+            "session_supported": W.session_supported(s), "last_test": s.get("last_test"), "updated_at": s.get("updated_at"),
+            "ai_suggest": s.get("ai_suggest", True)}
 
 
 @router.get("/settings")
@@ -117,24 +118,26 @@ async def sync_templates(user: dict = Depends(SUPER)):
         raise HTTPException(502, "WhatsApp provider unreachable") from None
     if not r.is_success:
         raise HTTPException(502, f"Could not read templates (HTTP {r.status_code})")
-    added = updated = 0
+    added = updated = approved = 0
     for t in W._json(r).get("data") or []:
-        if str(t.get("status") or "").upper() != "APPROVED" or not t.get("name"):
+        if not t.get("name"):
             continue
         comps = {x.get("type"): x for x in t.get("components") or []}
         fmt = str((comps.get("HEADER") or {}).get("format") or "").upper()
         body = (comps.get("BODY") or {}).get("text") or ""
         doc = {"name": t["name"], "language": t.get("language") or "en", "category": str(t.get("category") or "utility").lower(),
                "header_type": {"DOCUMENT": "document", "IMAGE": "image"}.get(fmt, "none"), "body": body,
-               "var_count": _var_count(body), "provider_id": t.get("id"), "synced_at": now_iso()}
+               "var_count": _var_count(body), "provider_id": t.get("id"), "synced_at": now_iso(),
+               "status": str(t.get("status") or "").upper() or None, "rejected_reason": t.get("rejected_reason")}
         if doc["category"] not in ("utility", "marketing", "authentication"):
             doc["category"] = "utility"
         res = await db.wa_templates.update_one({"tenant_id": tid, "name": doc["name"], "language": doc["language"]},
                                                {"$set": doc, "$setOnInsert": {"id": new_id(), "tenant_id": tid, "created_at": now_iso(), "created_by": user["id"]}}, upsert=True)
         added += bool(res.upserted_id)
         updated += bool(res.modified_count)
+        approved += doc["status"] == "APPROVED"
     await audit(tid, user["id"], "whatsapp.template.sync", "wa_templates", meta={"added": added, "updated": updated})
-    return {"added": added, "updated": updated, "total_approved": added + updated}
+    return {"added": added, "updated": updated, "total_approved": approved}
 
 
 @router.post("/settings/rotate-webhook")
@@ -188,6 +191,77 @@ async def add_template(body: TemplateIn, user: dict = Depends(SUPER)):
     doc = {"id": new_id(), "tenant_id": tid, **body.model_dump(), "var_count": _var_count(body.body), "created_at": now_iso(), "created_by": user["id"]}
     await db.wa_templates.insert_one(dict(doc))
     await audit(tid, user["id"], "whatsapp.template.add", body.name)
+    doc.pop("_id", None)
+    return doc
+
+
+class ButtonIn(BaseModel):
+    type: Literal["QUICK_REPLY", "URL", "PHONE_NUMBER"]
+    text: str = Field(min_length=1, max_length=25)
+    url: Optional[str] = Field(None, max_length=2000, pattern=r"^https://")
+    phone_number: Optional[str] = Field(None, max_length=20)
+
+
+class SubmitIn(BaseModel):
+    name: str = Field(pattern=r"^[a-z0-9_]{1,100}$")
+    language: str = Field("en", pattern=r"^[a-zA-Z_]{2,10}$")
+    category: Literal["utility", "marketing"] = "utility"
+    header_text: Optional[str] = Field(None, max_length=60)
+    body: str = Field(min_length=1, max_length=1024)
+    examples: List[str] = Field(default_factory=list, max_length=20)
+    footer: Optional[str] = Field(None, max_length=60)
+    buttons: List[ButtonIn] = Field(default_factory=list, max_length=3)
+
+
+@router.post("/templates/submit")
+async def submit_template(body: SubmitIn, user: dict = Depends(SUPER)):
+    tid = user["tenant_id"]
+    s, c = await W.get_settings(tid), W.creds()
+    if s["mode"] != "cloud" or not (c["key"] and c["waba"]):
+        raise HTTPException(400, "Needs the 2Factor WhatsApp API connection with API key and WABA ID")
+    n = _var_count(body.body)
+    nums = sorted({int(x) for x in re.findall(r"\{\{\s*(\d+)\s*\}\}", body.body)})
+    if nums != list(range(1, n + 1)):
+        raise HTTPException(400, "Number the blanks in order: {{1}}, {{2}}, {{3}}…")
+    if len(body.examples) < n or any(not e.strip() for e in body.examples[:n]):
+        raise HTTPException(400, f"Give a sample value for each of the {n} blanks — Meta needs them to review")
+    if await db.wa_templates.find_one({"tenant_id": tid, "name": body.name, "language": body.language}):
+        raise HTTPException(400, "A template with this name and language already exists")
+    comps = []
+    if body.header_text and body.header_text.strip():
+        comps.append({"type": "HEADER", "format": "TEXT", "text": body.header_text.strip()})
+    b = {"type": "BODY", "text": body.body}
+    if n:
+        b["example"] = {"body_text": [[e.strip() for e in body.examples[:n]]]}
+    comps.append(b)
+    if body.footer and body.footer.strip():
+        comps.append({"type": "FOOTER", "text": body.footer.strip()})
+    if body.buttons:
+        btns = []
+        for x in body.buttons:
+            if x.type == "URL" and not x.url:
+                raise HTTPException(400, "A link button needs its https:// address")
+            if x.type == "PHONE_NUMBER" and not re.fullmatch(r"\+?\d{10,15}", x.phone_number or ""):
+                raise HTTPException(400, "A call button needs a phone number with country code")
+            btns.append({"type": x.type, "text": x.text, **({"url": x.url} if x.type == "URL" else {}),
+                         **({"phone_number": x.phone_number} if x.type == "PHONE_NUMBER" else {})})
+        comps.append({"type": "BUTTONS", "buttons": btns})
+    payload = {"name": body.name, "language": body.language, "category": body.category.upper(), "components": comps}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=6.0)) as hx:
+            r = await hx.post(f"{(s.get('cloud_base') or W.DEFAULT_CLOUD).rstrip('/')}/{c['waba']}/message_templates",
+                              json=payload, headers=W.auth_headers(s, c["key"]))
+    except httpx.HTTPError:
+        raise HTTPException(502, "WhatsApp provider unreachable — try again") from None
+    d = W._json(r)
+    if not r.is_success:
+        err = d.get("error") if isinstance(d.get("error"), dict) else {}
+        raise HTTPException(400, f"Meta didn't accept it: {err.get('error_user_msg') or err.get('message') or ('HTTP %s' % r.status_code)}"[:300])
+    doc = {"id": new_id(), "tenant_id": tid, "name": body.name, "language": body.language, "category": body.category,
+           "header_type": "none", "body": body.body, "var_count": n, "provider_id": d.get("id"),
+           "status": str(d.get("status") or "PENDING").upper(), "submitted": payload, "created_at": now_iso(), "created_by": user["id"]}
+    await db.wa_templates.insert_one(dict(doc))
+    await audit(tid, user["id"], "whatsapp.template.submit", body.name, meta={"status": doc["status"]})
     doc.pop("_id", None)
     return doc
 
@@ -338,6 +412,38 @@ async def conversation(cid: str, user: dict = Depends(STAFF)):
     s = await W.get_settings(tid)
     return {"conversation": {**c, "unread": 0}, "messages": msgs[::-1], "session_open": W.session_open(c),
             "session_supported": W.session_supported(s)}
+
+
+class SuggestIn(BaseModel):
+    hint: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/conversations/{cid}/suggest")
+async def suggest_reply(cid: str, body: SuggestIn, user: dict = Depends(STAFF)):
+    from whatsapp_ai import suggest
+    tid = user["tenant_id"]
+    await _conv(tid, cid)
+    try:
+        text = await suggest(tid, cid, (body.hint or "").strip() or None)
+    except Exception as e:  # noqa: BLE001
+        W.log.warning("wa suggest failed: %s", e)
+        msg = str(e)
+        raise HTTPException(402 if "budget" in msg.lower() else 503,
+                            "Rigo's AI balance is used up — top up the Universal Key" if "budget" in msg.lower() else "Rigo couldn't write a suggestion right now — try again") from None
+    if not text:
+        raise HTTPException(400, "Nothing to reply to yet — the customer hasn't sent a text message")
+    return {"text": text}
+
+
+class AiToggleIn(BaseModel):
+    on: bool
+
+
+@router.put("/settings/ai-suggest")
+async def set_ai_suggest(body: AiToggleIn, user: dict = Depends(SUPER)):
+    await db.wa_settings.update_one({"tenant_id": user["tenant_id"]}, {"$set": {"ai_suggest": body.on}}, upsert=True)
+    await audit(user["tenant_id"], user["id"], "whatsapp.ai_suggest", "wa_settings", meta={"on": body.on})
+    return {"on": body.on}
 
 
 class ReplyIn(BaseModel):
@@ -750,6 +856,7 @@ async def handle_webhook(tid: str, body):
         await db.wa_webhook_events.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
     await db.wa_settings.update_one({"tenant_id": tid}, {"$set": {"last_webhook_at": now}})
     items = list(_iter_meta(body)) or list(_iter_flat(body))
+    to_suggest = set()
     for it in items:
         if it["kind"] == "status":
             stt = it["status"] if it["status"] in ("sent", "delivered", "read", "failed") else None
@@ -778,11 +885,17 @@ async def handle_webhook(tid: str, body):
         elif kw == "START":
             await db.wa_optouts.delete_one({"tenant_id": tid, "phone": phone})
             await db.wa_conversations.update_one({"id": conv["id"]}, {"$set": {"opted_out": False}})
+        elif it.get("text"):
+            to_suggest.add(conv["id"])
         since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
         last_b = await db.wa_messages.find_one({"conversation_id": conv["id"], "direction": "out", "broadcast_id": {"$ne": None},
                                                 "created_at": {"$gte": since}}, {"_id": 0, "id": 1}, sort=[("created_at", -1)])
         if last_b:
             await db.wa_messages.update_one({"id": last_b["id"]}, {"$set": {"replied": True}})
+    if to_suggest and (await W.get_settings(tid)).get("ai_suggest", True):
+        from whatsapp_ai import suggest_bg
+        for cid in to_suggest:
+            await suggest_bg(tid, cid)
 
 
 async def _tenant_for(token: str) -> str:
