@@ -1,0 +1,35 @@
+{
+  "summary": "Iter 355: Tested WhatsApp CRM Rigo smart reply suggestions and template submit/status features, on both backend and UI. Backend pytest: 10 of 11 pass. Auto-suggest after a simulated Meta inbound webhook (fake 919999000111) shows up in about 10s. POST /suggest with a hint works for office staff and stores the result. Unknown conversation gives 404 and an empty conversation gives 400. The ai-suggest toggle works (office staff gets 403) and switching it off really stops auto-suggest. Submit validations work: blanks out of order 400, missing or blank samples 400, office staff 403, bad name 422, duplicate 400. Sending a PENDING template is blocked (400 'is pending'). One failure: on a conversation whose only inbound message is an image (no text), /suggest returns 200 and the model writes a reply, where 400 was expected. UI: everything requested passed. Suggestion card and text appear; 'Use & edit' fills wa-reply-input; hint + Rewrite gives new text that follows the hint (mentioned UPI) and stays after polling; dismiss hides the card and it stays hidden through polling. The Settings switch persists after reload. The Status column shows PENDING, REJECTED (with reason) and APPROVED. The submit dialog works: name auto-normalises to my_invoice_ready_2, Insert blank adds {{1}} and {{2}}, a sample input appears per blank, send stays disabled until every sample is filled, max 3 buttons, the URL button shows its value input, and the live preview fills in the samples. Submitting the duplicate name shows the 'already exists' toast. Send-template, Auto-message edit, Broadcast-new and Connection-test selectors all leave out PENDING/REJECTED templates and include the manual one with no status. No valid template was sent to Meta and no real message was sent.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/crm/whatsapp/conversations/{id}/suggest", "issue": "whatsapp_ai.suggest picks last_in as the latest inbound message of any type. It does not require m.get('body'). So a chat with only an image or document (empty body) gets an LLM suggestion (200) instead of 400 'Nothing to reply to'. The stored suggestion.for_msg_id is then the image message id, but the frontend lastInId only looks at inbound messages that have a body, so the IDs no longer match. Fix: line 24 should be next((m for m in reversed(msgs) if m['direction']=='in' and (m.get('body') or '').strip()), None)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "WhatsApp Settings templates card", "issues": ["Heading still says 'Approved templates' but the table now lists PENDING/REJECTED ones too. Consider renaming it to 'Templates'."]},
+      {"screen": "Inbox at 1920x1080", "issues": ["The reply textarea and send button sit right at the bottom edge of the viewport now that the suggestion card adds height. The bottom of the composer is slightly cut off with no visible padding."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wa_suggest_templates.py", "/app/backend/tests/iter355_empty_conv_check.py", "/app/backend/tests/iter355_suggest_off_check.py", "/app/backend/tests/iter355_pending_tpl.py", "/app/backend/tests/wa_cleanup_iter355.py", "/app/test_reports/pytest/iter355_wa.xml"],
+  "action_items": [
+    "whatsapp_ai.suggest: ignore inbound messages that have no text body when choosing last_in, so a chat with only media inbound returns 400 and for_msg_id matches the frontend lastInId",
+    "Optional: rename the 'Approved templates' heading to 'Templates'; add bottom padding or more room for the composer on the inbox"
+  ],
+  "critical_code_review_comments": [
+    "handle_webhook awaits suggest_bg one after another inside the spawned webhook task. Because of the global _lock, a burst of inbound chats makes the suggestion queue serial (one LLM call of 5-30s each), and later webhook processing in the same task waits behind it. Consider spawning each suggest_bg separately (W.spawn) and/or debouncing per conversation.",
+    "LlmChat session_id is f'wa-suggest-{cid}-{last_in_id}'. Rewrite calls with a hint reuse the same session id. This worked in testing, but if emergentintegrations keeps history per session, hints could pile up across rewrites.",
+    "submit_template stores header_type 'none' even when header_text is set. The text header is not kept on the local doc, so the send path will not know the template has a header (fine for TEXT headers with no variables, but worth noting).",
+    "whatsapp_crm_routes.py is 1040+ lines; it should be split (webhook, templates, conversations)."
+  ],
+  "updated_files": ["/app/backend/tests/test_wa_suggest_templates.py", "/app/backend/tests/iter355_empty_conv_check.py", "/app/backend/tests/iter355_suggest_off_check.py", "/app/backend/tests/iter355_pending_tpl.py", "/app/backend/tests/wa_cleanup_iter355.py"],
+  "success_rate": {"backend": "91% (10/11 pytest + 2 ad-hoc checks pass)", "frontend": "100%"},
+  "seed_data_creation": "Temporary only, all removed by wa_cleanup_iter355.py: conversations and messages for 919999000111/919999000112 (plus a direct-insert 919999000113 conv that was deleted straight away), templates zz_dup_api, zz_dup_test, zz_ok_ui and zz_pending_test (deleted inline), TEST_iter355_pending/rejected Mongo templates, and 4 test webhook events. wa_settings restored: mode cloud, cloud_base https://api.2factor.in, ai_suggest true, auto.master false, last_webhook_at back to its original value 2026-12-15T10:13:14.925515+00:00. The real customer chat 'manju nath s a' was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_wa_suggest_templates.py, then python /app/backend/tests/wa_cleanup_iter355.py. Use the fake numbers 9199990001xx only. Mode is cloud with real 2Factor keys: never click send, and never submit a valid template (only the duplicate or invalid ones). The tenant has no real approved templates right now. Inbox chat rows: wa-chat-row-{convId}.",
+  "rca of the issue": "Media-only suggest: whatsapp_ai.py line 24 picks the last direction=='in' message without checking that it has a body, so the 'no inbound text' guard only fires when there are zero inbound messages."
+}

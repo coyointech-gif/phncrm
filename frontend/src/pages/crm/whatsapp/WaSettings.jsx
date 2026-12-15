@@ -114,7 +114,7 @@ const Templates = () => {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-lg mt-4" data-testid="wa-templates">
       <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
-        <div className="font-heading text-lg">Approved templates</div>
+        <div className="font-heading text-lg">Templates</div>
         <div className="flex gap-2">
           <button onClick={() => setSubmit(true)} data-testid="wa-submit-template-btn" className="px-3 py-1.5 rounded-full bg-[#2D5A27] text-white text-xs">Write & submit for approval</button>
           <button onClick={sync} data-testid="wa-sync-templates-btn" className="px-3 py-1.5 rounded-full border border-[#0B2B66] text-[#0B2B66] text-xs">Sync approved from WhatsApp</button>

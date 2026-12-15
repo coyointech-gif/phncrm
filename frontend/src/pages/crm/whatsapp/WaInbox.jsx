@@ -56,7 +56,7 @@ export default function WaInbox() {
   return (
     <AppShell title="WhatsApp CRM" subtitle="Read and reply to WhatsApp chats — every reply carries your name">
       <WaTabs/>
-      <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] xl:grid-cols-[320px_1fr_300px] h-[calc(100vh-230px)] min-h-[520px] border border-[#E5E2D9] rounded-lg overflow-hidden" data-testid="wa-inbox">
+      <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] xl:grid-cols-[320px_1fr_300px] h-[calc(100vh-250px)] min-h-[560px] mb-4 border border-[#E5E2D9] rounded-lg overflow-hidden" data-testid="wa-inbox">
         <div className={active ? "hidden md:block min-h-0" : "min-h-0"}><ChatList rows={rows} activeId={active} onPick={setActive} filter={filter} setFilter={setFilter} q={q} setQ={setQ}/></div>
         {!conv ? (
           <div className="hidden md:flex flex-col items-center justify-center bg-[#F7F6F2] text-center p-8 xl:col-span-2" data-testid="wa-no-chat">

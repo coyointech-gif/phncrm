@@ -21,7 +21,7 @@ async def suggest(tid: str, cid: str, hint: str = None):
     msgs = await db.wa_messages.find({"conversation_id": cid, "direction": {"$in": ["in", "out"]}},
                                      {"_id": 0, "id": 1, "direction": 1, "body": 1, "sent_by_name": 1, "status": 1}).sort("created_at", -1).to_list(20)
     msgs = [m for m in msgs[::-1] if m.get("status") != "failed"]
-    last_in = next((m for m in reversed(msgs) if m["direction"] == "in"), None)
+    last_in = next((m for m in reversed(msgs) if m["direction"] == "in" and (m.get("body") or "").strip()), None)
     if not last_in:
         return None
     transcript = _format_transcript([{"sender": "customer" if m["direction"] == "in" else "staff",
