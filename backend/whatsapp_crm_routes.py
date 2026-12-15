@@ -551,7 +551,7 @@ async def _send_event(tid, c, event, data, user, text, doc):
     ev = s["auto"]["events"].get(event) or {}
     tpl = ev.get("template_id") and await db.wa_templates.find_one({"id": ev["template_id"], "tenant_id": tid}, {"_id": 0})
     if not tpl:
-        raise HTTPException(400, f"No 24-hour chat window. Pick a template for '{W.EVENTS[event]['label']}' in Auto Messages, or use Send template")
+        raise HTTPException(400, f"This customer hasn't messaged in the last 24 hours, so WhatsApp only allows an approved template — none is set for '{W.EVENTS[event]['label']}' yet. Add it in WhatsApp CRM → Auto messages.")
     cust = {"name": c.get("name"), "phone": c["phone"][-10:], "customer_code": c.get("contact_code"), "mr_no": c.get("mr_no")}
     values = W.build_vars(ev.get("mapping"), {**await W.customer_fields(cust), **data})
     return await W.send_message(tid, c["phone"], template=tpl, values=values, doc=doc if tpl.get("header_type") in ("document", "image") else None, user=user, conv=c)

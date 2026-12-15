@@ -196,7 +196,7 @@ class TestInbox:
         assert r.status_code == 404
         if p["invoices"]:
             r = requests.post(f"{API}/conversations/{known_conv['id']}/action", headers=S, json={"action": "invoice", "ref_id": p["invoices"][0]["id"]}, timeout=30)
-            assert r.status_code == 400 and "24-hour" in r.json()["detail"], r.text
+            assert r.status_code == 400 and "24 hours" in r.json()["detail"], r.text
         r = requests.post(f"{API}/conversations/{known_conv['id']}/action", headers=S, json={"action": "due_link"}, timeout=60)
         assert r.status_code == 400, r.text
 

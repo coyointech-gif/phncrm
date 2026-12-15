@@ -2057,9 +2057,8 @@ async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
     (mode=manual) or simulate API send (mode=api). Tracks send count + audit.
     Returns {url, message, phone, sent, mode}.
 
-    NOTE: Twilio WhatsApp Business API integration is MOCKED — for the API mode,
-    the response still includes the wa.me URL for fallback. Replace with real
-    provider call when keys are wired.
+    API mode sends through the WhatsApp CRM (2Factor): free text + PDF inside the
+    24h window, otherwise the approved template mapped to the "New invoice" event.
     """
     import urllib.parse
     tid = user["tenant_id"]
@@ -2085,8 +2084,18 @@ async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
     if len(message) > 1500:
         message = message[:1497] + "..."
 
-    wa_url = f"https://wa.me/{phone}?text={urllib.parse.quote(message)}"
+    from whatsapp_core import wa_phone
+    wa_url = f"https://wa.me/{wa_phone(phone) or phone}?text={urllib.parse.quote(message)}"
 
+    wa_status = None
+    if body.mode == "api":
+        import whatsapp_core as W
+        from whatsapp_crm_routes import _send_event, _check
+        conv = await W.upsert_conv(tid, W.wa_phone(phone), customer.get("name"))
+        d = await W.invoice_data(inv)
+        m = _check(await _send_event(tid, conv, "invoice", d, user, body.message or message,
+                                     {"url": d["_doc_url"], "name": d["_doc_name"]}))
+        wa_status = m.get("status")
     # Track on the invoice doc
     now = now_iso()
     await db.invoices.update_one(
@@ -2098,8 +2107,7 @@ async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
     await audit(tid, user["id"], f"finance.invoice.whatsapp.{body.mode}",
                 inv["invoice_no"],
                 meta={"phone": phone, "ebill_url": ebill_url})
-    # API mode → MOCKED: future Twilio WhatsApp Business call goes here.
-    return {"sent": True, "mode": body.mode, "url": wa_url,
+    return {"sent": True, "mode": body.mode, "url": wa_url, "status": wa_status,
             "message": message, "phone": phone,
             "ebill_url": ebill_url}
 

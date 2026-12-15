@@ -109,7 +109,7 @@ async def run_detection_for_tenant(tenant_id: str) -> dict:
         {"_id": 0},
     ).to_list(2000)
     for t in tasks:
-        end = t.get("end_time", "23:59")
+        end = t.get("end_time") or "23:59"
         if end < now_time:
             # compute grace
             try:

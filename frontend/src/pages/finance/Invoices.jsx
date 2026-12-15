@@ -239,16 +239,19 @@ export default function Invoices() {
   };
 
   const sendWhatsApp = async (inv, mode) => {
+    // open the tab synchronously so the browser doesn't block it as a popup
+    const win = mode === "manual" ? window.open("", "_blank") : null;
+    const t = mode === "api" ? toast.loading("Sending on WhatsApp…") : undefined;
     try {
       const r = await api.post(`/finance/invoices/${inv.id}/whatsapp`, { mode });
       if (mode === "manual" && r.data.url) {
-        window.open(r.data.url, "_blank");
+        if (win) win.location.href = r.data.url; else window.location.href = r.data.url;
         toast.success("WhatsApp opened in new tab");
       } else {
-        toast.success(r.data.sent ? "Sent via WhatsApp API" : "Queued");
+        toast.success("Sent on WhatsApp — see the chat in WhatsApp CRM", { id: t });
       }
       load();
-    } catch (e) { toast.error(formatApiError(e)); }
+    } catch (e) { if (win) win.close(); toast.error(formatApiError(e), { id: t, duration: 8000 }); }
   };
 
   const sendEmail = async (inv) => {
