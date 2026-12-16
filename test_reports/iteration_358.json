@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the WhatsApp template button/header parameter fix (Meta #131008) and the Inbox chat-open fix. New unit-level pytest tests/test_wa_template_buttons.py: 19/19 pass. It covers parse_components (URL {{1}} button with index/base, HEADER TEXT, COPY_CODE, ORDER_DETAILS/FLOW marked unsupported), build_vars (padding, pay_link/document_link auto-fill, mapped value kept), provider_send with mocked httpx (body + {type:button, sub_type:url, index:'0', parameters:[{text:'pay/abc'}]}, header text param, document header media, copy_code, clear WaError for unsupported buttons, media header without a file and a missing button link) and GET /templates (200, no _id; ensure_parsed does not crash without creds). Regression on test_whatsapp_crm.py + test_wa_suggest_templates.py: 47/47 pass after regenerating tokens. UI at 1920px: the Auto messages dialog BlankMapper shows a third row labelled \"Button 'Review and pay' link\"; the broadcast builder shows 3 slots; TemplateSendDialog shows a third input with that label as placeholder. Inbox: clicking a chat shows wa-thread-loading and then the thread; wa-thread scrolls with 40 messages (scrollHeight 2388 / clientHeight 505, starts at the bottom, mouse wheel works); a forced 500 shows wa-thread-error with the message, and wa-thread-retry recovers. At 390px (mobile), opening a chat that is loading or failed shows a blank pane with no error, no retry and no back button.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "whatsapp_core.ensure_parsed / GET /api/crm/whatsapp/templates", "issue": "When Meta returns no matching row or fails, nothing is stored and the template still has no 'extras'. Every later GET /templates and every send then calls Meta again, one template after another with a 15s timeout each, so the list can get slow if several templates are left unparsed. Suggest storing extras: [] (or a parsed_at marker) when the lookup succeeds but finds nothing."},
+      {"endpoint": "whatsapp_core.provider_send (URL button)", "issue": "The base URL is stripped only when the link starts with the template's base. A mapped link on another domain (e.g. https://pay.razorpay.com/x) is sent whole as the suffix, so the customer gets base + full URL, a broken link. Consider rejecting it with a clear WaError, or warn in the mapper when the link domain differs from the base."},
+      {"endpoint": "send_message ensure_parsed path", "issue": "If ensure_parsed cannot get the components (no WABA id or Meta down), sending goes ahead without button params and still fails with Meta #131008. That case may deserve a clearer error."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WaInbox.jsx (mobile <768px)", "issue": "When a chat is active but not loaded yet, or failed to load, the chat list is hidden ('hidden md:block'). The wa-no-chat panel that holds wa-thread-loading, wa-thread-error and wa-thread-retry is also 'hidden md:flex'. On phones the user sees a blank pane with no message, no retry and no back button (wa-back-to-list only renders once conv is set), so symptom (b) still happens on mobile. Fix: when active is set, show the loading/error panel as 'flex' on mobile too and include a back button.", "selector": "[data-testid=wa-no-chat]", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Inbox chat switch", "issue": "useThread does not ignore late responses. If the user clicks chat A and then chat B before A's GET returns, A's data can arrive after B's reset and A's thread shows with B selected (until the 5s poll). Guard with the current id (check r.data.conversation.id === id or use an abort controller).", "affected_selectors": ["[data-testid=wa-thread]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_wa_template_buttons.py", "/app/backend/tests/mk_wa_toks.py", "/app/backend/tests/wa_seed_ui_358.py", "/app/test_reports/pytest/wa_buttons_358.xml", "/app/test_reports/pytest/wa_regress_358.xml"],
+  "action_items": [
+    "HIGH: WaInbox mobile: show the loading/error/retry panel plus a back button when active && !conv (it is currently 'hidden md:flex', so the pane is blank)",
+    "Guard useThread against late responses when switching chats",
+    "ensure_parsed: store extras: [] when Meta finds no row, so Meta is not called again on every list or send",
+    "URL button: handle mapped links that do not start with the template base URL",
+    "test_whatsapp_crm.py leaves TEST_ conversations and messages in the inbox (TEST_Suggest, TEST_Sender, +919999900001, 'TEST_unknown hello'); add cleanup"
+  ],
+  "critical_code_review_comments": [
+    "whatsapp_crm_routes.py is 1046 lines; split it (settings, templates, inbox, auto)",
+    "list_templates runs ensure_parsed one template after another; use asyncio.gather or a background job",
+    "build_vars line 139: the 'a or b or c if cond else d or e' precedence is correct but hard to read; add parentheses"
+  ],
+  "updated_files": ["/app/backend/tests/test_wa_template_buttons.py (new)", "/app/backend/tests/mk_wa_toks.py (new)", "/app/backend/tests/wa_seed_ui_358.py (new)"],
+  "success_rate": {"backend": "100% (66/66)", "frontend": "~90% (desktop all pass; mobile loading/error state blank)"},
+  "seed_data_creation": "Temporary TEST template TEST_tpl_358 and TEST conversation TEST_conv_358 with 40 messages, inserted and then deleted by id (1/1/40). The 2 test_tpl_* templates created by my regression runs were deleted by id via the API.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The office@rescigo.health office_staff account is soft-deleted in the DB. tests/mk_wa_toks.py writes /root/wa_superadmin.tok (superadmin) and /root/wa_office_staff.tok (it actually uses manager@rescigo.health, a non-super STAFF role). Run it before the WA regression tests. Settings mode is cloud; regression passed without changing any assertions. Use python3 tests/wa_seed_ui_358.py seed|clean for the inbox scroll and template extras UI data. No real WhatsApp sends were made; provider_send was tested with httpx MockTransport only."
+}

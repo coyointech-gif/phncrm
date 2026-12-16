@@ -136,8 +136,12 @@ def build_vars(mapping: list, data: dict, tpl: dict = None) -> list:
         out = (out + ["-"] * n)[:n] if len(out) < n else out
         for i, x in enumerate(tpl.get("extras") or []):
             if len(out) <= n + i or out[n + i] in ("", "-"):
-                dflt = data.get("pay_link") or data.get("document_link") or data.get("invoice_pdf") if x["kind"] == "button" \
-                    else data.get("first_name") or data.get("name")
+                if x["kind"] == "button":
+                    links = [data.get(k) for k in ("pay_link", "document_link", "invoice_pdf") if data.get(k)]
+                    links += [v for v in data.values() if isinstance(v, str) and v.startswith("http") and v not in links]
+                    dflt = next((v for v in links if x.get("base") and v.startswith(x["base"])), links[0] if links else None)
+                else:
+                    dflt = data.get("first_name") or data.get("name")
                 out = (out + [""] * (n + i + 1))[:max(len(out), n + i + 1)]
                 out[n + i] = str(dflt or "-")
     return out
@@ -182,9 +186,7 @@ async def ensure_parsed(s: dict, template: dict) -> dict:
                     and (t.get("language") or "en") == (template.get("language") or "en")), None)
     except httpx.HTTPError:
         return template
-    if not row:
-        return template
-    parsed = parse_components(row.get("components"))
+    parsed = parse_components(row.get("components")) if row else {"extras": [], "unsupported_button": None}
     if template.get("id"):
         await db.wa_templates.update_one({"id": template["id"]}, {"$set": parsed})
     return {**template, **parsed}
@@ -229,6 +231,8 @@ async def provider_send(s: dict, to: str, *, template=None, values=None, text=No
                             base = x.get("base") or ""
                             if not v or v == "-":
                                 raise WaError(f"Template '{template['name']}' needs a link for its button — map it in WhatsApp CRM → Auto messages")
+                            if base and not v.startswith(base) and v.startswith("http"):
+                                raise WaError(f"Template '{template['name']}' button only accepts links starting with {base} — map a matching link or recreate the button as {{{{1}}}} on its own")
                             v = v[len(base):] if base and v.startswith(base) else v
                             comps.append({"type": "button", "sub_type": "url", "index": str(x["index"]), "parameters": [{"type": "text", "text": v[:2000]}]})
                         elif x["kind"] == "copy_code":

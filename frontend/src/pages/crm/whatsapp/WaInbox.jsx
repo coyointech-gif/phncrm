@@ -30,7 +30,7 @@ const useThread = (id, onOpened) => {
   const [data, setData] = useState(null);
   const [panel, setPanel] = useState(null);
   const [err, setErr] = useState(null);
-  const load = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}`).then(r => { setData(r.data); setErr(null); }).catch((e) => setErr(formatApiError(e))), [id]);
+  const load = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}`).then(r => { if (r.data?.conversation?.id !== id) return; setData(r.data); setErr(null); }).catch((e) => setErr(formatApiError(e))), [id]);
   const loadPanel = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}/panel`).then(r => setPanel(r.data)).catch(() => {}), [id]);
   useEffect(() => { setData(null); setPanel(null); setErr(null); load()?.then?.(onOpened); loadPanel(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load, loadPanel]); // eslint-disable-line react-hooks/exhaustive-deps
   return { data, panel, err, load, loadPanel };
@@ -60,7 +60,8 @@ export default function WaInbox() {
       <div className="grid grid-cols-1 md:grid-cols-[300px_1fr] xl:grid-cols-[320px_1fr_300px] h-[calc(100vh-250px)] min-h-[560px] mb-4 border border-[#E5E2D9] rounded-lg overflow-hidden" data-testid="wa-inbox">
         <div className={active ? "hidden md:block min-h-0" : "min-h-0"}><ChatList rows={rows} activeId={active} onPick={setActive} filter={filter} setFilter={setFilter} q={q} setQ={setQ}/></div>
         {!conv ? (
-          <div className="hidden md:flex flex-col items-center justify-center bg-[#F7F6F2] text-center p-8 xl:col-span-2" data-testid="wa-no-chat">
+          <div className={`${active ? "flex" : "hidden md:flex"} flex-col items-center justify-center bg-[#F7F6F2] text-center p-8 xl:col-span-2`} data-testid="wa-no-chat">
+            {active && <button onClick={() => setActive(null)} data-testid="wa-back-to-list-empty" className="md:hidden self-start mb-4 text-xs text-[#0B2B66]">← Chats</button>}
             <WhatsappLogo size={44} className="text-[#2D5A27]"/>
             {active && err ? <><div className="font-heading text-xl mt-3" data-testid="wa-thread-error">This chat didn't load</div>
               <p className="text-sm text-[#5C5A55] mt-1 max-w-xs">{err}</p>
