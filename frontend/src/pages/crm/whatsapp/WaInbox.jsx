@@ -29,10 +29,11 @@ const useChats = (filter, q) => {
 const useThread = (id, onOpened) => {
   const [data, setData] = useState(null);
   const [panel, setPanel] = useState(null);
-  const load = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}`).then(r => setData(r.data)).catch(() => {}), [id]);
+  const [err, setErr] = useState(null);
+  const load = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}`).then(r => { setData(r.data); setErr(null); }).catch((e) => setErr(formatApiError(e))), [id]);
   const loadPanel = useCallback(() => id && api.get(`/crm/whatsapp/conversations/${id}/panel`).then(r => setPanel(r.data)).catch(() => {}), [id]);
-  useEffect(() => { setData(null); setPanel(null); load()?.then?.(onOpened); loadPanel(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load, loadPanel]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { data, panel, load, loadPanel };
+  useEffect(() => { setData(null); setPanel(null); setErr(null); load()?.then?.(onOpened); loadPanel(); const iv = setInterval(load, 5000); return () => clearInterval(iv); }, [load, loadPanel]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { data, panel, err, load, loadPanel };
 };
 
 export default function WaInbox() {
@@ -40,7 +41,7 @@ export default function WaInbox() {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(null);
   const [rows, reloadList] = useChats(filter, q);
-  const { data, panel, load, loadPanel } = useThread(active, reloadList);
+  const { data, panel, err, load, loadPanel } = useThread(active, reloadList);
   const [tplOpen, setTplOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -61,11 +62,15 @@ export default function WaInbox() {
         {!conv ? (
           <div className="hidden md:flex flex-col items-center justify-center bg-[#F7F6F2] text-center p-8 xl:col-span-2" data-testid="wa-no-chat">
             <WhatsappLogo size={44} className="text-[#2D5A27]"/>
-            <div className="font-heading text-xl mt-3">Pick a chat</div>
-            <p className="text-sm text-[#5C5A55] mt-1 max-w-xs">Customer and partner messages land here. Replies show who sent them.</p>
+            {active && err ? <><div className="font-heading text-xl mt-3" data-testid="wa-thread-error">This chat didn't load</div>
+              <p className="text-sm text-[#5C5A55] mt-1 max-w-xs">{err}</p>
+              <button onClick={load} data-testid="wa-thread-retry" className="mt-3 text-xs px-3 py-1.5 rounded-full border border-[#0B2B66] text-[#0B2B66]">Try again</button></>
+            : active ? <div className="font-heading text-xl mt-3" data-testid="wa-thread-loading">Opening chat…</div>
+            : <><div className="font-heading text-xl mt-3">Pick a chat</div>
+            <p className="text-sm text-[#5C5A55] mt-1 max-w-xs">Customer and partner messages land here. Replies show who sent them.</p></>}
           </div>
         ) : <>
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col min-w-0 min-h-0">
             <div className="flex items-center justify-between px-4 py-2.5 bg-white border-b border-[#E5E2D9]">
               <button onClick={() => setActive(null)} data-testid="wa-back-to-list" className="md:hidden mr-2 text-xs text-[#0B2B66]">← Chats</button>
               <div className="min-w-0 flex-1">
@@ -83,7 +88,7 @@ export default function WaInbox() {
             <Composer conv={conv} lastInId={[...data.messages].reverse().find(m => m.direction === "in" && m.body)?.id} sessionOpen={data.session_open} sessionSupported={data.session_supported} onSent={refresh}
               onTemplate={() => setTplOpen(true)} onAction={action}/>
           </div>
-          <div className="hidden xl:block min-w-0">
+          <div className="hidden xl:block min-w-0 min-h-0 overflow-y-auto">
             <ContactPanel conv={conv} panel={panel} onAction={action} onLink={() => setLinkOpen(true)} onReload={loadPanel}/>
           </div>
         </>}

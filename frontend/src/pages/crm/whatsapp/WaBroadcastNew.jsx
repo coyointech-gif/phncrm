@@ -6,7 +6,7 @@ import AppShell from "../../../components/layout/AppShell";
 import { api, formatApiError } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth";
 import WaTabs, { IS_SUPER, usable } from "./WaTabs";
-import { BlankMapper, mappingReady, renderPreview, PhonePreview } from "../../../components/whatsapp/BlankMapper";
+import { BlankMapper, slotCount, mappingReady, renderPreview, PhonePreview } from "../../../components/whatsapp/BlankMapper";
 
 const FIELDS = ["customer_name", "first_name", "customer_id", "mr_no", "due_amount", "bill_count", "company"];
 const LABELS = { customer_name: "Name", first_name: "First name", customer_id: "Customer ID", mr_no: "MR number", due_amount: "Total due (₹)", bill_count: "Unpaid bills", company: "Rescigo Health" };
@@ -121,7 +121,7 @@ export default function WaBroadcastNew() {
       nav(`/crm/whatsapp/broadcasts/${r.data.id}`);
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
-  const ready = name.trim().length >= 2 && tid && count > 0 && mappingReady(tpl?.var_count || 0, mapping);
+  const ready = name.trim().length >= 2 && tid && count > 0 && mappingReady(slotCount(tpl), mapping);
   const KINDS = [["customers", "Customers", Users], ["partners", "Partners", Storefront], ["picked", "Hand-pick people", HandPointing]];
   return (
     <AppShell title="WhatsApp CRM" subtitle="New broadcast">
@@ -150,7 +150,7 @@ export default function WaBroadcastNew() {
           <Card n={kind === "customers" ? 3 : 2} title="Message">
             <select value={tid} onChange={e => { setTid(e.target.value); setMapping([]); }} data-testid="wa-bc-template" className={sel}>
               <option value="">Choose an approved template…</option>{tpls.map(t => <option key={t.id} value={t.id}>{t.name} · {t.category}</option>)}</select>
-            {tpl && <div className="mt-3"><BlankMapper count={tpl.var_count} mapping={mapping} setMapping={setMapping} fields={FIELDS} labels={LABELS} testPrefix="wa-bc-blank"/></div>}
+            {tpl && <div className="mt-3"><BlankMapper count={slotCount(tpl)} extras={tpl.extras} body={tpl.var_count || 0} mapping={mapping} setMapping={setMapping} fields={FIELDS} labels={LABELS} testPrefix="wa-bc-blank"/></div>}
             {tpl && tpl.header_type !== "none" && <label className="mt-3 inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-full border border-[#E5E2D9] cursor-pointer hover:border-[#0B2B66]" data-testid="wa-bc-attach">
               <UploadSimple size={13}/>{att ? `Attached: ${att.name}` : "Attach a PDF or image (optional)"}
               <input type="file" accept="application/pdf,image/*" className="hidden" onChange={e => e.target.files[0] && upload(e.target.files[0])} data-testid="wa-bc-attach-input"/></label>}

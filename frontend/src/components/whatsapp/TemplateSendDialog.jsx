@@ -11,7 +11,7 @@ export const TemplateSendDialog = ({ open, onClose, convId, onSent }) => {
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) api.get("/crm/whatsapp/templates").then(r => setTpls((r.data || []).filter(t => !t.status || t.status === "APPROVED"))).catch(() => {}); }, [open]);
   const t = tpls.find(x => x.id === tid);
-  useEffect(() => { setVals(Array(t?.var_count || 0).fill("")); }, [tid, t?.var_count]);
+  useEffect(() => { setVals(Array((t?.var_count || 0) + (t?.extras?.length || 0)).fill("")); }, [tid, t?.var_count, t?.extras?.length]);
   const preview = (t?.body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => vals[n - 1] || m);
   const send = async () => {
     setBusy(true);
@@ -31,7 +31,7 @@ export const TemplateSendDialog = ({ open, onClose, convId, onSent }) => {
         {tpls.length === 0 && <p className="text-xs text-[#8A8780]">No templates yet — the superadmin adds them in WhatsApp Settings.</p>}
         {vals.map((v, i) => (
           <input key={i} value={v} onChange={e => setVals(vals.map((x, j) => j === i ? e.target.value : x))}
-            placeholder={`Blank {{${i + 1}}}`} data-testid={`wa-template-var-${i + 1}`} className="w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm"/>
+            placeholder={i >= (t?.var_count || 0) ? (t?.extras?.[i - (t?.var_count || 0)]?.label || "Extra") : `Blank {{${i + 1}}}`} data-testid={`wa-template-var-${i + 1}`} className="w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm"/>
         ))}
         {t && t.header_type !== "none" && (
           <input value={doc} onChange={e => setDoc(e.target.value)} placeholder="File link (https://…)" data-testid="wa-template-doc" className="w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm"/>

@@ -6,7 +6,7 @@ import { api, formatApiError } from "../../../lib/api";
 import WaTabs, { Pill, fmtDate, usable } from "./WaTabs";
 import { Switch } from "../../../components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
-import { BlankMapper, PhonePreview } from "../../../components/whatsapp/BlankMapper";
+import { BlankMapper, PhonePreview, slotCount } from "../../../components/whatsapp/BlankMapper";
 
 const EditDialog = ({ ev, meta, cfg, labels, tpls, onClose, onSave }) => {
   const [tid, setTid] = useState(cfg?.template_id || "");
@@ -32,7 +32,7 @@ const EditDialog = ({ ev, meta, cfg, labels, tpls, onClose, onSave }) => {
             <select value={tid} onChange={e => { setTid(e.target.value); setMapping([]); }} data-testid="wa-auto-template" className="w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm">
               <option value="">Choose an approved template…</option>{tpls.map(t => <option key={t.id} value={t.id}>{t.name} · {t.language}</option>)}</select>
             {tpl && <><div className="text-xs text-[#5C5A55]">Fill each blank with app data:</div>
-              <BlankMapper count={tpl.var_count} mapping={mapping} setMapping={setMapping} fields={meta.fields} labels={labels} testPrefix="wa-auto-blank"/></>}
+              <BlankMapper count={slotCount(tpl)} extras={tpl.extras} body={tpl.var_count || 0} mapping={mapping} setMapping={setMapping} fields={meta.fields} labels={labels} testPrefix="wa-auto-blank"/></>}
             {tpl && <div className="flex gap-2 pt-2 border-t border-[#F0EEE6]">
               <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone for a test" data-testid="wa-auto-test-phone" className="flex-1 border border-[#E5E2D9] rounded-md px-3 py-2 text-sm"/>
               <button disabled={phone.replace(/\D/g, "").length < 10} onClick={test} data-testid="wa-auto-test-btn" className="inline-flex items-center gap-1 px-3 rounded-md border border-[#0B2B66] text-[#0B2B66] text-sm disabled:opacity-40"><PaperPlaneTilt size={13}/>Send test</button>

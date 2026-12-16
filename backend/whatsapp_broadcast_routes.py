@@ -292,7 +292,7 @@ async def run_broadcast(bid: str):
         doc = {"url": r["doc_url"], "name": r.get("doc_name") or "attachment.pdf"} if r.get("doc_url") else None
         sent = failed = 0
         for row in rows:
-            m = await W.send_message(tid, row["phone"], template=tpl, values=W.build_vars(r.get("mapping"), row["fields"]),
+            m = await W.send_message(tid, row["phone"], template=tpl, values=W.build_vars(r.get("mapping"), row["fields"], tpl),
                                      doc=doc if tpl.get("header_type") in ("document", "image") else None,
                                      broadcast_id=bid, dedupe=f"bc:{bid}:{row['phone']}", name=row["name"])
             if m:

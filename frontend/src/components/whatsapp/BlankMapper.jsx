@@ -2,7 +2,9 @@ import React from "react";
 import { FileText } from "@phosphor-icons/react";
 
 // mapping entry: a field key, or "text:<literal>"
-export const BlankMapper = ({ count, mapping, setMapping, fields, labels, testPrefix = "wa-blank" }) => {
+export const slotCount = (t) => (t?.var_count || 0) + (t?.extras?.length || 0);
+
+export const BlankMapper = ({ count, extras = [], body = 0, mapping, setMapping, fields, labels, testPrefix = "wa-blank" }) => {
   const set = (i, v) => { const m = [...mapping]; while (m.length < count) m.push(""); m[i] = v; setMapping(m.slice(0, count)); };
   return (
     <div className="space-y-2" data-testid={`${testPrefix}-mapper`}>
@@ -11,7 +13,7 @@ export const BlankMapper = ({ count, mapping, setMapping, fields, labels, testPr
         const isText = v.startsWith("text:");
         return (
           <div key={i} className="flex gap-2 items-center">
-            <span className="text-xs font-mono w-12 shrink-0 text-[#5C5A55]">{`{{${i + 1}}}`}</span>
+            <span className={`text-xs shrink-0 text-[#5C5A55] ${i >= body && extras[i - body] ? "w-28" : "w-12 font-mono"}`}>{i >= body && extras[i - body] ? extras[i - body].label : `{{${i + 1}}}`}</span>
             <select value={isText ? "__text" : v} onChange={e => set(i, e.target.value === "__text" ? "text:" : e.target.value)}
               data-testid={`${testPrefix}-select-${i + 1}`} className="flex-1 border border-[#E5E2D9] rounded-md px-2 py-1.5 text-sm bg-white">
               <option value="">Choose app data…</option>

@@ -52,7 +52,7 @@ export const ChatThread = ({ messages }) => {
   const end = useRef(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length]);
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-3 bg-[#EFEAE2]" data-testid="wa-thread">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 bg-[#EFEAE2]" data-testid="wa-thread">
       {messages.map(m => <Bubble key={m.id} m={m}/>)}
       <div ref={end}/>
     </div>

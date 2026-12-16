@@ -128,7 +128,7 @@ const Templates = () => {
           {rows.map(t => <tr key={t.id} className="border-t border-[#F0EEE6]" data-testid={`wa-tpl-row-${t.id}`}>
             <td className="p-3 font-mono text-xs">{t.name}</td><td className="p-3 text-xs">{t.language}</td><td className="p-3 text-xs capitalize">{t.category}</td>
             <td className="p-3"><Pill status={(t.status || "approved").toLowerCase()} testid={`wa-tpl-status-${t.id}`}/>{t.rejected_reason && t.rejected_reason !== "NONE" && <div className="text-[10px] text-[#A1121F]">{t.rejected_reason}</div>}</td>
-            <td className="p-3 text-xs">{t.var_count}{t.header_type !== "none" ? ` + ${t.header_type}` : ""}</td>
+            <td className="p-3 text-xs">{t.var_count}{t.header_type !== "none" ? ` + ${t.header_type}` : ""}{t.extras?.length ? ` + ${t.extras.length} button/header` : ""}{t.unsupported_button ? ` · ${t.unsupported_button.toLowerCase()} button not supported` : ""}</td>
             <td className="p-3 text-xs text-[#5C5A55] max-w-sm truncate">{t.body}</td>
             <td className="p-3 text-right whitespace-nowrap">
               <button onClick={() => setEdit(t)} data-testid={`wa-tpl-edit-${t.id}`} className="p-1.5 text-[#0B2B66]"><PencilSimple size={14}/></button>

@@ -126,12 +126,40 @@ def render(body: str, values: list) -> str:
     return re.sub(r"\{\{\s*(\d+)\s*\}\}", lambda m: str(values[int(m.group(1)) - 1]) if 0 < int(m.group(1)) <= len(values) else m.group(0), body or "")
 
 
-def build_vars(mapping: list, data: dict) -> list:
+def build_vars(mapping: list, data: dict, tpl: dict = None) -> list:
     out = []
     for k in mapping or []:
         k = str(k or "")
         out.append(k[5:] if k.startswith("text:") else str(data.get(k, "") or "-"))
+    if tpl:
+        n = int(tpl.get("var_count") or 0)
+        out = (out + ["-"] * n)[:n] if len(out) < n else out
+        for i, x in enumerate(tpl.get("extras") or []):
+            if len(out) <= n + i or out[n + i] in ("", "-"):
+                dflt = data.get("pay_link") or data.get("document_link") or data.get("invoice_pdf") if x["kind"] == "button" \
+                    else data.get("first_name") or data.get("name")
+                out = (out + [""] * (n + i + 1))[:max(len(out), n + i + 1)]
+                out[n + i] = str(dflt or "-")
     return out
+
+
+def parse_components(components: list) -> dict:
+    """Header-text blank, link-button blanks and unsupported buttons from a Meta template definition."""
+    extras, unsupported = [], None
+    for c in components or []:
+        t = str(c.get("type") or "").upper()
+        if t == "HEADER" and str(c.get("format") or "").upper() == "TEXT" and "{{" in (c.get("text") or ""):
+            extras.append({"kind": "header", "label": "Header blank {{1}}"})
+        if t == "BUTTONS":
+            for i, b in enumerate(c.get("buttons") or []):
+                bt = str(b.get("type") or "").upper()
+                if bt == "URL" and "{{" in (b.get("url") or ""):
+                    extras.append({"kind": "button", "index": i, "base": b["url"].split("{{")[0], "label": f"Button '{b.get('text') or 'link'}' link"})
+                elif bt == "COPY_CODE":
+                    extras.append({"kind": "copy_code", "index": i, "label": f"Button '{b.get('text') or 'code'}' code"})
+                elif bt in ("ORDER_DETAILS", "FLOW", "CATALOG", "MPM", "OTP"):
+                    unsupported = bt
+    return {"extras": extras, "unsupported_button": unsupported}
 
 
 def _json(r):
@@ -139,6 +167,27 @@ def _json(r):
         return r.json() if r.content else {}
     except ValueError:
         return {}
+
+
+async def ensure_parsed(s: dict, template: dict) -> dict:
+    """Templates synced before button support: read their components from Meta once and store the blanks."""
+    c = creds()
+    if not template or "extras" in template or s.get("mode") != "cloud" or not (c["key"] and c["waba"]):
+        return template
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=6.0)) as hx:
+            r = await hx.get(f"{(s.get('cloud_base') or DEFAULT_CLOUD).rstrip('/')}/{c['waba']}/message_templates",
+                             params={"name": template["name"], "limit": 20}, headers=auth_headers(s, c["key"]))
+        row = next((t for t in _json(r).get("data") or [] if t.get("name") == template["name"]
+                    and (t.get("language") or "en") == (template.get("language") or "en")), None)
+    except httpx.HTTPError:
+        return template
+    if not row:
+        return template
+    parsed = parse_components(row.get("components"))
+    if template.get("id"):
+        await db.wa_templates.update_one({"id": template["id"]}, {"$set": parsed})
+    return {**template, **parsed}
 
 
 async def provider_send(s: dict, to: str, *, template=None, values=None, text=None, doc=None) -> str:
@@ -162,8 +211,28 @@ async def provider_send(s: dict, to: str, *, template=None, values=None, text=No
                     if doc and ht in ("document", "image"):
                         media = {"link": doc["url"], **({"filename": doc.get("name") or "document.pdf"} if ht == "document" else {})}
                         comps.append({"type": "header", "parameters": [{"type": ht, ht: media}]})
-                    if values:
-                        comps.append({"type": "body", "parameters": [{"type": "text", "text": str(v)[:1000] or "-"} for v in values]})
+                    if ht in ("document", "image") and not doc:
+                        raise WaError(f"Template '{template['name']}' has a {ht} header — it can only be sent with a file attached")
+                    if template.get("unsupported_button"):
+                        raise WaError(f"Template '{template['name']}' has an unsupported '{template['unsupported_button'].replace('_', ' ').lower()}' button, which needs WhatsApp Payments set up at Meta. Recreate it with a 'Visit website' link button instead.")
+                    n = int(template.get("var_count") or 0)
+                    extras = template.get("extras") or []
+                    ev = list(values[n:]) + [""] * len(extras)
+                    for i, x in enumerate(extras):
+                        if x["kind"] == "header":
+                            comps.append({"type": "header", "parameters": [{"type": "text", "text": str(ev[i] or "-")[:60]}]})
+                    if n:
+                        comps.append({"type": "body", "parameters": [{"type": "text", "text": str(v)[:1000] or "-"} for v in (list(values[:n]) + ["-"] * n)[:n]]})
+                    for i, x in enumerate(extras):
+                        v = str(ev[i] or "").strip()
+                        if x["kind"] == "button":
+                            base = x.get("base") or ""
+                            if not v or v == "-":
+                                raise WaError(f"Template '{template['name']}' needs a link for its button — map it in WhatsApp CRM → Auto messages")
+                            v = v[len(base):] if base and v.startswith(base) else v
+                            comps.append({"type": "button", "sub_type": "url", "index": str(x["index"]), "parameters": [{"type": "text", "text": v[:2000]}]})
+                        elif x["kind"] == "copy_code":
+                            comps.append({"type": "button", "sub_type": "copy_code", "index": str(x["index"]), "parameters": [{"type": "coupon_code", "coupon_code": (v or "-")[:15]}]})
                     p.update(type="template", template={"name": template["name"], "language": {"code": template.get("language") or "en"}, "components": comps})
                 elif doc:
                     p.update(type="document", document={"link": doc["url"], "filename": doc.get("name") or "document.pdf", **({"caption": text[:1000]} if text else {})})
@@ -266,6 +335,13 @@ async def send_message(tid: str, phone: str, *, template=None, values=None, text
         await db.wa_messages.insert_one(dict(m))
         return m
     try:
+        if template and "extras" not in template:
+            template = await ensure_parsed(s, template)
+            n = int(template.get("var_count") or 0)
+            urls = [v for v in (values or []) if str(v).startswith("http")]
+            for x in template.get("extras") or []:
+                if x["kind"] == "button" and len(values or []) <= n and urls:
+                    values = list(values or []) + [urls[0]]
         ref = await provider_send(s, phone, template=template, values=values, text=text, doc=doc)
         upd = {"status": "sent", "provider_ref": ref, "sent_at": now_iso()}
     except WaError as e:
@@ -311,7 +387,7 @@ async def fire_event(tid: str, event: str, cust: dict, data: dict, dedupe: str):
             return await log_skip(tid, event, phone, "No template chosen for this message", name, dedupe)
         all_data = {**await customer_fields(cust), **data}
         doc = {"url": data["_doc_url"], "name": data.get("_doc_name")} if data.get("_doc_url") and tpl.get("header_type") in ("document", "image") else None
-        await send_message(tid, phone, template=tpl, values=build_vars(ev.get("mapping"), all_data), doc=doc,
+        await send_message(tid, phone, template=tpl, values=build_vars(ev.get("mapping"), all_data, tpl), doc=doc,
                            auto=True, event=event, dedupe=dedupe, name=name)
     except Exception as e:  # noqa: BLE001
         log.warning("whatsapp auto %s failed: %s", event, e)

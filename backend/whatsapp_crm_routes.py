@@ -128,7 +128,8 @@ async def sync_templates(user: dict = Depends(SUPER)):
         doc = {"name": t["name"], "language": t.get("language") or "en", "category": str(t.get("category") or "utility").lower(),
                "header_type": {"DOCUMENT": "document", "IMAGE": "image"}.get(fmt, "none"), "body": body,
                "var_count": _var_count(body), "provider_id": t.get("id"), "synced_at": now_iso(),
-               "status": str(t.get("status") or "").upper() or None, "rejected_reason": t.get("rejected_reason")}
+               "status": str(t.get("status") or "").upper() or None, "rejected_reason": t.get("rejected_reason"),
+               **W.parse_components(t.get("components"))}
         if doc["category"] not in ("utility", "marketing", "authentication"):
             doc["category"] = "utility"
         res = await db.wa_templates.update_one({"tenant_id": tid, "name": doc["name"], "language": doc["language"]},
@@ -158,7 +159,7 @@ class TestIn(BaseModel):
 async def test_send(body: TestIn, user: dict = Depends(SUPER)):
     tid = user["tenant_id"]
     tpl = await _tpl(tid, body.template_id)
-    m = await W.send_message(tid, body.phone, template=tpl, values=body.values or [W.SAMPLE["first_name"]] * tpl.get("var_count", 0), user=user)
+    m = await W.send_message(tid, body.phone, template=tpl, values=W.build_vars([f"text:{v}" for v in body.values] if body.values else ["first_name"] * tpl.get("var_count", 0), W.SAMPLE, tpl), user=user)
     res = {"ok": m.get("status") == "sent", "message": "Test sent — check the phone" if m.get("status") == "sent" else m.get("error"), "at": now_iso()}
     await db.wa_settings.update_one({"tenant_id": tid}, {"$set": {"last_test": res}})
     await audit(tid, user["id"], "whatsapp.test_send", tpl["name"], meta={"ok": res["ok"]})
@@ -180,7 +181,11 @@ def _var_count(body: str) -> int:
 
 @router.get("/templates")
 async def list_templates(user: dict = Depends(STAFF)):
-    return await db.wa_templates.find({"tenant_id": user["tenant_id"]}, {"_id": 0}).sort("name", 1).to_list(300)
+    rows = await db.wa_templates.find({"tenant_id": user["tenant_id"]}, {"_id": 0}).sort("name", 1).to_list(300)
+    if any("extras" not in t and t.get("provider_id") for t in rows):
+        s = await W.get_settings(user["tenant_id"])
+        rows = [await W.ensure_parsed(s, t) if "extras" not in t and t.get("provider_id") else t for t in rows]
+    return rows
 
 
 @router.post("/templates")
@@ -259,7 +264,7 @@ async def submit_template(body: SubmitIn, user: dict = Depends(SUPER)):
         raise HTTPException(400, f"Meta didn't accept it: {err.get('error_user_msg') or err.get('message') or ('HTTP %s' % r.status_code)}"[:300])
     doc = {"id": new_id(), "tenant_id": tid, "name": body.name, "language": body.language, "category": body.category,
            "header_type": "none", "body": body.body, "var_count": n, "provider_id": d.get("id"),
-           "status": str(d.get("status") or "PENDING").upper(), "submitted": payload, "created_at": now_iso(), "created_by": user["id"]}
+           "status": str(d.get("status") or "PENDING").upper(), "submitted": payload, **W.parse_components(comps), "created_at": now_iso(), "created_by": user["id"]}
     await db.wa_templates.insert_one(dict(doc))
     await audit(tid, user["id"], "whatsapp.template.submit", body.name, meta={"status": doc["status"]})
     doc.pop("_id", None)
@@ -342,7 +347,7 @@ async def auto_test(body: PreviewIn, user: dict = Depends(SUPER)):
         raise HTTPException(400, "Enter a phone number")
     tid = user["tenant_id"]
     tpl = await _tpl(tid, body.template_id)
-    m = await W.send_message(tid, body.phone, template=tpl, values=W.build_vars(body.mapping, W.SAMPLE), user=user, event=body.event)
+    m = await W.send_message(tid, body.phone, template=tpl, values=W.build_vars(body.mapping, W.SAMPLE, tpl), user=user, event=body.event)
     await audit(tid, user["id"], "whatsapp.auto.test", body.event, meta={"status": m.get("status")})
     return {"ok": m.get("status") == "sent", "message": "Test sent" if m.get("status") == "sent" else m.get("error")}
 
@@ -659,7 +664,7 @@ async def _send_event(tid, c, event, data, user, text, doc):
     if not tpl:
         raise HTTPException(400, f"This customer hasn't messaged in the last 24 hours, so WhatsApp only allows an approved template — none is set for '{W.EVENTS[event]['label']}' yet. Add it in WhatsApp CRM → Auto messages.")
     cust = {"name": c.get("name"), "phone": c["phone"][-10:], "customer_code": c.get("contact_code"), "mr_no": c.get("mr_no")}
-    values = W.build_vars(ev.get("mapping"), {**await W.customer_fields(cust), **data})
+    values = W.build_vars(ev.get("mapping"), {**await W.customer_fields(cust), **data}, tpl)
     return await W.send_message(tid, c["phone"], template=tpl, values=values, doc=doc if tpl.get("header_type") in ("document", "image") else None, user=user, conv=c)
 
 
