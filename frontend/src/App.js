@@ -43,6 +43,8 @@ import AuditLogs from "./pages/AuditLogs";
 import ModuleStub from "./pages/ModuleStub";
 import StaffList from "./pages/staff/StaffList";
 import WorkforceLeaderboard from "./pages/workforce/WorkforceLeaderboard";
+import StaffRatings from "./pages/workforce/StaffRatings";
+import NotificationCentre from "./pages/settings/NotificationCentre";
 import WorkforceShifts from "./pages/workforce/WorkforceShifts";
 import WorkforcePayroll from "./pages/workforce/WorkforcePayroll";
 import WorkforceStaffProfile from "./pages/workforce/WorkforceStaffProfile";
@@ -593,6 +595,8 @@ function App() {
             <Route path="/partner-app" element={<PartnerAppShell />} />
             <Route path="/staff" element={<P><StaffList /></P>} />
             <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />
+            <Route path="/workforce/staff-ratings" element={<P roles={["superadmin","admin","manager","office_staff","office","hr","service_coordinator"]}><StaffRatings /></P>} />
+            <Route path="/settings/notification-centre" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><NotificationCentre /></P>} />
             <Route path="/workforce/shifts" element={<P roles={["superadmin","admin","manager"]}><WorkforceShifts /></P>} />
             <Route path="/workforce/payroll" element={<P roles={["superadmin","admin","manager"]}><WorkforcePayroll /></P>} />
             <Route path="/workforce/staff/:id" element={<P><WorkforceStaffProfile /></P>} />

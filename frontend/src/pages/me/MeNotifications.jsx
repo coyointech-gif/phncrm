@@ -7,6 +7,21 @@ import { ALERTS_REFRESH, refreshAlerts } from "../../lib/alertsPush";
 import { BackButton } from "../../components/BackButton";
 import { AlertIcon, timeAgo } from "./alertMeta";
 import { PushPromptCard } from "./AlertsPushPrompt";
+import { isMuted, setMuted, playAlertSound } from "../../lib/alertSound";
+import { SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+
+const SoundToggle = () => {
+  const [m, setM] = useState(isMuted());
+  const flip = () => { setMuted(!m); setM(!m); if (m) playAlertSound({ slot: "gentle", force: true }); };
+  return (
+    <button type="button" onClick={flip} data-testid="alerts-sound-toggle"
+      className="w-full flex items-center gap-3 rounded-[18px] border border-[#E5E7EB] bg-white px-4 py-3 text-left mb-3">
+      {m ? <SpeakerSlash size={20} className="text-[#6B7280]"/> : <SpeakerHigh size={20} weight="fill" className="text-[#E11D2E]"/>}
+      <span className="flex-1"><span className="block text-[14px] font-semibold text-[#0B1340]">Alert sounds {m ? "off" : "on"}</span>
+        <span className="block text-[12px] text-[#6B7280]">Plays while the app is open. Tap to {m ? "turn on" : "mute"}.</span></span>
+    </button>
+  );
+};
 
 const dayLabel = (iso) => {
   const d = new Date(iso); const t = new Date();
@@ -83,6 +98,7 @@ export default function MeNotifications() {
         )}
       </div>
       <PushPromptCard/>
+      <SoundToggle/>
       {items === null ? <div className="text-sm text-[#6B7280] py-8 text-center">Loading…</div>
         : items.length === 0 ? (
           <div className="text-center py-14 text-[#6B7280]" data-testid="alerts-empty">

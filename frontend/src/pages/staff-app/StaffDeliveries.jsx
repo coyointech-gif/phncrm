@@ -98,7 +98,7 @@ export default function StaffDeliveries() {
         <Section testId="staff-deliveries-route" title={`Route order · ${ordered.length} stops`} tone="primary">
           {ordered.map((s, i) => (
             <div key={s.id} className="flex gap-2 items-start">
-              <span className="mt-3 h-6 w-6 shrink-0 rounded-full bg-[#2D5A27] text-white text-[11px] font-semibold inline-flex items-center justify-center"
+              <span className="mt-3 h-6 w-6 shrink-0 rounded-full bg-[#0B2B66] text-white text-[11px] font-semibold inline-flex items-center justify-center"
                     data-testid={`staff-deliveries-route-no-${s.id}`}>{i + 1}</span>
               <div className="flex-1 min-w-0"><DeliveryCard d={s.d} onStart={startDelivery} tone="primary" /></div>
             </div>
@@ -224,7 +224,7 @@ const DeliveryCard = ({ d, onStart, tone }) => {
           </div>
           {d.customer_phone && (
             <a href={`tel:${d.customer_phone}`}
-                className="text-[11px] text-[#2D5A27] mt-1 font-mono inline-flex items-center gap-1">
+                className="text-[11px] text-[#0B2B66] mt-1 font-mono inline-flex items-center gap-1">
               <Phone size={10} weight="fill" />{d.customer_phone}
             </a>
           )}
@@ -354,7 +354,7 @@ const PinCompleteModal = ({ d, onClose, onSuccess }) => {
           <>
             <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
               <div>
-                <div className="font-heading text-base text-[#2D5A27] inline-flex items-center gap-1.5">
+                <div className="font-heading text-base text-[#0B2B66] inline-flex items-center gap-1.5">
                   <CheckCircle size={16} weight="fill" />Delivered
                 </div>
                 <div className="text-[11px] text-[#5C5A55]">

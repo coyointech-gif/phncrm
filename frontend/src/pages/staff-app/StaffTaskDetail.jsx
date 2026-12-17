@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import TaskFlow from "./TaskFlow";
 import { PrepaidSettlement } from "../../components/payments/PrepaidSettlement";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -14,7 +15,7 @@ import { PayLinkDialog } from "../../components/PayLinkDialog";
 import { extraChargeLabel } from "../../lib/labels";
 
 const PRIORITY_STYLE = {
-  NORMAL: "bg-[#D4E0D1] text-[#1A3317]",
+  NORMAL: "bg-[#DCE6F7] text-[#081F4D]",
   HIGH: "bg-[#F9E4B7] text-[#7A5A11]",
   URGENT: "bg-[#F4C7B9] text-[#7A2E18]",
   EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
@@ -382,7 +383,7 @@ export default function StaffTaskDetail() {
           )}
           {sr.request_no && <span className="text-[#8A8780] font-mono">{sr.request_no}</span>}
           <span className="text-[#8A8780]">· {t.date}</span>
-          <span className="ml-auto text-[#2D5A27] uppercase inline-flex items-center gap-1">
+          <span className="ml-auto text-[#0B2B66] uppercase inline-flex items-center gap-1">
             <CheckCircle size={10} weight="fill" />{status}
           </span>
         </div>
@@ -390,8 +391,8 @@ export default function StaffTaskDetail() {
         {/* Customer info — Iter 187: house_no big, priority tier badge,
              landmark, vehicle access, primary waste chip. */}
         <div className="flex items-start gap-3 pt-1">
-          <div className="w-11 h-11 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-            <User size={20} color="#2D5A27" weight="duotone" />
+          <div className="w-11 h-11 rounded-md bg-[#DCE6F7] flex items-center justify-center">
+            <User size={20} color="#0B2B66" weight="duotone" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -409,7 +410,7 @@ export default function StaffTaskDetail() {
               )}
             </div>
             {c.phone && (
-              <a href={`tel:${c.phone}`} className="text-xs text-[#2D5A27] font-mono inline-flex items-center gap-1">
+              <a href={`tel:${c.phone}`} className="text-xs text-[#0B2B66] font-mono inline-flex items-center gap-1">
                 <Phone size={12} weight="fill" />{c.phone}
               </a>
             )}
@@ -441,7 +442,7 @@ export default function StaffTaskDetail() {
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
               {(c.primary_waste_names || []).length > 0 && (
                 <span data-testid="task-primary-waste"
-                       className="text-[10px] px-1.5 py-0.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC] font-semibold">
+                       className="text-[10px] px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#081F4D] border border-[#BFD3F5] font-semibold">
                   Primary waste: {(c.primary_waste_names || []).join(", ")}
                 </span>
               )}
@@ -449,7 +450,7 @@ export default function StaffTaskDetail() {
                 <span data-testid="task-vehicle-access"
                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
                          c.vehicle_access
-                           ? "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]"
+                           ? "bg-[#EEF3FB] text-[#081F4D] border-[#BFD3F5]"
                            : "bg-[#F9EDE7] text-[#7A2E18] border-[#F4C7B9]"
                        }`}>
                   <Truck size={9} weight="fill" className="inline -mt-0.5 mr-0.5"/>
@@ -484,7 +485,7 @@ export default function StaffTaskDetail() {
           )}
           {c.phone && (
             <a href={`tel:${c.phone}`} data-testid="task-call"
-                className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+                className="flex-1 h-10 bg-[#0B2B66] hover:bg-[#123A85] text-white rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5">
               <Phone size={13} weight="fill" />Call
             </a>
           )}
@@ -544,7 +545,7 @@ export default function StaffTaskDetail() {
         <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 space-y-2" data-testid="task-package-info">
           <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Service package</div>
           <div className="font-heading text-base inline-flex items-center gap-1.5">
-            <Package size={14} className="text-[#2D5A27]" />{pkg.name}
+            <Package size={14} className="text-[#0B2B66]" />{pkg.name}
             <span className="text-[#8A8780] text-xs">· ₹{pkg.price}</span>
           </div>
           {sr.frequency && (
@@ -576,11 +577,11 @@ export default function StaffTaskDetail() {
                   a total across all included waste_types of the same
                   category, not per waste_type). */}
               {(ctx.category_allowances || []).map((ca) => (
-                <div key={ca.category} className="mt-2 flex items-center justify-between text-[11px] bg-[#D4E0D1]/40 rounded px-2 py-1.5">
-                  <span className="font-medium text-[#2D5A27]">
+                <div key={ca.category} className="mt-2 flex items-center justify-between text-[11px] bg-[#DCE6F7]/40 rounded px-2 py-1.5">
+                  <span className="font-medium text-[#0B2B66]">
                     {ca.category} · total allowance
                   </span>
-                  <span className="text-[10px] text-[#2D5A27] font-mono">
+                  <span className="text-[10px] text-[#0B2B66] font-mono">
                     {ca.allowed_quantity_kg} kg incl · ₹{ca.excess_rate_per_kg}/excess kg
                   </span>
                 </div>
@@ -604,10 +605,12 @@ export default function StaffTaskDetail() {
       {/* Iter 195 — old inline banner removed; the always-visible
            "Bag delivery" section above now covers both states. */}
 
+      <TaskFlow t={t} onChange={load}/>
+
       {/* Start button */}
       {status === "pending" && (
         <button onClick={startTask} disabled={busy} data-testid="task-start"
-                className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-60 text-white rounded-xl text-[15px] font-semibold inline-flex items-center justify-center gap-2">
           <Play size={16} weight="fill" />{busy ? "Starting…" : "Start job (GPS + time)"}
         </button>
       )}
@@ -620,7 +623,7 @@ export default function StaffTaskDetail() {
 
       {/* Live collection summary */}
       {canWork && (bags.length > 0 || total.totalKg > 0) && (
-        <div className="bg-[#0F1F0C] text-white rounded-lg p-4 space-y-2" data-testid="task-summary">
+        <div className="bg-[#0B2B66] text-white rounded-lg p-4 space-y-2" data-testid="task-summary">
           <div className="flex items-center justify-between">
             <div>
               <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Live collection</div>
@@ -716,20 +719,20 @@ export default function StaffTaskDetail() {
                   <div key={b.qr_code}
                         data-testid={`task-assigned-row-${b.qr_code}`}
                         className={`flex items-center gap-2 px-2 py-1.5 text-[12px] ${
-                          selectedAssigned.has(b.qr_code) ? "bg-[#F0F7EE]" : ""
+                          selectedAssigned.has(b.qr_code) ? "bg-[#EEF3FB]" : ""
                         }`}>
                     <input type="checkbox"
                             checked={selectedAssigned.has(b.qr_code)}
                             onChange={() => toggleAssigned(b.qr_code)}
                             data-testid={`task-assigned-check-${b.qr_code}`}
-                            className="accent-[#2D5A27]"/>
+                            className="accent-[#0B2B66]"/>
                     <div className="flex-1 min-w-0">
                       <div className="font-mono text-[11px] truncate">{b.qr_code}</div>
                       <div className="text-[10px] text-[#8A8780]">
                         {b.color || "—"} · {b.waste_name || b.waste_category || "—"}
                         {b.weight_kg ? ` · ${Number(b.weight_kg).toFixed(2)} kg` : ""}
                         <span className={`ml-1 px-1 rounded-full text-[9px] ${
-                          b.status === "delivered" ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#F9E4B7] text-[#7A5A11]"
+                          b.status === "delivered" ? "bg-[#DCE6F7] text-[#081F4D]" : "bg-[#F9E4B7] text-[#7A5A11]"
                         }`}>{b.status}</span>
                       </div>
                     </div>
@@ -748,7 +751,7 @@ export default function StaffTaskDetail() {
                              disabled={busy || bags.some(x => x.qr_code === b.qr_code)}
                              data-testid={`task-assigned-enter-${b.qr_code}`}
                              title="Enter this bag's weight individually"
-                             className="h-8 px-2 rounded-md border border-[#B5D5AC] text-[10px] font-semibold text-[#2D5A27] hover:bg-[#F0F7EE] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1">
+                             className="h-8 px-2 rounded-md border border-[#BFD3F5] text-[10px] font-semibold text-[#0B2B66] hover:bg-[#EEF3FB] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1">
                       {bags.some(x => x.qr_code === b.qr_code) ? "✓ Added" : "Enter kg →"}
                     </button>
                   </div>
@@ -768,7 +771,7 @@ export default function StaffTaskDetail() {
                        className="w-24 h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right bg-white disabled:bg-[#F7F6F2] disabled:text-[#B5B2AB] disabled:cursor-not-allowed"/>
                 <span className="text-[11px] text-[#8A8780]">kg</span>
                 {selectedAssigned.size > 0 && Number(bulkKgPerBag) > 0 && (
-                  <span className="ml-auto text-[11px] text-[#2D5A27] font-medium">
+                  <span className="ml-auto text-[11px] text-[#0B2B66] font-medium">
                     ≈ {(Number(bulkKgPerBag) / selectedAssigned.size).toFixed(2)} kg/bag
                   </span>
                 )}
@@ -776,7 +779,7 @@ export default function StaffTaskDetail() {
               <button onClick={collectSelectedAssigned}
                       disabled={busy || selectedAssigned.size === 0 || !(Number(bulkKgPerBag) > 0)}
                       data-testid="task-assigned-collect"
-                      className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2">
+                      className="w-full h-11 bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2">
                 <CheckCircle size={14} weight="fill"/>
                 {busy ? "Collecting…" : `Mark ${selectedAssigned.size} as collected`}
               </button>
@@ -786,7 +789,7 @@ export default function StaffTaskDetail() {
           <div className="space-y-2" data-testid="task-bags-list">
             {bags.map((b, i) => (
               <div key={b.qr_code} className="bg-white border border-[#E5E2D9] rounded-lg p-3 flex items-center gap-3" data-testid={`task-bag-${b.qr_code}`}>
-                <div className="w-8 h-8 rounded-md bg-[#D4E0D1] text-[#2D5A27] flex items-center justify-center text-xs font-heading">
+                <div className="w-8 h-8 rounded-md bg-[#DCE6F7] text-[#0B2B66] flex items-center justify-center text-xs font-heading">
                   {i + 1}
                 </div>
                 <div className="flex-1 min-w-0">
@@ -810,7 +813,7 @@ export default function StaffTaskDetail() {
           {/* Add bag chooser */}
           <div className="grid grid-cols-2 gap-2" data-testid="task-add-bag-choices">
             <button onClick={openScanner} disabled={busy} data-testid="task-scan-bag"
-                    className="h-14 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex flex-col items-center justify-center gap-0.5">
+                    className="h-14 bg-[#0B2B66] hover:bg-[#123A85] text-white rounded-md text-sm font-medium inline-flex flex-col items-center justify-center gap-0.5">
               <span className="inline-flex items-center gap-1.5"><QrCode size={16} weight="bold" />Scan QR bag</span>
               <span className="text-[10px] opacity-70">Recommended</span>
             </button>
@@ -935,7 +938,7 @@ export default function StaffTaskDetail() {
                       <button type="button" onClick={inc}
                                data-testid={`task-extra-plus-${x.id}`}
                                aria-label={`Add one more ${extraChargeLabel(x)}`}
-                               className="w-8 h-8 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] text-white inline-flex items-center justify-center">
+                               className="w-8 h-8 rounded-full bg-[#0B2B66] hover:bg-[#123A85] text-white inline-flex items-center justify-center">
                         <Plus size={12} weight="bold"/>
                       </button>
                       <div className="flex-1 min-w-0">
@@ -959,7 +962,7 @@ export default function StaffTaskDetail() {
                       {qty > 0 && (
                         <>
                           <span data-testid={`task-extra-qty-${x.id}`}
-                                 className="min-w-[2.25rem] text-center text-[13px] font-mono font-semibold text-[#2D5A27]">
+                                 className="min-w-[2.25rem] text-center text-[13px] font-mono font-semibold text-[#0B2B66]">
                             ×{qty}
                           </span>
                           <span className="text-[11px] font-mono text-[#5C5A55] w-16 text-right">
@@ -991,7 +994,7 @@ export default function StaffTaskDetail() {
       )}
 
       {finished && (
-        <div className="bg-[#D4E0D1] text-[#1A3317] rounded-lg p-4 text-sm text-center">
+        <div className="bg-[#DCE6F7] text-[#081F4D] rounded-lg p-4 text-sm text-center">
           <CheckCircle size={24} weight="fill" className="inline-block mb-1"/>
           <div>This task is <strong>{status}</strong>.</div>
         </div>
@@ -1152,13 +1155,13 @@ function ScanModal({
                 {entryFor.bag_type || "—"} · {entryFor.waste_name || entryFor.waste_category || "—"}
               </div>
               {entryFor.customer && (
-                <div className="text-[11px] text-[#2D5A27] mt-1">
+                <div className="text-[11px] text-[#0B2B66] mt-1">
                   <User size={10} className="inline -mt-0.5 mr-0.5"/>
                   {entryFor.customer.name}
                   {entryFor.package && <> · <Package size={10} className="inline -mt-0.5 mx-0.5"/>{entryFor.package.name}</>}
                 </div>
               )}
-              <div className="text-[10px] uppercase tracking-[0.16em] text-[#2D5A27] mt-1">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#0B2B66] mt-1">
                 Status · {entryFor.status || "—"}
               </div>
             </div>
@@ -1197,7 +1200,7 @@ function ScanModal({
             <div className="flex gap-2 pt-1">
               <button onClick={onCancel} data-testid="task-weigh-cancel" className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
               <button onClick={onSave} data-testid="task-weigh-save"
-                      className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                      className="flex-1 h-11 bg-[#0B2B66] hover:bg-[#123A85] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <CheckCircle size={14} weight="bold" />Save bag
               </button>
             </div>
@@ -1215,7 +1218,7 @@ function ScanModal({
               <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
               <button onClick={() => onCode(manualCode)} disabled={busy || !manualCode.trim()}
                       data-testid="task-manual-lookup"
-                      className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                      className="flex-1 h-11 bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <ArrowRight size={14} weight="bold" />{busy ? "…" : "Look up"}
               </button>
             </div>
@@ -1261,7 +1264,7 @@ function ConfirmSubmitModal({
            onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3]">
           <div>
-            <div className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] font-semibold">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#0B2B66] font-semibold">
               Confirm collection
             </div>
             <div className="font-heading text-[16px] text-[#1A1A1A]">
@@ -1274,7 +1277,7 @@ function ConfirmSubmitModal({
           </button>
         </div>
         <div className="p-4 space-y-3 text-[13px]">
-          <div className="bg-[#0F1F0C] text-white rounded-md p-3">
+          <div className="bg-[#0B2B66] text-white rounded-md p-3">
             <div className="flex items-center justify-between">
               <span className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags collected</span>
               <span className="text-[10px] uppercase tracking-[0.18em] opacity-70">Total weight</span>
@@ -1318,7 +1321,7 @@ function ConfirmSubmitModal({
             })}
           </div>
 
-          <div className="flex items-center justify-between px-3 py-3 bg-[#2D5A27] text-white rounded-md">
+          <div className="flex items-center justify-between px-3 py-3 bg-[#0B2B66] text-white rounded-md">
             <div>
               <div className="text-[11px] uppercase tracking-[0.18em] opacity-80">Subtotal</div>
               <div className="text-[9px] opacity-70">before GST · final invoice adds tax</div>
@@ -1375,7 +1378,7 @@ function JobTimer({ startIso }) {
   const s = elapsedSec % 60;
   const pad = (n) => String(n).padStart(2, "0");
   return (
-    <div className="bg-[#2D5A27] text-white rounded-lg px-4 py-3 flex items-center gap-3"
+    <div className="bg-[#0B2B66] text-white rounded-lg px-4 py-3 flex items-center gap-3"
           data-testid="task-timer">
       <Clock size={22} weight="fill" className="opacity-80 flex-shrink-0"/>
       <div className="flex-1 min-w-0">

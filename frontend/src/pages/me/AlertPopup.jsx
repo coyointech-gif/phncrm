@@ -4,6 +4,19 @@ import { X } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
 import { ALERTS_REFRESH, refreshAlerts } from "../../lib/alertsPush";
 import { AlertIcon } from "./alertMeta";
+import { playAlertSound } from "../../lib/alertSound";
+
+const LAST = "rx_last_alert_sound";
+// Chime once for each new collection alert while the app is open.
+const chimeNew = (items) => {
+  const a = items?.[0];
+  if (!a || !a.wc_key) return;
+  const last = localStorage.getItem(LAST);
+  localStorage.setItem(LAST, a.id);
+  if (last && last !== a.id && !a.read_at && Date.now() - new Date(a.created_at) < 10 * 60000) {
+    playAlertSound({ url: a.sound_url, slot: a.sound_slot, volume: a.sound_volume ?? 0.8 });
+  }
+};
 
 // Don't interrupt payments, checkout or typing in chat.
 const QUIET = ["/me/checkout", "/me/chat", "/me/hygiene/bags", "/me/pay", "/me/requests"];
@@ -15,7 +28,9 @@ export default function AlertPopup() {
   const nav = useNavigate();
   const quiet = QUIET.some((p) => loc.pathname.startsWith(p));
   const check = useCallback(() => {
-    if (document.hidden || quiet || a) return;
+    if (document.hidden) return;
+    custApi.get("/me/alerts", { params: { limit: 1 } }).then((r) => chimeNew(r.data.items)).catch(() => {});
+    if (quiet || a) return;
     custApi.get("/me/alerts/popups").then((r) => {
       const next = r.data.items?.[0];
       if (next) setA(next);

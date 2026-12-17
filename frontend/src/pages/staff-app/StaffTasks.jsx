@@ -3,14 +3,14 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
   ArrowRight, House, CalendarBlank, CalendarCheck, MapTrifold, ListBullets,
-  SkipForward, X, ArrowClockwise,
+  SkipForward, X, ArrowClockwise, ClipboardText, ListChecks, Warning, NavigationArrow, Check,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { staffApi, formatStaffErr } from "../../lib/staffApi";
 import TaskMap from "./TaskMap";
 
 const PRIORITY_STYLE = {
-  NORMAL: "bg-[#D4E0D1] text-[#1A3317]",
+  NORMAL: "bg-[#DCE6F7] text-[#081F4D]",
   HIGH: "bg-[#F9E4B7] text-[#7A5A11]",
   URGENT: "bg-[#F4C7B9] text-[#7A2E18]",
   EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
@@ -41,7 +41,7 @@ const fmtUpcoming = (d) => {
 const Pill = ({ count, tone = "muted" }) => {
   const cls = {
     warn: "bg-[#F4C7B9] text-[#7A2E18]",
-    ok: "bg-[#D4E0D1] text-[#1A3317]",
+    ok: "bg-[#DCE6F7] text-[#081F4D]",
     info: "bg-[#DDE7F1] text-[#1F3A57]",
     muted: "bg-[#EEEBE2] text-[#5C5A55]",
   }[tone];
@@ -92,7 +92,14 @@ export default function StaffTasks() {
   };
 
   const iso = todayIso();
-  const isOpen = (t) => t.status === "pending" || t.status === "in_progress";
+  const [fType, setFType] = useState("all");
+  const [fStatus, setFStatus] = useState("all");
+  const [fWhen, setFWhen] = useState("all");
+  const allTasks = tasks;
+  const pass = (t) => (fType === "all" || (fType === "drop") === (t.sr_service_category_type === "drop"))
+    && (fStatus === "all" || (fStatus === "overdue" ? t.is_backlog : fStatus === "skipped" ? t.status === "skipped" : t.status === fStatus))
+    && (fWhen === "all" || (fWhen === "today" ? (t.date === iso || t.is_backlog) : (t.date && t.date > iso)));
+  const isOpen = (t) => (t.status === "pending" || t.status === "in_progress") && pass(t);
   const isSkipped = (t) => t.status === "skipped";
 
   // Iter 80 — three time-based buckets so field staff can eyeball
@@ -105,10 +112,16 @@ export default function StaffTasks() {
   const todayQueue = todayTasks.filter((t) => !current || t.id !== current.id)
     .sort((a, b) => (orderIdx.get(a.id) ?? 1e6) - (orderIdx.get(b.id) ?? 1e6));
   // Iter 185 — skipped bucket (later_service / wrong_address) — tap to reopen.
-  const skipped = tasks.filter(isSkipped);
+  const skipped = tasks.filter((t) => isSkipped(t) && (fStatus === "all" || fStatus === "skipped"));
   const done = tasks.filter(
-    (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed"),
+    (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed") && pass(t),
   );
+  const kpi = {
+    all: allTasks.filter((t) => t.status === "pending" || t.status === "in_progress").length,
+    pending: allTasks.filter((t) => t.status === "pending").length,
+    in_progress: allTasks.filter((t) => t.status === "in_progress").length,
+    overdue: allTasks.filter((t) => t.is_backlog && (t.status === "pending" || t.status === "in_progress")).length,
+  };
   // Iter 193 — aggregate pending bag deliveries across all tasks assigned
   // to this staff so we can surface a top banner.
   const pendingDeliveries = useMemo(() => {
@@ -128,34 +141,42 @@ export default function StaffTasks() {
 
   return (
     <div className="space-y-5" data-testid="staff-tasks">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">
-            Today · {todayTasks.length} stop{todayTasks.length === 1 ? "" : "s"}
-          </div>
-          <h1 className="font-heading text-xl text-[#1A1A1A]">My route</h1>
+      <div className="-mx-4 -mt-4 px-4 pt-4 pb-14 bg-[#0B2B66] text-white">
+        <h1 className="font-heading text-[22px]">Tasks <span className="text-white/70 text-base font-normal">(Task Management)</span></h1>
+        <div className="text-[13px] text-white/75">Manage your assigned work · today {todayTasks.length} stop{todayTasks.length === 1 ? "" : "s"}</div>
+      </div>
+      <div className="-mt-12 bg-white rounded-2xl shadow-[0_8px_24px_rgba(11,43,102,0.12)] p-3 space-y-3" data-testid="staff-tasks-head">
+        <div className="grid grid-cols-4 gap-2" data-testid="staff-task-kpis">
+          {[["all", "All", ClipboardText, "#0B2B66", "#EEF3FB"], ["pending", "Assigned", ListChecks, "#0B2B66", "#F2F6FC"],
+            ["in_progress", "In Progress", Clock, "#B45309", "#FFF7E6"], ["overdue", "Overdue", Warning, "#E11D2A", "#FDECEC"]].map(([k, l, I, fg, bg]) => (
+            <button key={k} onClick={() => setFStatus(k === "all" ? "all" : k)} data-testid={`staff-kpi-${k}`}
+              className={`rounded-xl py-2 flex flex-col items-center transition-transform active:scale-95 ${fStatus === k || (k === "all" && fStatus === "all") ? "ring-2 ring-offset-1" : ""}`}
+              style={{ background: bg, color: fg, "--tw-ring-color": fg }}>
+              <I size={18} weight="duotone"/><span className="text-[11px] text-[#4B4A46] mt-0.5">{l}</span>
+              <span className="font-heading text-2xl leading-none" data-testid={`staff-kpi-${k}-value`}>{kpi[k]}</span>
+            </button>))}
         </div>
-        {/* Iter 122 — list ↔ map view toggle */}
-        <div className="inline-flex bg-white border border-[#E5E2D9] rounded-md overflow-hidden text-[11px] font-semibold"
-             data-testid="staff-tasks-view-toggle">
-          <button onClick={() => setViewPersist("list")}
-                  data-testid="staff-tasks-view-list"
-                  className={`h-9 px-3 inline-flex items-center gap-1.5 transition-colors ${
-                    view === "list"
-                      ? "bg-[#2D5A27] text-white"
-                      : "text-[#5C5A55] hover:bg-[#F7F6F2]"
-                  }`}>
-            <ListBullets size={13} weight="bold"/>List
+        <div className="grid grid-cols-2 gap-2" data-testid="staff-tasks-view-toggle">
+          <button onClick={() => setViewPersist("list")} data-testid="staff-tasks-view-list"
+            className={`h-11 rounded-xl inline-flex items-center justify-center gap-2 text-[14px] font-semibold transition-colors ${view === "list" ? "bg-[#E11D2A] text-white" : "border border-[#E5E2D9] text-[#0B2B66]"}`}>
+            <ListBullets size={17} weight="bold"/>Task List
           </button>
-          <button onClick={() => setViewPersist("map")}
-                  data-testid="staff-tasks-view-map"
-                  className={`h-9 px-3 inline-flex items-center gap-1.5 transition-colors ${
-                    view === "map"
-                      ? "bg-[#2D5A27] text-white"
-                      : "text-[#5C5A55] hover:bg-[#F7F6F2]"
-                  }`}>
-            <MapTrifold size={13} weight="bold"/>Map
+          <button onClick={() => setViewPersist("map")} data-testid="staff-tasks-view-map"
+            className={`h-11 rounded-xl inline-flex items-center justify-center gap-2 text-[14px] font-semibold transition-colors ${view === "map" ? "bg-[#E11D2A] text-white" : "border border-[#E5E2D9] text-[#0B2B66]"}`}>
+            <MapTrifold size={17} weight="bold"/>Map View
           </button>
+        </div>
+        <div className="grid grid-cols-3 gap-2 [&_select]:h-10 [&_select]:rounded-xl [&_select]:border [&_select]:border-[#E5E2D9] [&_select]:px-2 [&_select]:text-[13px] [&_select]:bg-white">
+          <select value={fType} onChange={(e) => setFType(e.target.value)} data-testid="staff-filter-type">
+            <option value="all">All Types</option><option value="home">Home pickup</option><option value="drop">Drop</option>
+          </select>
+          <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} data-testid="staff-filter-status">
+            <option value="all">All Status</option><option value="pending">Assigned</option><option value="in_progress">In progress</option>
+            <option value="overdue">Overdue</option><option value="skipped">Skipped</option><option value="completed">Completed</option>
+          </select>
+          <select value={fWhen} onChange={(e) => setFWhen(e.target.value)} data-testid="staff-filter-when">
+            <option value="all">All dates</option><option value="today">Today</option><option value="upcoming">Upcoming</option>
+          </select>
         </div>
       </div>
 
@@ -203,7 +224,7 @@ export default function StaffTasks() {
       )}
 
       {view === "map" && !loading && (
-        <TaskMap tasks={tasks} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}
+        <TaskMap tasks={tasks.filter(pass)} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}
                  routeOrder={routeOrder} onRouteOrder={saveRouteOrder}/>
       )}
 
@@ -236,7 +257,7 @@ export default function StaffTasks() {
 
       {view === "list" && (current || todayQueue.length > 0) && (
         <section data-testid="staff-today-tasks">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold mb-2 inline-flex items-center gap-1.5">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#0B2B66] font-semibold mb-2 inline-flex items-center gap-1.5">
             <CalendarCheck size={12} weight="fill" />
             Today
             <Pill count={todayTasks.length} tone="ok" />
@@ -249,7 +270,7 @@ export default function StaffTasks() {
           )}
           {current && (
             <div className="mb-2" data-testid="staff-current-task">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1 inline-flex items-center gap-1">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#0B2B66] mb-1 inline-flex items-center gap-1">
                 <Lightning size={10} weight="fill" />Current job
               </div>
               <Card t={current} primary onSkip={setSkipFor} />
@@ -317,216 +338,119 @@ export default function StaffTasks() {
   );
 }
 
+const STATE = (t, backlog, skipped) => (
+  skipped ? ["Skipped", "#B45309", "#FFF7E6", "#F5C518"]
+    : backlog ? ["Overdue", "#E11D2A", "#FDECEC", "#E11D2A"]
+      : t.status === "in_progress" ? ["In progress", "#6D28D9", "#F1EAFE", "#7C3AED"]
+        : t.status === "completed" ? ["Completed", "#166534", "#E7F6EC", "#22A05B"]
+          : t.navigation_started_at ? ["On the way", "#0B2B66", "#EEF3FB", "#0B2B66"]
+            : ["Assigned", "#0B2B66", "#EEF3FB", "#0B2B66"]);
+
 const Card = ({ t, primary, locked, muted, backlog, upcoming, skipped, onSkip, onReopen }) => {
   const nav = useNavigate();
   const c = t.customer || {};
   const isLocked = locked && t.locked;
-  const cardCls = primary
-    ? "bg-white border-2 border-[#2D5A27] shadow-sm hover:shadow-md"
-    : backlog
-      ? "bg-[#F9EDE7] border border-[#F4C7B9] hover:border-[#C25D38]"
-      : upcoming
-        ? "bg-[#F1F5FA] border border-[#DDE7F1] hover:border-[#5A7FA6]"
-        : skipped
-          ? "bg-[#FFF7E6] border border-[#F5C518] hover:border-[#D4A017]"
-          : isLocked
-            ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
-            : muted
-              ? "bg-white border border-[#E5E2D9] opacity-75"
-              : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
+  const [label, fg, bg, edge] = STATE(t, backlog, skipped);
+  const [going, setGoing] = useState(false);
+  const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+  const dest = t.latitude != null ? `${t.latitude},${t.longitude}` : encodeURIComponent(c.address || "");
+  const openMaps = () => window.open(`https://www.google.com/maps/dir/?api=1&destination=${dest}`, "_blank");
+  const acceptGo = async (e) => {
+    stop(e); setGoing(true);
+    try { await staffApi.post(`/staff-app/tasks/${t.id}/navigation-started`); toast.success("Accepted — customer notified you're on the way"); nav(`/staff-app/tasks/${t.id}`); }
+    catch (err) { toast.error(formatStaffErr(err)); } finally { setGoing(false); }
+  };
+  const open = t.status === "pending" || t.status === "in_progress";
   const Inner = (
-    <div className={`block rounded-lg p-4 transition-all ${cardCls}`}>
+    <div className={`block rounded-2xl p-3.5 border-l-4 transition-shadow ${primary ? "shadow-md" : "shadow-sm"} ${isLocked ? "opacity-80" : ""} ${muted ? "opacity-75" : ""}`}
+      style={{ background: backlog ? "#FFF7F7" : "white", borderLeftColor: edge, borderTop: "1px solid #EEEAE2", borderRight: "1px solid #EEEAE2", borderBottom: "1px solid #EEEAE2" }}>
       <div className="flex items-start gap-3">
-        <div className={`w-10 h-10 rounded-md flex items-center justify-center shrink-0 ${primary ? "bg-[#2D5A27] text-white" : isLocked ? "bg-[#E5E2D9]" : "bg-[#D4E0D1]"}`}>
-          {isLocked ? (
-            <Lock size={16} color="#5C5A55" weight="fill" />
-          ) : t.status === "completed" ? (
-            <CheckCircle size={16} color="#2D5A27" weight="fill" />
-          ) : t.status === "in_progress" ? (
-            <Truck size={16} color={primary ? "white" : "#2D5A27"} weight="fill" />
-          ) : (
-            <Package size={16} color={primary ? "white" : "#2D5A27"} weight="fill" />
-          )}
+        <div className="w-12 h-12 rounded-xl grid place-items-center shrink-0" style={{ background: bg, color: fg }}>
+          {isLocked ? <Lock size={20} weight="fill"/> : t.status === "completed" ? <CheckCircle size={22} weight="fill"/>
+            : t.sr_service_category_type === "drop" ? <Truck size={22} weight="duotone"/> : <Package size={22} weight="duotone"/>}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-[10px] text-[#8A8780]">
-              #{t.sequence ?? "—"}
-            </span>
-            {t.sr_priority && (
-              <span className={`px-2 py-0.5 text-[9px] uppercase tracking-[0.18em] rounded font-semibold ${PRIORITY_STYLE[t.sr_priority] || "bg-[#E5E2D9]"}`}>
-                {t.sr_priority}
-              </span>
-            )}
-            {t.sr_service_category_type === "drop" ? (
-              <span className="text-[9px] uppercase tracking-[0.16em] text-[#5C5A55] inline-flex items-center gap-0.5">
-                <Truck size={9} />Drop
-              </span>
-            ) : (
-              <span className="text-[9px] uppercase tracking-[0.16em] text-[#5C5A55] inline-flex items-center gap-0.5">
-                <House size={9} />Home
-              </span>
-            )}
-            {t.bags_count > 0 && (
-              <span className="text-[10px] text-[#2D5A27] font-semibold">
-                · {t.bags_count} bag{t.bags_count > 1 ? "s" : ""}
-              </span>
-            )}
-            {backlog && t.date && (
-              <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A2E18] font-semibold ml-1">
-                {t.date}
-              </span>
-            )}
-            {upcoming && t.date && (
-              <span className="text-[9px] uppercase tracking-[0.16em] text-[#1F3A57] font-semibold ml-1 inline-flex items-center gap-0.5">
-                <CalendarBlank size={9} weight="fill" />{fmtUpcoming(t.date)}
-              </span>
-            )}
-            {isLocked && (
-              <span className="ml-auto text-[9px] uppercase tracking-[0.18em] text-[#8A8780] font-semibold inline-flex items-center gap-1">
-                <Lock size={9} weight="fill" />Locked
-              </span>
-            )}
+          <div className="flex items-center gap-1.5 text-[11px] text-[#6B6A66]">
+            <span className="font-mono">{t.service_request_no || `#${t.sequence ?? "—"}`}</span>
+            <span>·</span><span>{t.sr_service_category_type === "drop" ? "Drop" : "Waste Collection"}</span>
+            <span className="ml-auto px-2 py-0.5 rounded-md text-[11px] font-semibold" style={{ background: bg, color: fg }} data-testid={`task-state-${t.id}`}>{label}</span>
           </div>
-          <div className={`mt-1 truncate ${primary ? "font-heading text-lg" : "font-heading text-base"}`}>
-            {c.name || "Unknown"}
+          <div className={`mt-0.5 truncate font-heading ${primary ? "text-[18px]" : "text-[16px]"} text-[#0B2B66]`}>{c.name || "Unknown"}</div>
+          {c.address && <div className="text-[12px] text-[#5C5A55] truncate flex items-center gap-1"><MapPin size={12}/>{c.landmark ? `${c.landmark} · ` : ""}{c.address}</div>}
+          {c.phone && !isLocked && <div className="text-[12px] text-[#0B2B66] font-mono flex items-center gap-1 mt-0.5"><Phone size={12} weight="fill"/>{c.phone}</div>}
+          <div className="flex flex-wrap gap-1 mt-1">
+            {t.sr_priority && t.sr_priority !== "NORMAL" && <span className={`px-1.5 py-0.5 text-[10px] rounded font-semibold ${PRIORITY_STYLE[t.sr_priority] || "bg-[#E5E2D9]"}`}>{t.sr_priority}</span>}
+            {t.sr_package_name && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F3EF] text-[#4B4A46]">{t.sr_package_name}</span>}
+            {t.bags_count > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E7F6EC] text-[#166534] font-semibold">{t.bags_count} bag{t.bags_count > 1 ? "s" : ""}</span>}
+            {(backlog || upcoming) && t.date && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F3EF] inline-flex items-center gap-0.5"><CalendarBlank size={10}/>{upcoming ? fmtUpcoming(t.date) : t.date}</span>}
+            {(t.primary_waste_names || []).slice(0, 3).map((n) => <span key={n} className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] text-[#7A5A11]" data-testid={`task-primary-waste-${t.id}`}>{n}</span>)}
           </div>
-          {c.address && (
-            <div className="text-xs text-[#5C5A55] mt-0.5 truncate flex items-center gap-1">
-              <MapPin size={10} />
-              {c.landmark ? `${c.landmark} · ` : ""}{c.address}
-            </div>
-          )}
-          {c.phone && !isLocked && (
-            <div className="text-xs text-[#2D5A27] mt-1 font-mono flex items-center gap-1">
-              <Phone size={10} weight="fill" />{c.phone}
-            </div>
-          )}
-          {t.sr_package_name && (
-            <div className="text-[10px] text-[#5C5A55] mt-1 inline-flex items-center gap-1">
-              <Package size={10} />Package: <strong className="text-[#1A1A1A]">{t.sr_package_name}</strong>
-              {t.sr_waste_category && (
-                <span className="text-[#8A8780]">· {t.sr_waste_category}</span>
-              )}
-            </div>
-          )}
-          {/* Iter 132 — pending bag delivery chip. Iter 193 — tap opens
-                the delivery job. Iter 193.1 — must be a <button> (not <a>)
-                because the whole Card is already wrapped in a <Link>; a
-                nested anchor triggers React validateDOMNesting and forces
-                a full page reload. */}
           {t.pending_bag_delivery && (
-            <button type="button"
-                     onClick={(e) => {
-                       e.preventDefault(); e.stopPropagation();
-                       nav(`/staff-app/deliveries?open=${t.pending_bag_delivery.id}`);
-                     }}
-                     data-testid={`task-pending-delivery-${t.id}`}
-                     className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[11px] font-semibold text-[#7A2E18] bg-[#F9EDE7] border border-[#C25D38] rounded-md px-2 py-1 hover:bg-[#F4C7B9] w-full sm:w-auto">
-              <span className="inline-flex items-center gap-1.5">
-                <Package size={11} weight="fill"/>
-                Bag delivery pending — <span className="underline">Deliver first</span>
-              </span>
-              <span className="text-[10px] opacity-80 font-normal">
-                {t.pending_bag_delivery.challan_no && (
-                  <span className="font-mono">{t.pending_bag_delivery.challan_no}</span>
-                )}
-                {t.pending_bag_delivery.bag_count != null && (
-                  <> · {t.pending_bag_delivery.bag_count} bag{t.pending_bag_delivery.bag_count !== 1 ? "s" : ""}</>
-                )}
-              </span>
+            <button type="button" onClick={(e) => { stop(e); nav(`/staff-app/deliveries?open=${t.pending_bag_delivery.id}`); }} data-testid={`task-pending-delivery-${t.id}`}
+              className="mt-2 w-full text-left text-[11px] font-semibold text-[#7A2E18] bg-[#F9EDE7] border border-[#C25D38] rounded-lg px-2 py-1.5 inline-flex items-center gap-1.5">
+              <Package size={12} weight="fill"/>Bag delivery pending — <span className="underline">Deliver first</span>
             </button>
           )}
-          {/* Iter 74 — customer's declared primary waste (D-BMW). Helps
-              staff pack the right bags before knocking. */}
-          {(t.primary_waste_names || []).length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1" data-testid={`task-primary-waste-${t.id}`}>
-              {t.primary_waste_names.slice(0, 4).map((n) => (
-                <span key={n}
-                      className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
-                  {n}
-                </span>
-              ))}
-              {t.primary_waste_names.length > 4 && (
-                <span className="text-[9px] text-[#8A8780]">+{t.primary_waste_names.length - 4}</span>
-              )}
-            </div>
-          )}
-          {primary && (
-            <div className="mt-3 inline-flex items-center gap-1 text-[11px] text-[#2D5A27] font-semibold">
-              Start collection <ArrowRight size={11} weight="bold" />
-            </div>
-          )}
-          {/* Iter 185 — Skip reason label on skipped cards. */}
           {skipped && t.skip_reason && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]"
-                  data-testid={`task-skip-reason-${t.id}`}>
-              <span className="uppercase tracking-[0.14em] text-[#7A5A11] font-semibold">
-                Skipped · {t.skip_reason.replace(/_/g, " ")}
-              </span>
-              {t.skip_notes && (
-                <span className="text-[#5C5A55] italic">"{t.skip_notes}"</span>
-              )}
-            </div>
-          )}
-          {/* Iter 185 — Action row: Skip on active cards, Reopen on skipped. */}
-          {(!skipped && !muted && onSkip && !isLocked
-             && (t.status === "pending" || t.status === "in_progress")) && (
-            <div className="mt-2">
-              <button type="button"
-                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSkip(t); }}
-                       data-testid={`task-skip-${t.id}`}
-                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7A5A11] hover:text-[#5A4200] px-2 py-1 rounded-md border border-[#F5C518] bg-[#FFF7E6]">
-                <SkipForward size={10} weight="fill"/>Skip
-              </button>
-            </div>
-          )}
-          {skipped && onReopen && (
-            <div className="mt-2">
-              <button type="button"
-                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); onReopen(t); }}
-                       data-testid={`task-reopen-${t.id}`}
-                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2D5A27] hover:text-[#1A3317] px-2 py-1 rounded-md border border-[#B5D5AC] bg-[#F0F7EE]">
-                <ArrowClockwise size={10} weight="fill"/>Reopen
-              </button>
+            <div className="mt-2 rounded-lg bg-[#FFF7E6] border border-[#F5C518] px-2 py-1.5 text-[11px]" data-testid={`task-skip-reason-${t.id}`}>
+              <span className="font-semibold text-[#7A5A11]">Skipped · {t.skip_reason.replace(/_/g, " ")}</span>
+              {t.skip_notes && <span className="text-[#5C5A55] italic"> "{t.skip_notes}"</span>}
+              {(c.address || t.latitude != null) && <div className="text-[#5C5A55] mt-0.5 flex items-center gap-1" data-testid={`task-skip-location-${t.id}`}><MapPin size={11}/>{c.address || `${t.latitude?.toFixed(5)}, ${t.longitude?.toFixed(5)}`}</div>}
             </div>
           )}
           {muted && t.completed_at && (
-            <div className="text-[10px] text-[#8A8780] mt-1 inline-flex items-center gap-1">
-              <Clock size={9} />Completed {new Date(t.completed_at).toLocaleTimeString()}
-              {t.draft_invoice_no && (
-                <span className="text-[#2D5A27] font-mono ml-1">· {t.draft_invoice_no}</span>
-              )}
-            </div>
+            <div className="text-[11px] text-[#8A8780] mt-1 inline-flex items-center gap-1"><Clock size={11}/>Completed {new Date(t.completed_at).toLocaleTimeString()}
+              {t.draft_invoice_no && <span className="text-[#166534] font-mono ml-1">· {t.draft_invoice_no}</span>}</div>
           )}
         </div>
       </div>
+      {open && !muted && !skipped && (
+        <div className="mt-3 grid grid-cols-[1fr_1fr_1.3fr] gap-2">
+          <a href={c.phone && !isLocked ? `tel:${c.phone}` : undefined} onClick={(e) => { e.stopPropagation(); if (!c.phone || isLocked) e.preventDefault(); }} data-testid={`task-call-${t.id}`}
+            className="h-10 rounded-xl border border-[#D6D3CB] text-[13px] font-semibold text-[#0B2B66] inline-flex items-center justify-center gap-1.5"><Phone size={15}/>Call</a>
+          <button type="button" onClick={(e) => { stop(e); openMaps(); }} data-testid={`task-navigate-${t.id}`}
+            className="h-10 rounded-xl border border-[#D6D3CB] text-[13px] font-semibold text-[#0B2B66] inline-flex items-center justify-center gap-1.5"><NavigationArrow size={15}/>Navigate</button>
+          {t.navigation_started_at || t.status === "in_progress" ? (
+            <button type="button" onClick={(e) => { stop(e); nav(`/staff-app/tasks/${t.id}`); }} data-testid={`task-open-${t.id}`}
+              className="h-10 rounded-xl bg-[#0B2B66] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5">Continue<ArrowRight size={14}/></button>
+          ) : (
+            <button type="button" disabled={isLocked || going || upcoming} onClick={acceptGo} data-testid={`task-accept-${t.id}`}
+              className="h-10 rounded-xl bg-[#E11D2A] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40"><Check size={15} weight="bold"/>{going ? "…" : "Accept & Go"}</button>
+          )}
+        </div>
+      )}
+      {(!skipped && !muted && onSkip && !isLocked && open) && (
+        <button type="button" onClick={(e) => { stop(e); onSkip(t); }} data-testid={`task-skip-${t.id}`}
+          className="mt-2 w-full h-9 rounded-xl text-[12px] font-semibold text-[#7A5A11] border border-[#F5C518] bg-[#FFF7E6] inline-flex items-center justify-center gap-1"><SkipForward size={13} weight="fill"/>Skip this stop</button>
+      )}
+      {skipped && onReopen && (
+        <button type="button" onClick={(e) => { stop(e); onReopen(t); }} data-testid={`task-reopen-${t.id}`}
+          className="mt-2 w-full h-9 rounded-xl text-[12px] font-semibold text-[#0B2B66] border border-[#BFD3F5] bg-[#EEF3FB] inline-flex items-center justify-center gap-1"><ArrowClockwise size={13} weight="fill"/>Reopen</button>
+      )}
     </div>
   );
-  if (isLocked) {
-    return (
-      <div data-testid={`staff-task-${t.id}`} className="cursor-not-allowed">
-        {Inner}
-      </div>
-    );
-  }
-  return (
-    <Link to={`/staff-app/tasks/${t.id}`} data-testid={`staff-task-${t.id}`}>
-      {Inner}
-    </Link>
-  );
+  if (isLocked) return <div data-testid={`staff-task-${t.id}`} className="cursor-not-allowed">{Inner}</div>;
+  return <Link to={`/staff-app/tasks/${t.id}`} data-testid={`staff-task-${t.id}`}>{Inner}</Link>;
 };
 
 // Iter 185 — Skip a task with a reason. `later_service` / `wrong_address`
 // keep the task in the list under Skipped (reopen-able); other reasons
 // cancel the underlying SR.
 const SKIP_OPTIONS = [
-  { value: "no_customer",      label: "No customer / no response",      cancels: true },
-  { value: "gate_closed",      label: "Gate closed / locked",           cancels: true },
-  { value: "no_pickup",        label: "Nothing to pick up",             cancels: true },
-  { value: "wrong_address",    label: "Wrong address (keep in list)",   cancels: false },
-  { value: "later_service",    label: "Come back later (keep in list)", cancels: false },
-  { value: "no_service_till",  label: "No service till date (customer travelling)", cancels: true, needsDate: true },
+  { value: "customer_unavailable", label: "Customer unavailable (keep in list)", cancels: false },
+  { value: "customer_reschedule",  label: "Customer requested rescheduling (keep in list)", cancels: false },
+  { value: "waste_not_ready",      label: "Waste not ready (keep in list)", cancels: false },
+  { value: "wrong_address",        label: "Incorrect address (keep in list)", cancels: false },
+  { value: "access_restricted",    label: "Access restricted (keep in list)", cancels: false },
+  { value: "customer_refused",     label: "Customer refused collection (keep in list)", cancels: false },
+  { value: "vehicle_breakdown",    label: "Vehicle breakdown (keep in list)", cancels: false },
+  { value: "operational_issue",    label: "Operational issue (keep in list)", cancels: false },
+  { value: "later_service",        label: "Come back later (keep in list)", cancels: false },
+  { value: "no_customer",          label: "No customer / no response — cancel SR", cancels: true },
+  { value: "gate_closed",          label: "Gate closed / locked — cancel SR", cancels: true },
+  { value: "no_pickup",            label: "Nothing to pick up — cancel SR", cancels: true },
+  { value: "no_service_till",      label: "No service till date (customer travelling)", cancels: true, needsDate: true },
+  { value: "other",                label: "Other (remarks required)", cancels: false, needsNotes: true },
 ];
 
 const SkipModal = ({ task, onClose, onDone }) => {
@@ -539,6 +463,7 @@ const SkipModal = ({ task, onClose, onDone }) => {
   const submit = async () => {
     if (!reason) { toast.error("Pick a reason"); return; }
     if (opt?.needsDate && !snooze) { toast.error("Pick the resume date"); return; }
+    if (opt?.needsNotes && notes.trim().length < 3) { toast.error("Please add remarks"); return; }
     setBusy(true);
     try {
       await staffApi.post(`/staff-app/tasks/${task.id}/skip`, {
@@ -585,7 +510,7 @@ const SkipModal = ({ task, onClose, onDone }) => {
                         className="mt-0.5"/>
                 <div className="flex-1">
                   <div className="text-[13px] font-medium text-[#1A1A1A]">{o.label}</div>
-                  <div className={`text-[10px] uppercase tracking-[0.14em] mt-0.5 ${o.cancels ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
+                  <div className={`text-[10px] uppercase tracking-[0.14em] mt-0.5 ${o.cancels ? "text-[#7A2E18]" : "text-[#0B2B66]"}`}>
                     {o.cancels ? "cancels service" : "keeps in skipped list"}
                   </div>
                 </div>

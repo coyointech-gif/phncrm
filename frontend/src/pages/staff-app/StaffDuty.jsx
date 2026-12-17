@@ -135,7 +135,7 @@ export default function StaffDuty() {
   return (
     <div className="space-y-5" data-testid="staff-duty">
       {/* Duty status hero */}
-      <div className={`rounded-xl p-5 relative overflow-hidden ${onDuty && !onBreak ? "bg-[#2D5A27] text-white" : onBreak ? "bg-[#C89E3E] text-white" : prompt === "resume" ? "bg-[#1F4A19] text-white" : "bg-white border border-[#E5E2D9]"}`} data-testid="duty-hero">
+      <div className={`rounded-xl p-5 relative overflow-hidden ${onDuty && !onBreak ? "bg-[#0B2B66] text-white" : onBreak ? "bg-[#C89E3E] text-white" : prompt === "resume" ? "bg-[#1F4A19] text-white" : "bg-white border border-[#E5E2D9]"}`} data-testid="duty-hero">
         <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">
           {onBreak ? "On break" : onDuty ? "On duty" : prompt === "resume" ? "Duty stopped" : "Ready to start"}
         </div>
@@ -164,7 +164,7 @@ export default function StaffDuty() {
         {/* Action buttons */}
         {prompt === "start" && (
           <button onClick={start} disabled={busy} data-testid="btn-start-duty"
-                  className="mt-5 w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                  className="mt-5 w-full h-12 bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
             <Play size={14} weight="fill" />{busy ? "Starting…" : "Start duty"}
           </button>
         )}
@@ -246,18 +246,18 @@ export default function StaffDuty() {
           backlog rows this staff closed out today. Only shows when
           they've actually cleared at least one. */}
       {duty?.cleared_today > 0 && (
-        <div className="bg-[#F0F7EE] border border-[#D4E0D1] rounded-lg p-4 flex items-center gap-3"
+        <div className="bg-[#EEF3FB] border border-[#DCE6F7] rounded-lg p-4 flex items-center gap-3"
              data-testid="cleared-today-tile">
-          <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-            <Trophy size={18} color="#2D5A27" weight="fill" />
+          <div className="w-10 h-10 rounded-md bg-[#DCE6F7] flex items-center justify-center">
+            <Trophy size={18} color="#0B2B66" weight="fill" />
           </div>
           <div className="flex-1">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[#2D5A27]">Cleared today</div>
+            <div className="text-[11px] uppercase tracking-[0.18em] text-[#0B2B66]">Cleared today</div>
             <div className="text-sm font-medium">
               {duty.cleared_today} backlog task{duty.cleared_today > 1 ? "s" : ""} closed out — nice work
             </div>
           </div>
-          <div className="font-heading text-2xl text-[#2D5A27] tabular-nums">
+          <div className="font-heading text-2xl text-[#0B2B66] tabular-nums">
             {duty.cleared_today}
           </div>
         </div>
@@ -266,8 +266,8 @@ export default function StaffDuty() {
       {/* POS quick action — visible on duty */}
       {onDuty && !onBreak && (
         <Link to="/staff-app/pos" className="block" data-testid="pos-cta">
-          <div className="bg-[#0F1F0C] text-white rounded-lg p-4 flex items-center gap-3 hover:bg-[#1A3317]">
-            <div className="w-10 h-10 rounded-md bg-[#2D5A27] flex items-center justify-center">
+          <div className="bg-[#0B2B66] text-white rounded-lg p-4 flex items-center gap-3 hover:bg-[#081F4D]">
+            <div className="w-10 h-10 rounded-md bg-[#0B2B66] flex items-center justify-center">
               <Storefront size={18} weight="fill" />
             </div>
             <div className="flex-1">
@@ -297,8 +297,8 @@ export default function StaffDuty() {
       {s.tasks.pending > 0 && onDuty && (
         <Link to="/staff-app/tasks" className="block">
           <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-              <ListChecks size={18} color="#2D5A27" weight="fill" />
+            <div className="w-10 h-10 rounded-md bg-[#DCE6F7] flex items-center justify-center">
+              <ListChecks size={18} color="#0B2B66" weight="fill" />
             </div>
             <div className="flex-1">
               <div className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55]">Pending</div>

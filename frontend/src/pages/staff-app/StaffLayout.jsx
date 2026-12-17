@@ -15,6 +15,7 @@ export default function StaffLayout() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifs, setNotifs] = useState([]);
   const [securityOpen, setSecurityOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadUnread = useCallback(async () => {
     if (!staff) return;
@@ -90,61 +91,52 @@ export default function StaffLayout() {
       onRevoked={() => { try { logout?.(); } catch { /* noop */ } }}
     >
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="staff-shell">
-      <header className="sticky top-0 z-20 bg-[#0F1F0C] text-white">
-        <div className="max-w-lg mx-auto flex items-center gap-3 px-4 min-h-14 py-1.5">
+      <header className="sticky top-0 z-20 bg-[#0B2B66] text-white shadow-[0_2px_10px_rgba(11,43,102,0.25)]">
+        <div className="max-w-lg mx-auto flex items-center gap-2.5 px-4 h-[60px]">
           {onTaskRoute ? (
-            <button onClick={() => nav("/staff-app/tasks")} className="p-1.5 -ml-1.5 hover:bg-white/10 rounded" data-testid="staff-back">
-              <ArrowLeft size={18} />
+            <button onClick={() => nav("/staff-app/tasks")} className="p-1.5 -ml-1.5 hover:bg-white/10 rounded-lg" data-testid="staff-back">
+              <ArrowLeft size={20} />
             </button>
           ) : (
-            <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
-                  className="w-8 h-8 rounded-md object-contain bg-white p-1 ring-1 ring-white/20"/>
+            <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-9 h-9 rounded-lg object-contain bg-white p-1"/>
           )}
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-white/50 leading-none">Field staff</div>
-            <div className="font-heading text-[15px] leading-tight truncate" data-testid="staff-name">{staff.name}</div>
-            <MyRatingBadge client={staffApi}/>
+          <div className="flex-1 min-w-0 leading-tight">
+            <div className="font-heading text-[17px] tracking-tight">rescigo<span className="text-[#FF4D57]">health</span></div>
+            <div className="text-[11px] text-white/70 truncate">Field Staff App · <span data-testid="staff-name">{staff.name}</span></div>
           </div>
-          <button
-            data-testid="staff-bell"
-            onClick={openBell}
-            className="relative p-2 rounded hover:bg-white/10 text-white/80"
-            title="Notifications"
-          >
-            <Bell size={18} />
+          <button data-testid="staff-bell" onClick={openBell} className="relative w-10 h-10 grid place-items-center rounded-full hover:bg-white/10" title="Notifications">
+            <Bell size={21} />
             {unread > 0 && (
-              <span data-testid="staff-bell-badge"
-                    className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#C25D38] text-[10px] font-bold flex items-center justify-center">
+              <span data-testid="staff-bell-badge" className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#E11D2A] ring-2 ring-[#0B2B66] text-[10px] font-bold grid place-items-center">
                 {unread > 99 ? "99+" : unread}
               </span>
             )}
           </button>
-          <button
-            data-testid="staff-security"
-            onClick={() => setSecurityOpen(true)}
-            className="p-2 rounded hover:bg-white/10 text-white/80"
-            title="Security · PIN & Biometric"
-          ><Gear size={18} /></button>
-          <button
-            data-testid="staff-printer"
-            onClick={() => nav("/staff-app/printer")}
-            className="p-2 rounded hover:bg-white/10 text-white/80"
-            title="Bluetooth printer settings"
-          ><Printer size={18} /></button>
-          <button
-            data-testid="staff-scale"
-            onClick={() => nav("/staff-app/scale")}
-            className="p-2 rounded hover:bg-white/10 text-white/80"
-            title="Weight scale settings"
-          ><Scales size={18} /></button>
-          <button
-            data-testid="staff-logout"
-            onClick={async () => { await logout(); nav("/staff-app/login"); }}
-            className="p-2 rounded hover:bg-white/10 text-white/80"
-            title="Sign out"
-          ><SignOut size={18} /></button>
+          <button data-testid="staff-menu" onClick={() => setMenuOpen(true)} className="w-10 h-10 grid place-items-center rounded-full hover:bg-white/10" title="Settings"><Gear size={21} /></button>
+          <button data-testid="staff-logout" onClick={async () => { await logout(); nav("/staff-app/login"); }} className="w-10 h-10 grid place-items-center rounded-full hover:bg-white/10" title="Sign out"><SignOut size={21} /></button>
         </div>
       </header>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-30 bg-black/40 flex items-end justify-center" onClick={() => setMenuOpen(false)} data-testid="staff-menu-sheet">
+          <div className="w-full max-w-lg bg-white rounded-t-3xl p-5 pb-8 animate-in slide-in-from-bottom duration-200" onClick={(e) => e.stopPropagation()}>
+            <div className="w-10 h-1.5 rounded-full bg-[#E5E2D9] mx-auto mb-4"/>
+            <div className="flex items-center gap-3 mb-4">
+              <span className="w-12 h-12 rounded-full bg-[#EEF3FB] text-[#0B2B66] grid place-items-center font-heading text-lg">{(staff.name || "?").slice(0, 1)}</span>
+              <div><div className="font-heading text-[17px] text-[#0B2B66]">{staff.name}</div><MyRatingBadge client={staffApi}/></div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[["staff-security", Gear, "Security · PIN", () => { setMenuOpen(false); setSecurityOpen(true); }],
+                ["staff-printer", Printer, "Printer", () => { setMenuOpen(false); nav("/staff-app/printer"); }],
+                ["staff-scale", Scales, "Weight scale", () => { setMenuOpen(false); nav("/staff-app/scale"); }]].map(([t, I, l, fn]) => (
+                <button key={t} data-testid={t} onClick={fn} className="rounded-2xl border border-[#E5E2D9] py-4 flex flex-col items-center gap-1.5 text-[13px] font-medium text-[#0B2B66] active:scale-95 transition-transform">
+                  <I size={24} weight="duotone"/>{l}
+                </button>))}
+            </div>
+            <button data-testid="staff-menu-close" onClick={() => setMenuOpen(false)} className="mt-4 w-full h-11 rounded-full border border-[#D6D3CB] text-sm font-semibold">Close</button>
+          </div>
+        </div>
+      )}
 
       {securityOpen && <StaffSecuritySettings onClose={() => setSecurityOpen(false)} />}
 
@@ -188,12 +180,12 @@ export default function StaffLayout() {
         </div>
       )}
 
-      <main className="max-w-lg mx-auto px-4 py-5 pb-24">
+      <main className="max-w-lg mx-auto px-4 py-4 pb-24">
         <Outlet />
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20">
-        <div className="max-w-lg mx-auto grid grid-cols-6">
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20 shadow-[0_-4px_16px_rgba(0,0,0,0.05)]">
+        <div className="max-w-lg mx-auto grid grid-cols-6 px-1.5 py-1.5 gap-1">
           <Tab to="/staff-app" end label="Duty" icon={Leaf} />
           <Tab to="/staff-app/tasks" label="Tasks" icon={List} />
           <Tab to="/staff-app/team" label="Team" icon={UsersThree} />
@@ -213,8 +205,8 @@ const Tab = ({ to, end, label, icon: Icon }) => (
     end={end}
     data-testid={`staff-tab-${label.toLowerCase().replace(" ", "-")}`}
     className={({ isActive }) =>
-      `flex flex-col items-center gap-0.5 py-3 text-[10px] uppercase tracking-[0.18em] ${
-        isActive ? "text-[#2D5A27]" : "text-[#8A8780]"
+      `flex flex-col items-center gap-0.5 py-2 rounded-2xl text-[11px] font-medium transition-colors ${
+        isActive ? "bg-[#E11D2A] text-white shadow-[0_4px_12px_rgba(225,29,42,0.3)]" : "text-[#5C5A55]"
       }`
     }
   >

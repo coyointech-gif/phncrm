@@ -245,7 +245,7 @@ export default function StaffPOS() {
   if (result) {
     return (
       <div className="space-y-5" data-testid="staff-pos-success">
-        <div className="rounded-xl bg-[#2D5A27] text-white p-6 text-center">
+        <div className="rounded-xl bg-[#0B2B66] text-white p-6 text-center">
           <CheckCircle size={44} weight="fill" className="inline-block mb-2" />
           <div className="font-heading text-2xl">Invoice created</div>
           <div className="text-xs opacity-80 mt-1 uppercase tracking-[0.16em]">
@@ -276,7 +276,7 @@ export default function StaffPOS() {
         />
         <button onClick={() => { setResult(null); setPayOpen(false); setBags([]); setCustomer(null); setPkg(null); setNotes(""); setCtx(null); }}
                 data-testid="pos-new-session"
-                className="w-full h-12 bg-[#0F1F0C] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                className="w-full h-12 bg-[#0B2B66] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
           <Plus size={14} weight="bold" />Start a new POS session
         </button>
         <button onClick={() => nav("/staff-app")}
@@ -300,14 +300,14 @@ export default function StaffPOS() {
       {customer ? (
         <div className="bg-white border border-[#E5E2D9] rounded-lg p-4" data-testid="pos-customer">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-              <User size={18} color="#2D5A27" weight="fill" />
+            <div className="w-10 h-10 rounded-md bg-[#DCE6F7] flex items-center justify-center">
+              <User size={18} color="#0B2B66" weight="fill" />
             </div>
             <div className="flex-1 min-w-0">
               <div className="font-heading text-base truncate">{customer.name}</div>
               {customer.phone && <div className="text-xs text-[#5C5A55] font-mono">{customer.phone}</div>}
               {pkg && (
-                <div className="text-[11px] text-[#2D5A27] mt-1">
+                <div className="text-[11px] text-[#0B2B66] mt-1">
                   Package: <strong>{pkg.name}</strong>
                   {pkg.price ? <span className="text-[#8A8780]"> · ₹{pkg.price}</span> : null}
                 </div>
@@ -328,7 +328,7 @@ export default function StaffPOS() {
       ) : (
         <div className="space-y-2">
           <button onClick={() => setPickerOpen(true)} data-testid="pos-start-by-phone"
-                   className="w-full bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-lg p-4 text-sm font-medium inline-flex items-center justify-center gap-2">
+                   className="w-full bg-[#0B2B66] hover:bg-[#123A85] text-white rounded-lg p-4 text-sm font-medium inline-flex items-center justify-center gap-2">
             <Phone size={16} weight="fill"/>Start by phone number
           </button>
           <div className="text-center text-[10px] uppercase tracking-[0.24em] text-[#8A8780] py-1">or</div>
@@ -375,7 +375,7 @@ export default function StaffPOS() {
       <div className="space-y-2" data-testid="pos-bags">
         {bags.map((b, i) => (
           <div key={b.qr_code} className="bg-white border border-[#E5E2D9] rounded-lg p-3 flex items-center gap-3" data-testid={`pos-bag-${b.qr_code}`}>
-            <div className="w-8 h-8 rounded-md bg-[#D4E0D1] flex items-center justify-center text-xs font-heading text-[#2D5A27]">
+            <div className="w-8 h-8 rounded-md bg-[#DCE6F7] flex items-center justify-center text-xs font-heading text-[#0B2B66]">
               {i + 1}
             </div>
             <div className="flex-1 min-w-0">
@@ -400,7 +400,7 @@ export default function StaffPOS() {
 
       {/* Add bag button */}
       <button onClick={() => setScanOpen(true)} data-testid="pos-scan-btn"
-              className="w-full h-14 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+              className="w-full h-14 bg-[#0B2B66] hover:bg-[#123A85] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
         <QrCode size={18} weight="bold" />
         {bags.length === 0 ? "Scan first bag" : "Add another bag"}
       </button>
@@ -417,7 +417,7 @@ export default function StaffPOS() {
 
       {/* Totals + submit */}
       {(bags.length > 0 || (customer && (Object.values(assignedBagWeights).some(v => Number(v) > 0) || Object.values(nonQrWeights).some(v => Number(v) > 0) || selectedExtras.length > 0))) && (
-        <div className="bg-[#0F1F0C] text-white rounded-lg p-4 space-y-3" data-testid="pos-summary">
+        <div className="bg-[#0B2B66] text-white rounded-lg p-4 space-y-3" data-testid="pos-summary">
           <div className="flex justify-between items-baseline">
             <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags · total weight</div>
             <div className="font-heading text-xl"><Scales size={14} className="inline -mt-0.5"/> {bags.length + Object.values(assignedBagWeights).filter(v => Number(v) > 0).length + Object.values(nonQrWeights).filter(v => Number(v) > 0).length} · {(totalKg + Object.values(assignedBagWeights).reduce((a,v) => a + Number(v||0), 0) + Object.values(nonQrWeights).reduce((a,v) => a + Number(v||0), 0)).toFixed(2)} kg</div>
@@ -547,7 +547,7 @@ function ScanModal({
                         placeholder="RSG-Q1-000001" autoFocus
                         className="flex-1 h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"/>
                 <button onClick={() => { setCameraErr(""); setCameraMode(true); }} data-testid="pos-camera-open"
-                        className="h-11 px-3 bg-[#2D5A27] text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5">
+                        className="h-11 px-3 bg-[#0B2B66] text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5">
                   <Camera size={16} weight="fill" />
                 </button>
               </div>
@@ -582,7 +582,7 @@ function ScanModal({
             <div className="flex gap-2 pt-1">
               <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
               <button onClick={onSubmit} disabled={busy} data-testid="pos-scan-add"
-                      className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                      className="flex-1 h-11 bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <Plus size={14} weight="bold" />{busy ? "…" : "Add bag"}
               </button>
             </div>
@@ -611,7 +611,7 @@ function StartJobGate({ customer, ctx, ctxLoading, onStart, onChangeCustomer }) 
           data-testid="pos-start-job-gate">
       <div className="p-4 space-y-3">
         <div className="flex items-start gap-3">
-          <div className="h-11 w-11 rounded-full bg-[#EDF7EA] text-[#2D5A27]
+          <div className="h-11 w-11 rounded-full bg-[#EDF7EA] text-[#0B2B66]
                           flex items-center justify-center shrink-0">
             <User size={22} weight="fill"/>
           </div>
@@ -626,7 +626,7 @@ function StartJobGate({ customer, ctx, ctxLoading, onStart, onChangeCustomer }) 
             </div>
           </div>
           <button onClick={onChangeCustomer} data-testid="pos-gate-change"
-                   className="text-[11px] text-[#2D5A27] hover:underline shrink-0">
+                   className="text-[11px] text-[#0B2B66] hover:underline shrink-0">
             Change
           </button>
         </div>
@@ -655,7 +655,7 @@ function StartJobGate({ customer, ctx, ctxLoading, onStart, onChangeCustomer }) 
 
       <button onClick={onStart} data-testid="pos-start-job-btn"
               disabled={ctxLoading}
-              className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+              className="w-full h-12 bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
         <CheckCircle size={16} weight="fill"/>
         Start Job
         <ArrowRight size={12} weight="bold"/>
@@ -803,7 +803,7 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
         <button type="button" onClick={() => { if (nonQrOn) setNonQrWeights({}); setNonQrOn(v => !v); }}
                 data-testid="pos-non-qr-toggle"
                 className={`w-full h-11 rounded-lg border text-sm inline-flex items-center justify-center gap-2 ${
-                  nonQrOn ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#2D3033] border-[#E5E2D9]"}`}>
+                  nonQrOn ? "bg-[#0B2B66] text-white border-[#0B2B66]" : "bg-white text-[#2D3033] border-[#E5E2D9]"}`}>
           <Scales size={14}/>{nonQrOn ? "Non-QR bag collection · on" : "Collect non-QR bags (loose weight)"}
         </button>
       )}
@@ -852,7 +852,7 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
                 <div key={x.id} data-testid={`pos-extra-${x.id}`}
                       className={`inline-flex items-stretch rounded-full text-xs border overflow-hidden ${
                         on
-                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          ? "bg-[#0B2B66] text-white border-[#0B2B66]"
                           : "bg-[#F5F3EC] text-[#2D3033] border-[#E5E2D9]"
                       }`}>
                   {on && (
@@ -863,12 +863,12 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
                             })}
                              data-testid={`pos-extra-minus-${x.id}`}
                              title="Remove one"
-                             className="px-2 hover:bg-[#3A7033]">−</button>
+                             className="px-2 hover:bg-[#123A85]">−</button>
                   )}
                   <button type="button" onClick={() => setSelectedExtras(prev => [...prev, x.id])}
                            data-testid={`pos-extra-add-${x.id}`}
                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 ${
-                             on ? "hover:bg-[#3A7033]" : "hover:border-[#2D5A27]"
+                             on ? "hover:bg-[#123A85]" : "hover:border-[#0B2B66]"
                            }`}>
                     {on
                       ? <CheckCircle size={12} weight="fill"/>
@@ -953,7 +953,7 @@ function CustomerPicker({ onCancel, onPick }) {
           {rows.map(c => (
             <button key={c.id} onClick={() => onPick(c, c.package)}
                     data-testid={`pos-picker-row-${c.id}`}
-                    className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-3 hover:border-[#2D5A27]">
+                    className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-3 hover:border-[#0B2B66]">
               <div className="font-heading text-sm truncate">{c.name}</div>
               <div className="text-[11px] text-[#5C5A55] font-mono">
                 {c.customer_code || "—"} · {c.phone || "—"}
@@ -962,7 +962,7 @@ function CustomerPicker({ onCancel, onPick }) {
                 <div className="text-[11px] text-[#5C5A55] truncate mt-0.5">{c.address}</div>
               )}
               {c.package && (
-                <div className="text-[10px] text-[#2D5A27] mt-1">
+                <div className="text-[10px] text-[#0B2B66] mt-1">
                   Package: <strong>{c.package.name}</strong>
                   {c.package.price ? ` · ₹${c.package.price}` : ""}
                 </div>

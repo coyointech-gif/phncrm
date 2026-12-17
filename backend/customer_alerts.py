@@ -37,6 +37,7 @@ EVENTS = {
     "partner_on_the_way":  ("partner", "Partner on the way", "Your assigned service partner{who} is on the way for {ref}.", True, "Track", "Please keep the items ready."),
     "partner_arrived":     ("partner", "Partner arrived", "Your service partner{who} has arrived at the service location for {ref}.", True, "View booking", "Please meet them at the location."),
     "service_started":     ("booking", "Service started", "Your requested service {ref} has started.", False, "View booking", "We'll let you know once it's done."),
+    "wc_update":           ("collection", "Collection update", "{n}", False, "View collection", ""),
     "service_completed":   ("booking", "Service completed", "Your service {ref} has been completed successfully.", False, "View booking", "Your invoice or receipt will follow if applicable."),
     "service_cancelled":   ("booking", "Cancelled", "{ref} has been cancelled.{why}", True, "View details", "You can book or order again any time."),
     "service_skipped":     ("booking", "Pickup missed", "We couldn't complete the visit for {ref} today.{why}", True, "View booking", "Our team will reschedule it."),
@@ -108,6 +109,9 @@ def build_message(event: str, ctx: dict) -> dict:
         "n": ctx.get("n") or "",
     }
     text = body.format(**fill).replace("  ", " ").replace(" .", ".")
+    if ctx.get("custom_title"):
+        title, text = ctx["custom_title"], ctx.get("custom_body") or text
+        important = ctx.get("important", important)
     return {"category": cat, "title": title, "body": text, "important": important,
             "action_label": action, "next_step": nxt,
             "action_required": event in ("action_required", "schedule_proposed", "payment_failed",
@@ -116,7 +120,7 @@ def build_message(event: str, ctx: dict) -> dict:
 
 
 async def notify_customer(*, tenant_id: str, customer_id: str, event: str, dedupe_key: str,
-                          link: str, ref_type: str, ref_id: Optional[str] = None, **ctx) -> Optional[dict]:
+                          link: str, ref_type: str, ref_id: Optional[str] = None, extra: Optional[dict] = None, **ctx) -> Optional[dict]:
     """Store one alert (skips duplicates) and push it to the customer's devices."""
     if not customer_id or event not in EVENTS:
         return None
@@ -125,7 +129,7 @@ async def notify_customer(*, tenant_id: str, customer_id: str, event: str, dedup
            "ref_type": ref_type, "ref_id": ref_id, "ref_no": ctx.get("ref_no"), "amount": ctx.get("amount"),
            "txn_ref": ctx.get("txn_ref"), "status_text": ctx.get("status_text"), "link": link,
            "dedupe_key": dedupe_key, "created_at": now_iso(), "read_at": None, "popup_shown_at": None,
-           "push": {"status": "pending", "attempts": 0}, **msg}
+           "push": {"status": "pending", "attempts": 0}, **msg, **(extra or {})}
     try:
         await db.customer_alerts.insert_one(doc)
     except DuplicateKeyError:
@@ -365,10 +369,22 @@ def _ctx_for(src: dict, doc: dict) -> dict:
     return ctx
 
 
+WC_LEGACY = {"partner_assigned", "schedule_confirmed", "service_started", "service_completed", "partner_on_the_way",
+             "partner_arrived", "service_skipped"}
+
+
 async def _emit(src, doc, event, value):
     cid = doc.get("customer_id")
     if not cid or not event:
         return
+    if src["coll"] in ("service_requests", "tasks") and event in WC_LEGACY:
+        import wc_notify
+        if (await wc_notify.get_config(doc.get("tenant_id")))["enabled"]:
+            if src["coll"] == "service_requests" and event in ("partner_assigned", "schedule_confirmed"):
+                await wc_notify.on_sr_assigned(doc.get("tenant_id"), doc.get("id"))
+            elif src["coll"] == "service_requests" and event == "service_completed":
+                await wc_notify.on_completed(doc.get("tenant_id"), doc.get("id"))
+            return
     ctx = _ctx_for(src, doc)
     ctx["status_text"] = value
     if event == "additional_charges":

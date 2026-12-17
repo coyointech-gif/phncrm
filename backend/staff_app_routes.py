@@ -3,6 +3,7 @@ import os
 import secrets
 import urllib.parse
 from datetime import datetime, timezone, timedelta
+import asyncio
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -424,6 +425,8 @@ async def start_duty(body: StartDutyIn, staff: dict = Depends(get_current_staff)
             "inactive_ms_accum": 0,
         })
     await audit(tid, staff["id"], "staff.duty.start")
+    import wc_notify
+    asyncio.create_task(wc_notify.on_duty_started(tid, staff))
     return {"success": True, "duty": doc}
 
 
@@ -1135,7 +1138,47 @@ async def mark_navigation_started(tid_: str, staff: dict = Depends(get_current_s
         {"$set": {"navigation_started_at": now,
                     "navigation_started_by": staff.get("name")}},
     )
+    import wc_notify
+    full = await db.tasks.find_one({"id": tid_, "tenant_id": tid}, {"_id": 0})
+    asyncio.create_task(wc_notify.on_accepted(tid, full, staff))
     return {"ok": True, "navigation_started_at": now}
+
+
+class ReachedIn(BaseModel):
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    override_reason: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/staff-app/tasks/{tid_}/reached")
+async def mark_reached(tid_: str, body: ReachedIn, staff: dict = Depends(get_current_staff)):
+    """GPS-verified arrival at the customer's location (manual override needs a reason)."""
+    import wc_notify
+    from routing_service import haversine_km
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one({"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t["status"] not in ("pending", "in_progress"):
+        raise HTTPException(400, f"Cannot mark arrival for a '{t['status']}' task")
+    if t.get("reached_at"):
+        return {"already": True, "reached_at": t["reached_at"], "distance_m": t.get("reached_distance_m")}
+    cfg = await wc_notify.get_config(tid)
+    dist = None
+    if body.latitude is not None and body.longitude is not None and t.get("latitude") is not None:
+        dist = round(haversine_km(body.latitude, body.longitude, t["latitude"], t["longitude"]) * 1000)
+    override = (body.override_reason or "").strip()
+    if (dist is None or dist > cfg["reach_radius_m"]) and not override:
+        msg = "GPS not available" if dist is None else f"You are {dist} m away (limit {cfg['reach_radius_m']} m)"
+        raise HTTPException(409, f"GPS_FAR: {msg}. Move closer or give a reason to confirm manually.")
+    now = now_iso()
+    await db.tasks.update_one({"id": tid_}, {"$set": {
+        "reached_at": now, "reached_lat": body.latitude, "reached_lng": body.longitude, "reached_distance_m": dist,
+        "reached_override": override or None, "navigation_started_at": t.get("navigation_started_at") or now, "updated_at": now}})
+    await audit(tid, staff["id"], "staff.task.reached" + (".override" if override else ""), tid_,
+                meta={"distance_m": dist, "reason": override or None})
+    asyncio.create_task(wc_notify.on_reached(tid, t, staff))
+    return {"ok": True, "reached_at": now, "distance_m": dist, "verified": not override}
 
 
 @router.post("/staff-app/tasks/{tid_}/start")
@@ -1193,6 +1236,8 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
         "status": "in_progress", "note": "staff started",
         "user_id": staff["id"], "timestamp": now_iso(),
     })
+    import wc_notify
+    asyncio.create_task(wc_notify.on_started(tid, t))
     return {"success": True}
 
 
@@ -2110,7 +2155,8 @@ async def miss_task(tid_: str, staff: dict = Depends(get_current_staff)):
 #   no_pickup         — nothing to collect (already handed to municipality etc.)
 #   no_service_till   — customer travelling; snooze_until date used to
 #                       reschedule the SR to that date (and cancel today's task)
-SKIP_KEEP_REASONS = {"later_service", "wrong_address"}
+SKIP_KEEP_REASONS = {"later_service", "wrong_address", "customer_unavailable", "customer_reschedule", "waste_not_ready",
+                     "access_restricted", "customer_refused", "vehicle_breakdown", "operational_issue", "other"}
 SKIP_CANCEL_REASONS = {"no_customer", "gate_closed", "no_pickup", "no_service_till"}
 
 
@@ -2128,6 +2174,8 @@ async def skip_task(tid_: str, body: TaskSkipIn,
     reason = (body.reason or "").strip().lower()
     if reason not in SKIP_KEEP_REASONS and reason not in SKIP_CANCEL_REASONS:
         raise HTTPException(400, f"Unknown skip reason '{body.reason}'")
+    if reason == "other" and len((body.notes or "").strip()) < 3:
+        raise HTTPException(400, "Please add remarks for 'Other'")
     t = await db.tasks.find_one(
         {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
         {"_id": 0},
@@ -2183,6 +2231,8 @@ async def skip_task(tid_: str, body: TaskSkipIn,
                             "updated_at": now}},
             )
     await audit(tid, staff["id"], f"staff.task.skip.{reason}", tid_)
+    import wc_notify
+    asyncio.create_task(wc_notify.on_skipped(tid, t, staff, reason, body.notes))
     return {"success": True, "status": task_patch["status"], "reason": reason}
 
 

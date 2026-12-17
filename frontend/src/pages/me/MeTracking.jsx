@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import CollectionCare from "./CollectionCare";
 import { useParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi } from "../../lib/customerApi";
@@ -188,6 +189,8 @@ export default function MeTracking() {
       <Link to="/me/requests" className="text-xs text-[#DC2626] inline-flex items-center gap-1">
         <ArrowLeft size={12} /> All requests
       </Link>
+
+      <CollectionCare srId={sr.id || id}/>
 
       {/* -------------------- HEADER CARD -------------------- */}
       <div className="rounded-2xl bg-gradient-to-br from-[#7F1D1D] to-[#DC2626] text-white p-5 shadow-sm">

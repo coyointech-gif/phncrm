@@ -33,7 +33,7 @@ function CustomerPicker({ customer, setCustomer, onScan }) {
   }, [q]);
   if (customer) {
     return (
-      <div className="flex items-center gap-2 p-3 rounded-lg bg-[#F0F7EE] border border-[#CFE3C8]" data-testid="store-customer">
+      <div className="flex items-center gap-2 p-3 rounded-lg bg-[#EEF3FB] border border-[#CFE3C8]" data-testid="store-customer">
         <div className="flex-1 text-sm"><b>{customer.name}</b><div className="text-xs text-[#5C5A55]">{customer.phone} · {customer.customer_code}</div></div>
         <button onClick={() => setCustomer(null)} data-testid="store-customer-clear"><X size={18}/></button>
       </div>
@@ -66,7 +66,7 @@ function PaymentResult({ res, onNew }) {
   useEffect(() => { QRCode.toDataURL(url, { width: 260, margin: 1 }).then(setImg).catch(() => {}); }, [url]);
   return (
     <div className="space-y-3 text-center" data-testid="store-result">
-      <div className="text-lg font-bold text-[#2D5A27]">Challan {res.challan_no} created</div>
+      <div className="text-lg font-bold text-[#0B2B66]">Challan {res.challan_no} created</div>
       <div className="text-sm text-[#5C5A55]">{res.customer_name} · {res.packets} packet(s) · {res.bags} bags<br/>{res.ranges}</div>
       <div className="text-3xl font-extrabold" data-testid="store-result-total">₹{Number(res.total).toFixed(2)}</div>
       {img && <img src={img} alt="Payment QR" className="mx-auto rounded-lg border" data-testid="store-pay-qr"/>}
@@ -77,7 +77,7 @@ function PaymentResult({ res, onNew }) {
         <a href={`https://wa.me/?text=${encodeURIComponent(`Please pay ₹${res.total} for your Rescigo bags (${res.invoice_no}): ${url}`)}`}
            target="_blank" rel="noreferrer" className="h-10 px-4 rounded-lg bg-[#25D366] text-white text-sm inline-flex items-center" data-testid="store-whatsapp">WhatsApp</a>
       </div>
-      <button onClick={onNew} className="w-full h-11 rounded-lg bg-[#2D5A27] text-white font-semibold" data-testid="store-new-sale">New sale</button>
+      <button onClick={onNew} className="w-full h-11 rounded-lg bg-[#0B2B66] text-white font-semibold" data-testid="store-new-sale">New sale</button>
     </div>
   );
 }
@@ -93,7 +93,7 @@ function StoreSummary({ s }) {
   return (
     <div className="space-y-2" data-testid="store-summary">
       <div className="grid grid-cols-3 gap-2">
-        {tile("In stock", s.in_stock_packets, `${s.in_stock_bags} bags`, "#2D5A27", "stock")}
+        {tile("In stock", s.in_stock_packets, `${s.in_stock_bags} bags`, "#0B2B66", "stock")}
         {tile("Sold", s.sold_packets, `${s.sold_bags} bags`, "#7A2E18", "sold")}
         {tile("Returned", s.returned_packets, `${s.returned_bags} bags`, "#5C5A55", "returned")}
       </div>
@@ -163,7 +163,7 @@ export default function StaffStore() {
   if (res) return <div className="p-4"><PaymentResult res={res} onNew={() => { setRes(null); setCustomer(null); }}/></div>;
   return (
     <div className="p-4 pb-28 space-y-4" data-testid="staff-store">
-      <div className="flex items-center gap-2 text-lg font-bold"><Storefront size={22} color="#2D5A27"/>Bag store</div>
+      <div className="flex items-center gap-2 text-lg font-bold"><Storefront size={22} color="#0B2B66"/>Bag store</div>
       {summary && <StoreSummary s={summary}/>}
       <section className="space-y-2"><div className="text-xs uppercase tracking-[0.16em] text-[#5C5A55]">1 · Customer</div>
         <CustomerPicker customer={customer} setCustomer={setCustomer} onScan={() => setScan("customer")}/></section>
@@ -176,8 +176,8 @@ export default function StaffStore() {
         {packets.length === 0 && <div className="text-sm text-[#8A8780] italic">No packets assigned to you yet.</div>}
         {packets.map(p => (
           <button key={p.id} onClick={() => toggle(p.id)} data-testid={`store-packet-${p.id}`}
-                  className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left ${picked.includes(p.id) ? "border-[#2D5A27] bg-[#F0F7EE]" : "border-[#E5E2D9]"}`}>
-            <span className={`h-5 w-5 rounded border flex items-center justify-center ${picked.includes(p.id) ? "bg-[#2D5A27] border-[#2D5A27] text-white" : "border-[#B7B3A6]"}`}>
+                  className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left ${picked.includes(p.id) ? "border-[#0B2B66] bg-[#EEF3FB]" : "border-[#E5E2D9]"}`}>
+            <span className={`h-5 w-5 rounded border flex items-center justify-center ${picked.includes(p.id) ? "bg-[#0B2B66] border-[#0B2B66] text-white" : "border-[#B7B3A6]"}`}>
               {picked.includes(p.id) && <Check size={12}/>}</span>
             <span className="flex-1 text-sm"><b className="font-mono">{p.first_code} → {p.last_code}</b>
               <span className="block text-xs text-[#5C5A55]">{p.count} bags · {p.waste_category} · {(p.colour_code || "").toUpperCase()} · {p.packet_no}</span></span>
@@ -188,7 +188,7 @@ export default function StaffStore() {
       <div className="fixed bottom-16 left-0 right-0 p-3 bg-white border-t border-[#E5E2D9]">
         <div className="text-xs text-[#5C5A55] mb-2" data-testid="store-selection-total">{chosen.length} packet(s) · {bags} bags · <b className="text-[#1A1A1A]">₹{total.toFixed(2)}</b></div>
         <button onClick={sell} disabled={busy || !customer || !chosen.length} data-testid="store-sell"
-                className="w-full h-12 rounded-lg bg-[#2D5A27] text-white font-semibold disabled:opacity-40">
+                className="w-full h-12 rounded-lg bg-[#0B2B66] text-white font-semibold disabled:opacity-40">
           {busy ? "Creating…" : "Create delivery challan & payment link"}</button>
       </div>
       {scan && <Scanner onCode={onCode} onClose={() => setScan(null)}/>}

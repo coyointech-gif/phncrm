@@ -328,7 +328,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
         icon: {
           path: G.SymbolPath.CIRCLE,
           scale: tripStarted ? 12 : 10,
-          fillColor: tripStarted ? "#2D5A27" : "#1F3A57",
+          fillColor: tripStarted ? "#0B2B66" : "#1F3A57",
           fillOpacity: 1,
           strokeColor: "#FFFFFF",
           strokeWeight: 3,
@@ -339,7 +339,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
       const pulse = new G.Circle({
         map: mapRef.current, center: staffPos,
         radius: 35, // meters
-        strokeColor: tripStarted ? "#2D5A27" : "#1F3A57",
+        strokeColor: tripStarted ? "#0B2B66" : "#1F3A57",
         strokeOpacity: 0.35, strokeWeight: 2,
         fillOpacity: 0, clickable: false,
         zIndex: 998,
@@ -351,7 +351,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
     displayOrder.forEach((s, i) => {
       const priColor = s.priority === "high"   ? "#7A2E18"
                       : s.priority === "medium" ? "#7A5A11"
-                      :                          "#2D5A27";
+                      :                          "#0B2B66";
       const marker = new G.Marker({
         position: { lat: s.lat, lng: s.lng },
         map: mapRef.current,
@@ -375,7 +375,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
           <strong>${i + 1}. ${s.name}</strong><br/>
           <span style="color:#5C5A55;">${s.address || ""}</span><br/>
           <span style="color:#8A8780;font-size:10px;">${s.phone || ""}</span><br/>
-          ${s.request_no ? `<span style="font-family:monospace;font-size:10px;color:#2D5A27;">${s.request_no}</span>` : ""}
+          ${s.request_no ? `<span style="font-family:monospace;font-size:10px;color:#0B2B66;">${s.request_no}</span>` : ""}
         </div>`,
       });
       marker.addListener("click", () => info.open(mapRef.current, marker));
@@ -481,7 +481,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
       title: (x) => x.name || "Godown",
     }));
     if (layers.customers) (nearby.customers || []).forEach((c) => addPin(c, {
-      label: "Cust", color: "#3A7033", z: 550,
+      label: "Cust", color: "#123A85", z: 550,
       title: (x) => `${x.name || "Customer"}${x.customer_code ? " · " + x.customer_code : ""}`,
     }));
   }, [mapsReady, layers, nearby, staffPos]);
@@ -592,7 +592,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
             onClick={fetchRouteDistance}
             disabled={routeLoading}
             data-testid="staff-map-route-km"
-            className="h-9 px-3 rounded-md border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-60">
+            className="h-9 px-3 rounded-md border border-[#0B2B66] text-[#0B2B66] hover:bg-[#EFF3EE] text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-60">
             {routeLoading ? <CircleNotch size={12} className="animate-spin"/> : <Truck size={12}/>}
             {routeKm != null ? `Road ${routeKm.toFixed(1)} km` : "Load road distance"}
           </button>
@@ -611,7 +611,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
             onClick={startTrip}
             disabled={!staffPos || !displayOrder.length}
             data-testid="staff-map-start-trip"
-            className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
+            className="h-9 px-3 rounded-md bg-[#0B2B66] hover:bg-[#123A85] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
             <NavigationArrow size={12} weight="fill"/>Start trip
           </button>
         ) : (
@@ -638,7 +638,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
           { key: "staff",     label: "Other staff",    color: "#1F3A57", count: nearby.field_staff?.length || 0 },
           { key: "drops",     label: "Drop points",    color: "#D4A017", count: nearby.drop_locations?.length || 0 },
           { key: "godowns",   label: "Godowns",        color: "#7A2E18", count: nearby.godowns?.length || 0 },
-          { key: "customers", label: "My customers",   color: "#3A7033", count: nearby.customers?.length || 0 },
+          { key: "customers", label: "My customers",   color: "#123A85", count: nearby.customers?.length || 0 },
         ].map(chip => (
           <button key={chip.key}
                   onClick={() => setLayers(l => ({ ...l, [chip.key]: !l[chip.key] }))}
@@ -657,7 +657,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
           <button onClick={() => setFocusNearMe(v => !v)}
                   data-testid="staff-map-focus-near"
                   className={`h-7 px-2 rounded-full text-[11px] font-medium border inline-flex items-center gap-1 ${
-                    focusNearMe ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                    focusNearMe ? "bg-[#0B2B66] text-white border-[#0B2B66]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
                   }`}>
             <MapPin size={11} weight={focusNearMe ? "fill" : "regular"}/>
             Focus near me
@@ -668,7 +668,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
                     onClick={() => setRadiusKm(r)}
                     data-testid={`staff-map-radius-${r}`}
                     className={`h-7 px-2 rounded text-[11px] font-medium border ${
-                      radiusKm === r ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                      radiusKm === r ? "bg-[#0B2B66] text-white border-[#0B2B66]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
                     }`}>{r} km</button>
           ))}
         </div>
@@ -686,7 +686,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
             <span className="text-[#8A8780] uppercase tracking-[0.14em] mr-1">Road</span>
             {routeKm != null ? (
               <>
-                <b className="text-[#2D5A27]">{routeKm.toFixed(2)} km</b>
+                <b className="text-[#0B2B66]">{routeKm.toFixed(2)} km</b>
                 {routeMin != null && (
                   <span className="text-[#5C5A55] ml-1" data-testid="staff-map-route-min">· ~{Math.round(routeMin)} min{trafficMin != null ? " with live traffic" : " by road"}</span>
                 )}
@@ -696,8 +696,8 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
             )}
           </div>
           {tripStarted && (
-            <div className="ml-auto text-[#2D5A27] font-semibold inline-flex items-center gap-1">
-              <span className="inline-block w-2 h-2 rounded-full bg-[#2D5A27] animate-pulse"/>
+            <div className="ml-auto text-[#0B2B66] font-semibold inline-flex items-center gap-1">
+              <span className="inline-block w-2 h-2 rounded-full bg-[#0B2B66] animate-pulse"/>
               Live tracking
             </div>
           )}
@@ -722,7 +722,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
           <div className="px-3 py-2 border-b border-[#F0EEE6] text-[10px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-2">
             <span>Nearest-first order · auto-opens on arrival</span>
             {tripStarted && (
-              <span className="ml-auto inline-flex items-center gap-1 text-[#2D5A27]">
+              <span className="ml-auto inline-flex items-center gap-1 text-[#0B2B66]">
                 <Warning size={10} weight="fill"/>Alert if you head away
               </span>
             )}
@@ -734,7 +734,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
                 <li key={s.id}
                     data-testid={`staff-map-stop-${i}`}
                     className={`flex items-center gap-2 px-3 py-2 ${isNext ? "bg-[#EFF3EE]" : ""}`}>
-                  <span className={`flex-shrink-0 w-6 h-6 rounded-full text-white text-[11px] font-bold flex items-center justify-center ${isNext ? "bg-[#2D5A27]" : "bg-[#C25D38]"}`}>
+                  <span className={`flex-shrink-0 w-6 h-6 rounded-full text-white text-[11px] font-bold flex items-center justify-center ${isNext ? "bg-[#0B2B66]" : "bg-[#C25D38]"}`}>
                     {i + 1}
                   </span>
                   <div className="flex-1 min-w-0">
@@ -749,7 +749,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
                       onClick={() => onOpenTask(s.task)}
                       data-testid={`staff-map-open-${s.id}`}
                       title="Open task detail"
-                      className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#2D5A27] hover:underline">
+                      className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#0B2B66] hover:underline">
                       Open
                     </button>
                   )}
@@ -777,7 +777,7 @@ export default function TaskMap({ tasks, onOpenTask, routeOrder, onRouteOrder })
           <MapPin size={10} className="text-[#7A5A11]" weight="fill"/> Medium
         </span>
         <span className="inline-flex items-center gap-1">
-          <MapPin size={10} className="text-[#2D5A27]" weight="fill"/> Low / normal
+          <MapPin size={10} className="text-[#0B2B66]" weight="fill"/> Low / normal
         </span>
         <span className="inline-flex items-center gap-1">
           <MapPin size={10} className="text-[#1F3A57]" weight="fill"/> Your start

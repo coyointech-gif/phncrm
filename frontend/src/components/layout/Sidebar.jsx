@@ -9,6 +9,7 @@ import {
   Sparkle, Phone, Bell, Clock, Heartbeat, Pill,
   ChartLineUp,
   Table, Robot,
+  Star, BellRinging,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -178,6 +179,7 @@ const MODULES = [
     items: [
       { to: "/staff", label: "Field Staff", icon: UsersThree, perm: "workforce.field_staff" },
       { to: "/workforce/leaderboard", label: "Leaderboard", icon: ChartLine, perm: "workforce.leaderboard" },
+      { to: "/workforce/staff-ratings", label: "Star Ratings & Reviews", icon: Star, perm: "workforce.leaderboard" },
       { to: "/workforce/shifts", label: "Shift Scheduler", icon: Gauge, perm: "workforce.shifts",
         roles: ["superadmin", "admin", "manager", "hr"] },
       { to: "/workforce/payroll", label: "Payroll", icon: CurrencyInr, perm: "workforce.payroll",
@@ -280,6 +282,7 @@ const MODULES = [
       { to: "/settings", label: "System Settings", icon: Gear, perm: "settings.general" },
       { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer, perm: "settings.printer", roles: null },
       { to: "/settings/scale", label: "Weight Scale", icon: Scales, perm: "settings.scale", roles: null },
+      { to: "/settings/notification-centre", label: "Notification Centre", icon: BellRinging, perm: "settings.chat_bot", roles: null },
       { to: "/settings/chat-bot", label: "Chat Bot · Rigo", icon: ChatsCircle, perm: "settings.chat_bot", roles: null },
       { to: "/settings/reply-templates", label: "Reply Templates", icon: ChatsCircle, perm: "settings.reply_templates", roles: null },
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck, perm: "settings.otp" },
