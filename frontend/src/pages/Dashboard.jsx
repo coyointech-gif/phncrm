@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { cachedGet } from "../lib/swr";
 import AppShell from "../components/layout/AppShell";
 import { api } from "../lib/api";
 import PresenceWidget from "../components/PresenceWidget";
@@ -36,10 +37,10 @@ export default function Dashboard() {
   })();
 
   useEffect(() => {
-    api.get("/dashboard/kpis").then(r => setKpi(r.data)).catch(() => {});
-    api.get("/audit-logs?limit=8").then(r => setAudit(r.data?.rows || [])).catch(() => {});
-    api.get("/analytics/ai-coverage?days=7").then(r => setAiCoverage(r.data)).catch(() => {});
-    api.get("/crm/handoff-queue/count").then(r => setHandoffCount(r.data?.count || 0)).catch(() => {});
+    cachedGet("/dashboard/kpis", setKpi).catch(() => {});
+    cachedGet("/audit-logs?limit=8", d => setAudit(d?.rows || [])).catch(() => {});
+    cachedGet("/analytics/ai-coverage?days=7", setAiCoverage).catch(() => {});
+    cachedGet("/crm/handoff-queue/count", d => setHandoffCount(d?.count || 0)).catch(() => {});
   }, []);
 
   const barData = kpi ? [

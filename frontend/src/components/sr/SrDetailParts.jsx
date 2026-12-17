@@ -107,3 +107,33 @@ export const nextActionText = (r) => ({
   IN_PROGRESS: ["Collection in progress", "Mark it completed once the waste is collected."],
   COMPLETED: ["Service completed", "Create the invoice if it isn't billed yet."],
 }[r.status] || ["Request closed", "No further action needed."]);
+
+/** Other service requests of the same customer (open ones first). */
+export const CustomerOtherSrs = ({ api, customerId, currentId, Link, dmy, StatusPill }) => {
+  const [rows, setRows] = useState(null);
+  React.useEffect(() => {
+    if (!customerId) return;
+    api.get("/service-requests", { params: { customer_id: customerId, prepaid_first: false } })
+      .then((r) => setRows((Array.isArray(r.data) ? r.data : r.data?.items || []).filter((x) => x.id !== currentId)))
+      .catch(() => setRows([]));
+  }, [customerId, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows || rows.length === 0) return null;
+  const open = rows.filter((r) => !["COMPLETED", "CANCELLED", "REJECTED", "DELETED"].includes(r.status));
+  const list = [...open, ...rows.filter((r) => !open.includes(r))].slice(0, 12);
+  return (
+    <Card title={`This customer's other requests (${rows.length})`} Icon={FileText} testid="sr-customer-other-srs"
+      action={open.length > 0 && <span className="text-xs font-semibold px-2 py-1 rounded-md bg-[#FFF4D6] text-[#8A5A00]" data-testid="sr-other-open-count">{open.length} open</span>}>
+      <div className="divide-y divide-[#F0EEE8]">
+        {list.map((r) => (
+          <Link key={r.id} to={`/operations/service-requests/${r.id}`} data-testid={`sr-other-${r.id}`}
+            className="flex items-center gap-3 py-2.5 hover:bg-[#FAFAF8] -mx-2 px-2 rounded-lg transition-colors">
+            <span className="font-mono text-sm font-semibold text-[#0B2B66] w-28 shrink-0">{r.request_no}</span>
+            <span className="flex-1 min-w-0 text-sm truncate">{r.package_name || r.service_category}</span>
+            <span className="text-sm text-[#5C5A55] w-24 shrink-0">{dmy(r.scheduled_date || r.preferred_date) || "—"}</span>
+            <StatusPill r={r} />
+          </Link>
+        ))}
+      </div>
+    </Card>
+  );
+};

@@ -1,3 +1,4 @@
+import { clearCache } from "./swr";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -36,6 +37,7 @@ export function AuthProvider({ children }) {
   const setUserAfterLogin = (u) => setUser(u);
 
   const logout = async () => {
+    clearCache();
     try { await api.post("/auth/logout"); } catch { /* ignore */ }
     localStorage.removeItem("rescigo_token");
     localStorage.removeItem("rescigo_user");

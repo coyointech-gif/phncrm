@@ -513,6 +513,7 @@ async def sr_inbox(
         return {
             "id": sr.get("id"),
             "request_no": sr.get("request_no"),
+            "source": sr.get("source"),
             "customer_id": sr.get("customer_id"),
             "customer_name": sr.get("customer_name") or cust.get("name"),
             "customer_phone": sr.get("customer_phone") or cust.get("phone"),

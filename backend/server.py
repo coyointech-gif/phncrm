@@ -512,6 +512,26 @@ app.add_middleware(
 # api_router prefix (root paths), returns 404, logs to security_alerts.
 app.add_middleware(SecurityMiddleware)
 
+from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
+
+
+class _SmartGZip:
+    """Compress JSON/HTML responses; leave live streams (SSE) untouched so they flush instantly."""
+    def __init__(self, app):
+        self.app, self.gz = app, GZipMiddleware(app, minimum_size=1024)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            accept = dict(scope.get("headers") or []).get(b"accept", b"")
+            if b"text/event-stream" in accept or "stream" in path or "/sse" in path or path.endswith("/events"):
+                return await self.app(scope, receive, send)
+            return await self.gz(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+app.add_middleware(_SmartGZip)
+
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("rescigo")

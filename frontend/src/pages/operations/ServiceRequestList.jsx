@@ -264,7 +264,7 @@ export default function ServiceRequestList() {
       <RevenueSummary refreshKey={items.length}/>
       {/* Iter 161 — Customer-created SR inbox (with nearby-agent
           intelligence + weather). Sits above the weekly grid. */}
-      <CustomerSrInbox onAssign={loadWeek} onReschedule={loadWeek}/>
+      <SrInboxBoard onAssign={loadWeek} onReschedule={loadWeek}/>
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-4 mt-2" data-testid="sr-main-head">
         <div><h2 className="font-heading text-2xl text-[#0B2B66]">All service requests</h2>
@@ -667,19 +667,11 @@ function DayScheduleModal({ date, list, onClose }) {
 // use the existing /service-requests/{id}/schedule + /reschedule
 // endpoints so no extra backend was needed for actions.
 // ============================================================
-function CustomerSrInbox({ onAssign, onReschedule }) {
-  const [compact, setCompact] = useState(true);
-  const [openIds, setOpenIds] = useState(() => new Set());
+function SrInboxBoard({ onAssign, onReschedule }) {
   const [view, setView] = useState("week");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [assignFor, setAssignFor] = useState(null);
-  const [rescheduleFor, setRescheduleFor] = useState(null);
-  const [plannerOpen, setPlannerOpen] = useState(false);
-  const [picked, setPicked] = useState(() => new Set());
-  const togglePick = (id) => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   // Iter 162 — sort + date filter + audible ping
-  const [sortBy, setSortBy] = useState("date");   // date | tier | nature
   const [pickedDate, setPickedDate] = useState("");
   const [audioOn, setAudioOn] = useState(true);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -692,7 +684,13 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
       const params = pickedDate
         ? `view=day&from_date=${pickedDate}&to_date=${pickedDate}`
         : `view=${view}`;
-      const r = await api.get(`/operations/sr-inbox?${params}`);
+      // Lite list for every source (fast), plus nearby-agent/weather intel for customer-made rows only.
+      const [r, full] = await Promise.all([
+        api.get(`/operations/sr-inbox?${params}&source=all&lite=true`),
+        api.get(`/operations/sr-inbox?${params}&source=customer`).catch(() => null),
+      ]);
+      const intel = new Map((full?.data?.days || []).flatMap(d => d.requests).map(x => [x.id, x]));
+      r.data.days = (r.data.days || []).map(d => ({ ...d, requests: d.requests.map(x => (intel.has(x.id) ? { ...x, ...intel.get(x.id) } : x)) }));
       setData(r.data);
       // Iter 162 — chime whenever a NEW customer-made SR arrives
       // between polls. Skip the first load (would ping for every
@@ -702,7 +700,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
       const firstLoad = seen.size === 0;
       for (const day of r.data.days || []) {
         for (const req of day.requests || []) {
-          if (!firstLoad && !seen.has(req.id) && req.status !== "COMPLETED") fresh.push(req);
+          if (!firstLoad && !seen.has(req.id) && req.status !== "COMPLETED" && req.source === "customer_app") fresh.push(req);
           seen.add(req.id);
         }
       }
@@ -727,13 +725,107 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     /* eslint-disable-next-line */
   }, [view, pickedDate, audioOn]);
 
+  const allRows = useMemo(() => (data?.days || []).flatMap(d => d.requests.map(r => ({ ...r, _day: d.date }))), [data]);
+  const split = (kind) => data && ({ ...data, days: data.days.map(d => ({ ...d, requests: d.requests.filter(r => (r.source === "customer_app") === (kind === "customer")) })) });
+  const custData = useMemo(() => split("customer"), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staffData = useMemo(() => split("staff"), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => applySrFilters(allRows, filters), [allRows, filters]);
+  const src = filters.source || "all";
+  const common = { loading, reload: load, filters, onAssign, onReschedule };
+  return (
+    <div className="mb-6 space-y-5" data-testid="sr-inbox-board">
+      <audio ref={audioRef} src="/sounds/sr-inbox-notify.mp3" preload="auto" data-testid="sr-inbox-chime-audio"/>
+      <section className="bg-white border border-[#E5E2D9] rounded-xl" data-testid="sr-inbox-topbar">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3] flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <User size={15} weight="duotone" color="#7A2E18"/>
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold">
+              SR filters · applies to lists and map
+            </div>
+            <div className="font-heading text-base text-[#1A1A1A]">
+              {data
+                ? `${data.open_requests ?? data.total_requests} open${data.total_requests > (data.open_requests ?? data.total_requests) ? ` + ${data.total_requests - data.open_requests} done` : ""} · ${data.active_agents} agents live · ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}`
+                : "Loading…"}
+              {loading && <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">refreshing…</span>}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => setAudioOn(v => !v)}
+                  data-testid="sr-inbox-audio-toggle"
+                  title={audioOn ? "Turn OFF new-SR chime" : "Turn ON new-SR chime"}
+                  className={`h-9 w-9 rounded-md border inline-flex items-center justify-center ${
+                    audioOn
+                      ? "bg-[#F0F7EE] border-[#B5D5AC] text-[#2D5A27]"
+                      : "bg-white border-[#E5E2D9] text-[#8A8780]"
+                  }`}>
+            {audioOn ? "🔔" : "🔕"}
+          </button>
+          <input type="date" value={pickedDate}
+                 onChange={e => setPickedDate(e.target.value)}
+                 data-testid="sr-inbox-date"
+                 title="View SR requests for a specific date"
+                 className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
+          <Link to="/operations/sr-alerts"
+                data-testid="sr-inbox-history-link"
+                title="Push Alert History — see cascades and response times"
+                className="h-9 px-2.5 rounded-md border border-[#E5E2D9] text-[11px] font-medium text-[#5C5A55] hover:bg-[#F7F6F2] inline-flex items-center gap-1">
+            <Bell size={12}/>History
+          </Link>
+          {pickedDate && (
+            <button onClick={() => setPickedDate("")}
+                    data-testid="sr-inbox-date-clear"
+                    className="h-9 px-2 rounded-md text-xs text-[#7A2E18] hover:bg-[#FBEBE5]">
+              clear
+            </button>
+          )}
+          {!pickedDate && (
+            <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden">
+              {["day", "week", "month"].map(v => (
+                <button key={v} onClick={() => setView(v)}
+                        data-testid={`sr-inbox-view-${v}`}
+                        className={`px-3 h-9 text-xs font-medium capitalize ${
+                          view === v
+                            ? "bg-[#7A2E18] text-white"
+                            : "bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
+                        }`}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
+        <div className="p-3">
+          {data && <SrInboxFilters rows={allRows} f={filters} setF={setFilters} shown={shown.length} onCsv={() => downloadSrCsv(shown)}/>}
+          {!data && loading && <div className="text-sm text-[#8A8780] italic p-4 text-center">Loading requests…</div>}
+        </div>
+      </section>
+      {src !== "staff" && <CustomerSrInbox kind="customer" data={custData} {...common}/>}
+      {src !== "customer" && <CustomerSrInbox kind="staff" data={staffData} {...common}/>}
+    </div>
+  );
+}
+
+function CustomerSrInbox({ kind, data, loading, reload: load, filters, onAssign, onReschedule }) {
+  const [compact, setCompact] = useState(true);
+  const [openIds, setOpenIds] = useState(() => new Set());
+  const [assignFor, setAssignFor] = useState(null);
+  const [rescheduleFor, setRescheduleFor] = useState(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
+  const togglePick = (id) => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const [sortBy, setSortBy] = useState("date");
+  const staffKind = kind === "staff";
+  const [limit, setLimit] = useState(60);
+
   // Iter 175 — Client-side sort. `date` keeps the per-day grouping;
   // `tier` and `nature` FLATTEN every request across the week into a
   // single virtual "day" so the highest-priority row is always at the
   // top (previously the sort only re-ordered within a single day, so
   // if two VVIPs were on different days the user couldn't see them
   // together).
-  const allRows = useMemo(() => (data?.days || []).flatMap(d => d.requests), [data]);
   const filteredData = useMemo(() => {
     if (!data) return null;
     const days = data.days.map(d => {
@@ -803,50 +895,33 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   const toggleCompact = () => { setOpenIds(new Set()); setCompact(v => !v); };
   const toggleOpen = (id) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (
-    <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
-             data-testid="sr-inbox">
-      <audio ref={audioRef} src="/sounds/sr-inbox-notify.mp3" preload="auto"
-              data-testid="sr-inbox-chime-audio"/>
+    <section className="bg-white border border-[#E5E2D9] rounded-xl"
+             data-testid={staffKind ? "sr-inbox-staff" : "sr-inbox"}>
       <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3] flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <User size={15} weight="duotone" color="#7A2E18"/>
+        <div className="flex items-center gap-2.5">
+          <span className={`w-9 h-9 rounded-lg grid place-items-center ${staffKind ? "bg-[#EEF3FB] text-[#0B2B66]" : "bg-[#FDECEC] text-[#E11D2A]"}`}><User size={18} weight="duotone"/></span>
           <div>
-            <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold">
-              Customer-made SR requests
-            </div>
-            <div className="font-heading text-base text-[#1A1A1A]">
-              {data
-                ? `${data.open_requests ?? data.total_requests} open${data.total_requests > (data.open_requests ?? data.total_requests) ? ` + ${data.total_requests - data.open_requests} done` : ""} · ${data.active_agents} agents live · ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}`
-                : "Loading…"}
-              {loading && <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">refreshing…</span>}
+            <div className="font-heading text-lg text-[#0B2B66]" data-testid={`sr-inbox-title-${kind}`}>{staffKind ? "Staff-made SR requests" : "Customer-made SR requests"}</div>
+            <div className="text-[13px] text-[#5C5A55]">
+              {data ? `${shownRows.length} shown · ${data.days.reduce((n, d) => n + d.requests.length, 0)} in ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}` : "Loading…"}
+              {loading && <span className="ml-2 text-[11px] text-[#8A8780] italic">refreshing…</span>}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {picked.size > 0 && (
-            <button onClick={() => setPicked(new Set())} data-testid="sr-inbox-clear-picked"
+            <button onClick={() => setPicked(new Set())} data-testid={`sr-inbox-clear-picked-${kind}`}
                     className="h-9 px-2 rounded-md border border-[#E5E2D9] text-xs hover:bg-[#F7F6F2]">Clear</button>
           )}
-          <button onClick={toggleCompact} data-testid="sr-inbox-expand-toggle"
-                  className="h-9 px-3 rounded-md border border-[#E5E2D9] text-xs font-semibold text-[#2D5A27] hover:bg-[#F0F7EE]">
+          <button onClick={toggleCompact} data-testid={`sr-inbox-expand-toggle-${kind}`}
+                  className="h-9 px-3 rounded-md border border-[#D6D3CB] text-xs font-semibold text-[#0B2B66] hover:border-[#0B2B66]">
             {compact ? "Expand view" : "Minimise list"}
           </button>
-          <button onClick={() => setPlannerOpen(true)} data-testid="sr-inbox-map-route"
-                  className="h-9 px-3 rounded-md bg-[#7A2E18] text-white text-xs font-semibold hover:bg-[#5F2312]">
-            {picked.size ? `Map & route · ${picked.size} selected` : "Map & route"}
+          <button onClick={() => setPlannerOpen(true)} data-testid={`sr-inbox-map-route-${kind}`}
+                  className="h-9 px-3 rounded-md bg-[#0B2B66] text-white text-xs font-semibold hover:bg-[#123A85]">
+            {picked.size ? `Map & route · ${picked.size} selected` : "Map view & route"}
           </button>
-          <button onClick={() => setAudioOn(v => !v)}
-                  data-testid="sr-inbox-audio-toggle"
-                  title={audioOn ? "Turn OFF new-SR chime" : "Turn ON new-SR chime"}
-                  className={`h-9 w-9 rounded-md border inline-flex items-center justify-center ${
-                    audioOn
-                      ? "bg-[#F0F7EE] border-[#B5D5AC] text-[#2D5A27]"
-                      : "bg-white border-[#E5E2D9] text-[#8A8780]"
-                  }`}>
-            {audioOn ? "🔔" : "🔕"}
-          </button>
-          <select value={sortBy} onChange={e => setSortBy(e.target.value)}
-                  data-testid="sr-inbox-sort"
+          <select value={sortBy} onChange={e => setSortBy(e.target.value)} data-testid={`sr-inbox-sort-${kind}`}
                   className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white">
             <option value="date">Sort · By date/slot</option>
             <option value="tier">Sort · VIP priority</option>
@@ -854,58 +929,21 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             <option value="delay_desc">Sort · Longest delay first</option>
             <option value="delay_asc">Sort · Shortest delay first</option>
           </select>
-          <input type="date" value={pickedDate}
-                 onChange={e => setPickedDate(e.target.value)}
-                 data-testid="sr-inbox-date"
-                 title="View SR requests for a specific date"
-                 className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
-          <Link to="/operations/sr-alerts"
-                data-testid="sr-inbox-history-link"
-                title="Push Alert History — see cascades and response times"
-                className="h-9 px-2.5 rounded-md border border-[#E5E2D9] text-[11px] font-medium text-[#5C5A55] hover:bg-[#F7F6F2] inline-flex items-center gap-1">
-            <Bell size={12}/>History
-          </Link>
-          {pickedDate && (
-            <button onClick={() => setPickedDate("")}
-                    data-testid="sr-inbox-date-clear"
-                    className="h-9 px-2 rounded-md text-xs text-[#7A2E18] hover:bg-[#FBEBE5]">
-              clear
-            </button>
-          )}
-          {!pickedDate && (
-            <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden">
-              {["day", "week", "month"].map(v => (
-                <button key={v} onClick={() => setView(v)}
-                        data-testid={`sr-inbox-view-${v}`}
-                        className={`px-3 h-9 text-xs font-medium capitalize ${
-                          view === v
-                            ? "bg-[#7A2E18] text-white"
-                            : "bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
-                        }`}>
-                  {v}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </header>
       <div className="p-3">
         {/* Iter 184 — Global live-agents radar. Sits above the day list
              so ops can search / dispatch without opening an SR. */}
         {!compact && <LiveAgentsRadar/>}
-        {data && data.total_requests > 0 && (
-          <SrInboxFilters rows={allRows} f={filters} setF={setFilters} shown={shownRows.length}
-                          onCsv={() => downloadSrCsv(shownRows)}/>
-        )}
-        {!data && loading && <div className="text-sm text-[#8A8780] italic p-6 text-center">Loading customer requests…</div>}
-        {data && data.total_requests === 0 && (
-          <div className="text-sm text-[#8A8780] italic p-6 text-center">
-            No customer-created service requests in this window.
+        {!data && loading && <div className="text-sm text-[#8A8780] italic p-6 text-center">Loading requests…</div>}
+        {data && shownRows.length === 0 && (
+          <div className="text-sm text-[#8A8780] italic p-6 text-center" data-testid={`sr-inbox-empty-${kind}`}>
+            No {staffKind ? "staff" : "customer"}-made service requests match these filters.
           </div>
         )}
-        {data && data.total_requests > 0 && compact && (
+        {data && shownRows.length > 0 && compact && (
           <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded" data-testid="sr-inbox-compact-list">
-            {shownRows.map(r => openIds.has(r.id) ? (
+            {shownRows.slice(0, limit).map(r => openIds.has(r.id) ? (
               <div key={r.id} className="bg-[#FBFAF7]" data-testid={`sr-inbox-expanded-${r.id}`}>
                 {r.status === "COMPLETED" ? <CompletedSrRow r={r}/> : (
                   <SrInboxRow r={r} showDate picked={picked.has(r.id)} onPick={() => togglePick(r.id)}
@@ -915,10 +953,13 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
                         className="w-full text-[10px] font-semibold text-[#2D5A27] py-1 border-t border-[#F0ECE3] hover:bg-[#F0F7EE]">Minimise</button>
               </div>
             ) : <CompactSrRow key={r.id} r={r} onOpen={() => toggleOpen(r.id)}/>)}
-            {shownRows.length === 0 && <div className="text-xs text-[#8A8780] italic p-4 text-center">No requests match these filters.</div>}
+            {shownRows.length > limit && (
+              <button onClick={() => setLimit(l => l + 100)} data-testid={`sr-inbox-more-${kind}`}
+                      className="w-full py-2.5 text-sm font-semibold text-[#0B2B66] hover:bg-[#F4F6FB]">Show more ({shownRows.length - limit} left)</button>
+            )}
           </div>
         )}
-        {data && data.total_requests > 0 && !compact && (
+        {data && shownRows.length > 0 && !compact && (
           <div className="space-y-3">
             {sortedDays.filter(d => d.total_count > 0).map(day => (
               <SrInboxDay key={day.date} day={day} picked={picked} onPick={togglePick}
@@ -937,7 +978,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
                        onDone={() => { setAssignFor(null); load(); onAssign?.(); }}/>
       )}
       {plannerOpen && (
-        <SrRoutePlanner onClose={() => setPlannerOpen(false)} initialSelected={picked}
+        <SrRoutePlanner onClose={() => setPlannerOpen(false)} initialSelected={picked} sharedFilters={filters} initialSource={kind}
                         initialRange={data ? { from: data.from_date, to: data.to_date } : null}
                         onDone={() => { setPicked(new Set()); load(); onAssign?.(); }}/>
       )}

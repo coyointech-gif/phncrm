@@ -11,7 +11,7 @@ import {
   Receipt, FileText, Copy, User, Stack, Wallet, Info, Path, Lightning, Tag,
 } from "@phosphor-icons/react";
 import { SrStatusPill, PriorityPill } from "../../components/sr/SrTone";
-import { Card, KV, SrStepper, SrTimeline, nextActionText } from "../../components/sr/SrDetailParts";
+import { Card, KV, SrStepper, SrTimeline, nextActionText, CustomerOtherSrs } from "../../components/sr/SrDetailParts";
 import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
 import { dmy } from "../../lib/dates";
 
@@ -334,6 +334,7 @@ export default function ServiceRequestDetail() {
             </div>
           )}
 
+            <CustomerOtherSrs api={api} customerId={r.customer_id} currentId={r.id} Link={Link} dmy={dmy} StatusPill={SrStatusPill}/>
             <SrTimeline events={r.events}/>
           </div>
 

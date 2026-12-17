@@ -19,7 +19,7 @@ export const vehicleLabel = (r) => {
 };
 export const EMPTY_FILTERS = {
   weekdays: [], package: "", prepaid: "", vehicle: "", district: "", lsgd: "", zone: "",
-  pending: false, fieldStaff: "", officeStaff: "", status: "open", delay: "", q: "",
+  pending: false, fieldStaff: "", officeStaff: "", status: "open", delay: "", q: "", source: "all",
 };
 
 const srDay = (r) => {
@@ -41,7 +41,8 @@ export function matchCustomerQ(r, q) {
 
 export function applySrFilters(rows, f) {
   return rows.filter((r) =>
-    (!f.weekdays.length || f.weekdays.includes(srDay(r)))
+    (!f.source || f.source === "all" || (f.source === "customer") === (r.source === "customer_app"))
+    && (!f.weekdays.length || f.weekdays.includes(srDay(r)))
     && (!f.package || r.package_id === f.package)
     && (!f.prepaid || (f.prepaid === "yes" ? r.prepaid : !r.prepaid))
     && (!f.vehicle || (f.vehicle === "none" ? r.vehicle_access === false : vehicleKey(r.vehicle_type) === f.vehicle))
@@ -85,7 +86,7 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
     os: opts(rows, "responsible_office_staff_id", "responsible_office_staff_name"),
     veh: [...new Set(rows.map((r) => vehicleKey(r.vehicle_type)).filter(Boolean))].map((k) => [k, k.replace("_wheeler", "-wheeler")]),
   }), [rows, f.district]);
-  const active = Object.entries(f).some(([k, v]) => (Array.isArray(v) ? v.length : v) && k);
+  const active = Object.entries(f).some(([k, v]) => (Array.isArray(v) ? v.length : v) && v !== EMPTY_FILTERS[k]);
   return (
     <div className="mb-3 p-2.5 rounded-md border border-[#E5E2D9] bg-[#FAFAF7] space-y-2" data-testid="sr-inbox-filters">
       <input value={f.q} onChange={(e) => set("q")(e.target.value)} data-testid="sr-inbox-search"
@@ -114,6 +115,12 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
+        <select value={f.source || "all"} onChange={(e) => set("source")(e.target.value)} data-testid="sr-filter-source"
+                className="h-8 px-2 border-2 border-[#0B2B66] rounded-md text-[12px] font-semibold text-[#0B2B66] bg-white">
+          <option value="all">All SR lists</option>
+          <option value="customer">Customer-made SRs</option>
+          <option value="staff">Staff-made SRs</option>
+        </select>
         <Sel value={f.status} onChange={set("status")} label="All statuses" testid="sr-filter-status"
              items={[["open", "Open (not finished)"], ["NEW", "New"], ["SCHEDULED", "Scheduled"], ["IN_PROGRESS", "In progress"], ["COMPLETED", "Completed"], ["CANCELLED", "Cancelled"]]}/>
         <Sel value={f.package} onChange={set("package")} label="All packages" items={o.pkg} testid="sr-filter-package"/>

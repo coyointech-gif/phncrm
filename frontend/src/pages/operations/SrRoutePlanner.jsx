@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { LIGHT_TILES } from "../../lib/mapStyle";
 import { MapContainer, TileLayer, CircleMarker, Circle, Marker, Polyline, Tooltip, useMapEvents, useMap } from "react-leaflet";
+import { applySrFilters } from "./SrInboxFilters";
 import { PlannerFilterBar, applyPlannerFilters, EMPTY_PF, RadiusPicker, BulkActionBar } from "./SrPlannerTools";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -36,14 +37,17 @@ function FitTo({ pts }) {
   return null;
 }
 
-function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle, circle }) {
+const GOOGLE = { road: "https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", hybrid: "https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}" };
+
+function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle, circle, tiles = "leaflet" }) {
   const located = reqs.filter(r => r.customer_location);
   const fitPts = plan ? plan.stops.map(s => [s.lat, s.lng]).concat(start ? [[start.lat, start.lng]] : [])
     : located.map(r => [r.customer_location.lat, r.customer_location.lng]);
   return (
     <MapContainer center={[10.52, 76.21]} zoom={11} className="h-full w-full rounded-md"
                   style={{ cursor: picking ? "crosshair" : undefined }}>
-      <TileLayer url={LIGHT_TILES} attribution="&copy; OpenStreetMap"/>
+      {tiles === "leaflet" ? <TileLayer key="osm" url={LIGHT_TILES} attribution="&copy; OpenStreetMap"/>
+        : <TileLayer key={tiles} url={GOOGLE[tiles]} subdomains={["mt0", "mt1", "mt2", "mt3"]} maxZoom={20} attribution="Map data &copy; Google"/>}
       <FitTo pts={fitPts}/>
       {picking && <MapClicks onPick={onPick}/>}
       {plan && <Polyline positions={plan.geometry} pathOptions={{ color: "#2D5A27", weight: 5, opacity: 0.8 }}/>}
@@ -180,7 +184,7 @@ function PlanResult({ plan, needsReason, reason, setReason, busy, onSchedule }) 
   );
 }
 
-export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange }) {
+export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange, sharedFilters, initialSource }) {
   const [range, setRange] = useState(initialRange?.from ? initialRange : { from: todayIso(), to: weekEnd() });
   const [reqs, setReqs] = useState([]);
   const [selected, setSelected] = useState(() => new Set(initialSelected || []));
@@ -197,14 +201,16 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
   const [plan, setPlan] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pf, setPf] = useState(EMPTY_PF);
+  const [pf, setPf] = useState(() => ({ ...EMPTY_PF, source: sharedFilters?.source && sharedFilters.source !== "all" ? sharedFilters.source : (initialSource || EMPTY_PF.source) }));
+  const [useShared, setUseShared] = useState(!!sharedFilters);
+  const [tiles, setTiles] = useState("leaflet");
   const [radius, setRadius] = useState({ customerId: "", km: "1" });
   const [circle, setCircle] = useState(null);
 
   const loadReqs = () => api.get(`/operations/sr-inbox?lite=true&include_completed=false&source=${pf.source}&from_date=${range.from}&to_date=${range.to}`)
     .then(r => setReqs((r.data.days || []).flatMap(d => d.requests)))
     .catch(e => toast.error(formatApiError(e)));
-  const shownReqs = useMemo(() => applyPlannerFilters(reqs, pf), [reqs, pf]);
+  const shownReqs = useMemo(() => { const base = applyPlannerFilters(reqs, pf); return useShared && sharedFilters ? applySrFilters(base, { ...sharedFilters, source: "all", status: "" }) : base; }, [reqs, pf, useShared, sharedFilters]);
   useEffect(() => {
     if (!reqs.length) return;
     const vis = new Set(shownReqs.map(r => r.id));
@@ -282,6 +288,21 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
           <button onClick={onClose} data-testid="srp-close" className="h-8 w-8 rounded-md hover:bg-[#F7F6F2] inline-flex items-center justify-center"><X size={16}/></button>
         </header>
         <PlannerFilterBar rows={reqs} staff={staff} f={pf} setF={setPf}/>
+        <div className="px-4 py-2 border-b border-[#E5E2D9] flex flex-wrap items-center gap-3 text-xs bg-[#FAFAF7]" data-testid="srp-shared-bar">
+          {sharedFilters && (
+            <label className="inline-flex items-center gap-1.5 font-medium text-[#0B2B66]">
+              <input type="checkbox" checked={useShared} onChange={(e) => setUseShared(e.target.checked)} className="accent-[#E11D2A]" data-testid="srp-use-list-filters"/>
+              Use the same filters as the SR list
+            </label>
+          )}
+          <span className="text-[#5C5A55]">{shownReqs.length} on map</span>
+          <div className="ml-auto inline-flex rounded-md border border-[#D6D3CB] overflow-hidden" data-testid="srp-tiles">
+            {[["leaflet", "Leaflet map"], ["road", "Google map"], ["hybrid", "Google satellite"]].map(([k, l]) => (
+              <button key={k} onClick={() => setTiles(k)} data-testid={`srp-tiles-${k}`}
+                      className={`h-8 px-3 font-semibold ${tiles === k ? "bg-[#0B2B66] text-white" : "bg-white text-[#4B4A46] hover:bg-[#F4F3EF]"}`}>{l}</button>
+            ))}
+          </div>
+        </div>
         <div className="flex-1 min-h-0 grid lg:grid-cols-[360px_1fr]">
           <aside className="p-3 space-y-3 overflow-y-auto border-r border-[#E5E2D9]">
             <div className="grid grid-cols-2 gap-2 text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
@@ -310,7 +331,7 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
           </aside>
           <div className="flex flex-col min-h-0">
             <div className="p-3 flex-1 min-h-[420px]" data-testid="srp-map">
-              <PlannerMap reqs={shownReqs} selected={selected} start={start} plan={plan} picking={mode === "pick"}
+              <PlannerMap tiles={tiles} reqs={shownReqs} selected={selected} start={start} plan={plan} picking={mode === "pick"}
                           onPick={setPickPt} onToggle={toggle} circle={circle}/>
             </div>
             <BulkActionBar ids={bulkIds} etas={bulkEtas} staff={staff}
