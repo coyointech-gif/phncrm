@@ -943,7 +943,7 @@ function CustomerSrInbox({ kind, data, loading, reload: load, filters, onAssign,
         )}
         {data && shownRows.length > 0 && compact && (
           <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded" data-testid="sr-inbox-compact-list">
-            {shownRows.slice(0, limit).map(r => openIds.has(r.id) ? (
+            {(sortBy === "date" ? shownRows : sortedDays.flatMap(d => d.requests)).slice(0, limit).map(r => openIds.has(r.id) ? (
               <div key={r.id} className="bg-[#FBFAF7]" data-testid={`sr-inbox-expanded-${r.id}`}>
                 {r.status === "COMPLETED" ? <CompletedSrRow r={r}/> : (
                   <SrInboxRow r={r} showDate picked={picked.has(r.id)} onPick={() => togglePick(r.id)}
@@ -997,7 +997,7 @@ function CompactSrRow({ r, onOpen }) {
     <div className={`flex items-center gap-3 pl-2 pr-3 py-2 text-[13px] border-l-4 ${srTone(r).row} ${done ? "opacity-60" : ""}`} data-testid={`sr-inbox-compact-${r.id}`}>
       <span className="font-mono text-xs font-semibold text-[#0B2B66] w-24 shrink-0">{r.request_no}</span>
       <span className="text-xs text-[#5C5A55] w-28 shrink-0 truncate">{r.package_name || r.service_category}</span>
-      <span className="font-medium text-[#1A1A1A] truncate min-w-0 flex-1">{r.customer_name}</span>
+      <span className="font-medium text-[#1A1A1A] truncate min-w-0 flex-1">{r.customer_name || <span className="text-[#8A8780] italic">Unknown customer</span>}</span>
       <span className="text-xs text-[#5C5A55] w-24 shrink-0">{dmy(r.scheduled_date || r.preferred_date) || ""}</span>
       <SrStatusPill r={r} testid={`sr-inbox-compact-status-${r.id}`}/>
       <DelayChip info={r.service_delay} faded={done} testid={`sr-inbox-compact-delay-${r.id}`}/>

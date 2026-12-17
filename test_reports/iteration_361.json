@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 361 tested gzip, the split SR inbox (customer-made and staff-made lists with a shared source filter), the map planner synced to the list filters with Leaflet/Google tiles, the 'other SRs' card on SR detail, the dashboard localStorage cache and the main SR list regression. Backend: 8 of 9 pytest checks passed. The 1 failure is a test artefact: Cloudflare re-gzips at the edge even though the backend skips responses with Accept: text/event-stream (checked on :8001). Gzip shrinks GET /api/service-requests from 2.78MB to 207KB. sr-inbox returns 'source' on every row, and all = customer ∪ staff (1360 = 2 + 1358). source=all&lite=true takes about 0.5s. Frontend: the top-bar and filter layout, section order, source toggle, shared filters (search/district/status), staff 'Show more' paging (60→160), expand/assign modal, planner with srp-use-list-filters checked by default, tile switching (OSM → mt*.google.com lyrs=m / lyrs=y, tiles load), the SR detail other-SRs card (92 rows, open first, self excluded, links navigate, hidden when the customer has a single SR), the dashboard cache (rx_cache: keys shown instantly on reload while /dashboard/kpis was delayed 6s), logout clearing the cache, and the main list KPIs/tabs/mini/detailed all work. Found 2 bugs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/operations/sr-inbox?include_completed=false (used by SrRoutePlanner)", "issue": "DELETED SRs leak into the planner. When include_completed=false, q.update(open_q) overwrites q['status']={'$ne':'DELETED'} with {'$nin':[COMPLETED,CANCELLED,REJECTED]}, and the in-memory guard doesn't exclude DELETED either. Repro: the list search 'manju' shows 29 staff SRs while the map shows 30; the extra one is SR2600729 with status DELETED. Fix: add 'DELETED' to the open_q $nin and to the guard tuple."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerSrInbox (minimised/compact mode, the default)", "issue": "The sort dropdown has no effect in compact mode. The compact list renders shownRows (filteredData) instead of the sorted list; sortedDays is only used in the expanded view. Verified: changing sr-inbox-sort-staff to 'tier' or 'delay_desc' leaves the row order unchanged even though VVIP rows exist.", "selector": "[data-testid=sr-inbox-sort-staff], [data-testid=sr-inbox-sort-customer]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Map view synced with list filters", "issue": "SrRoutePlanner applies the shared filters with status:'' so the list's status filter (e.g. Scheduled) is ignored on the map, and the map can show more SRs than the list. Pass the status through, or document the difference.", "affected_selectors": ["srp-use-list-filters", "sr-filter-status"]}
+    ],
+    "design_issues": [
+      {"screen": "SR inbox filters", "issues": ["The district dropdown shows raw ID stubs ('316bb2', '5598f0', '92aaa3', 'a31314') because district_name doesn't resolve for those ids (they are not in locations/zones/health_zones)."]},
+      {"screen": "Staff-made SR list", "issues": ["622 of 1360 rows this week show a blank customer name. Their customer_id points to customers that no longer exist and the SR has no customer_name. These look like orphaned or bulk-created SRs from 2026-12-12 and are a data issue, but the UI could show 'Unknown customer'."]},
+      {"screen": "SR detail · other requests card", "issues": ["Only 12 of 92 SRs are shown, with no 'view all' link. Data contains duplicate request_no values for one customer (SR2600726, SR2601562, SR2601563), so the same number appears twice in the card."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter361_gzip_srinbox.py", "/app/test_reports/pytest/iter361.xml"],
+  "action_items": [
+    "sr_inbox_routes.py: include 'DELETED' in open_q status $nin and in the in-memory guard so the planner (include_completed=false) never shows deleted SRs",
+    "ServiceRequestList.jsx CustomerSrInbox: apply sortBy to the compact list (e.g. render sortedDays.flatMap(d=>d.requests) in compact mode)",
+    "SrRoutePlanner: forward the list status filter to applySrFilters, or at least the non-'open' statuses",
+    "Resolve district names for district_id values missing from the lookup collections, or hide the raw id stubs",
+    "Optional: fallback label for SR rows whose customer is missing; investigate duplicate request_no generation"
+  ],
+  "critical_code_review_comments": [
+    "_SmartGZip skips any path containing 'stream' (substring), which could also skip compression on non-SSE JSON routes whose path contains that word. No real SSE routes exist in the backend today (the only text/event-stream reference is in server.py).",
+    "SrInboxBoard polls 2 requests every 60s (all-lite plus the full customer request); fine for now.",
+    "The expanded (non-compact) view renders every row (~1358 staff SRs this week) as a heavy SrInboxRow with no pagination, so it may be slow; consider applying the limit there too.",
+    "ServiceRequestList.jsx is 1872 lines; it should be split (SrInboxBoard/CustomerSrInbox/SrInboxRow into their own files).",
+    "swr.js scopes cache keys by the last 16 characters of the JWT, so every new login starts with an empty cache (acceptable). The 401 interceptor in api.js removes the token but does not call clearCache(); stale rx_cache entries remain after a forced logout (they are unreachable because the scope changes, but they still take up storage)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter361_gzip_srinbox.py"],
+  "success_rate": {"backend": "89% (8/9; the 1 failure is a Cloudflare edge-gzip artefact)", "frontend": "~90% (sort-in-compact bug, map status mismatch)"},
+  "seed_data_creation": "None. No records created or modified; the assign modal was opened and cancelled, no WhatsApp sent.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: python3 /app/memory/mktoks.py → /root/sa_tok.txt, set localStorage rescigo_token. sr-inbox response shape: days[].requests[]. Customer 8769131f-db26-4a8c-b8e3-564634ef5e17 (manju nath s) has 93 SRs. The public URL always shows content-encoding gzip because of Cloudflare; check the backend gzip bypass on localhost:8001."
+}

@@ -435,7 +435,7 @@ async def sr_inbox(
     # the tenant has a lot of already-billed customer SRs. We keep the
     # in-memory guard below as a defensive net.
     open_q = {"invoice_id": {"$in": [None, ""]}, "invoice_no": {"$in": [None, ""]},
-              "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}}
+              "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED", "DELETED"]}}
     if include_completed:
         q["$or"].append({"status": "COMPLETED", "completed_at": {
             "$gte": from_date, "$lt": (datetime.fromisoformat(to_date) + timedelta(days=1)).date().isoformat()}})
@@ -454,7 +454,7 @@ async def sr_inbox(
         sr for sr in srs
         if sr.get("status") == "COMPLETED" and include_completed
         or (not sr.get("invoice_id") and not sr.get("invoice_no")
-            and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED"))
+            and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED", "DELETED"))
     ]
     await attach_sr_payments(tid, srs)
     # ─── 2. Prefetch customers + agents (one Mongo hit each) ────────

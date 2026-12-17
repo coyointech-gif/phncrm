@@ -210,7 +210,7 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange,
   const loadReqs = () => api.get(`/operations/sr-inbox?lite=true&include_completed=false&source=${pf.source}&from_date=${range.from}&to_date=${range.to}`)
     .then(r => setReqs((r.data.days || []).flatMap(d => d.requests)))
     .catch(e => toast.error(formatApiError(e)));
-  const shownReqs = useMemo(() => { const base = applyPlannerFilters(reqs, pf); return useShared && sharedFilters ? applySrFilters(base, { ...sharedFilters, source: "all", status: "" }) : base; }, [reqs, pf, useShared, sharedFilters]);
+  const shownReqs = useMemo(() => { const base = applyPlannerFilters(reqs, pf); return useShared && sharedFilters ? applySrFilters(base, { ...sharedFilters, source: "all", status: sharedFilters.status === "COMPLETED" || sharedFilters.status === "CANCELLED" ? "" : sharedFilters.status }) : base; }, [reqs, pf, useShared, sharedFilters]);
   useEffect(() => {
     if (!reqs.length) return;
     const vis = new Set(shownReqs.map(r => r.id));

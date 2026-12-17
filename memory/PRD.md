@@ -14112,3 +14112,12 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - SR list: KPI cards, tabs with counts, minimize (default) / detailed table, colour legend (components/sr/SrTone.jsx, SrListParts.jsx).
 - SR detail: header pills, stepper, customer/service/payment cards, assignment, timeline filters, Next action, location, additional info, larger text (components/sr/SrDetailParts.jsx).
 - Data note: 643 preview customers point to deleted packages → shown as pending.
+
+## 2026-12-18 — SR board split + speed (preview only)
+- Backend gzip (_SmartGZip in server.py, skips SSE/stream paths): /service-requests 2.78MB → 207KB.
+- Dashboard + KPI calls use lib/swr.js cachedGet (localStorage stale-while-revalidate, cleared on logout).
+- Ops → Service Requests: SrInboxBoard top filter (Source All/Customer/Staff + shared filters) → Customer-made list → Staff-made list (lite fetch + customer intel merge; Show more paging; sort works in compact).
+- Map view & route uses the same list filters (toggle) and Leaflet / Google map / Google satellite tiles.
+- SR detail: "This customer's other requests" card.
+- sr-inbox excludes DELETED in planner mode.
+- Data notes: 622 orphan staff SRs without customer; duplicate request_no values exist for one customer.

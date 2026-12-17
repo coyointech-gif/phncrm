@@ -111,6 +111,7 @@ export const nextActionText = (r) => ({
 /** Other service requests of the same customer (open ones first). */
 export const CustomerOtherSrs = ({ api, customerId, currentId, Link, dmy, StatusPill }) => {
   const [rows, setRows] = useState(null);
+  const [all, setAll] = useState(false);
   React.useEffect(() => {
     if (!customerId) return;
     api.get("/service-requests", { params: { customer_id: customerId, prepaid_first: false } })
@@ -119,7 +120,7 @@ export const CustomerOtherSrs = ({ api, customerId, currentId, Link, dmy, Status
   }, [customerId, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!rows || rows.length === 0) return null;
   const open = rows.filter((r) => !["COMPLETED", "CANCELLED", "REJECTED", "DELETED"].includes(r.status));
-  const list = [...open, ...rows.filter((r) => !open.includes(r))].slice(0, 12);
+  const list = [...open, ...rows.filter((r) => !open.includes(r))].slice(0, all ? 200 : 12);
   return (
     <Card title={`This customer's other requests (${rows.length})`} Icon={FileText} testid="sr-customer-other-srs"
       action={open.length > 0 && <span className="text-xs font-semibold px-2 py-1 rounded-md bg-[#FFF4D6] text-[#8A5A00]" data-testid="sr-other-open-count">{open.length} open</span>}>
@@ -134,6 +135,10 @@ export const CustomerOtherSrs = ({ api, customerId, currentId, Link, dmy, Status
           </Link>
         ))}
       </div>
+      {rows.length > 12 && (
+        <button onClick={() => setAll((v) => !v)} data-testid="sr-other-toggle-all"
+          className="mt-2 text-sm font-semibold text-[#0B2B66] hover:underline">{all ? "Show fewer" : `Show all ${rows.length}`}</button>
+      )}
     </Card>
   );
 };

@@ -59,7 +59,7 @@ export function applySrFilters(rows, f) {
 
 const opts = (rows, id, name) => {
   const m = new Map();
-  rows.forEach((r) => { if (r[id]) m.set(r[id], r[name] || r[id].slice(0, 6)); });
+  rows.forEach((r) => { if (r[id] && r[name]) m.set(r[id], r[name]); });
   return [...m.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
 };
 
