@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { locationsRes, safe } from "../../lib/locations";
+import BlockBookings from "./BlockBookings";
 import { toast } from "sonner";
 import { Plus, Trash, Clock, Calendar, X } from "@phosphor-icons/react";
 
@@ -171,6 +172,7 @@ export default function Schedules() {
         {[
           { key: "schedules", label: "Pickup Schedules" },
           { key: "holidays",  label: `Holidays (${holidays.length})` },
+          { key: "blocks",    label: "Block Bookings" },
         ].map(t => (
           <button key={t.key} data-testid={`tab-${t.key}`}
                   onClick={() => setTab(t.key)}
@@ -179,6 +181,8 @@ export default function Schedules() {
           </button>
         ))}
       </div>
+
+      {tab === "blocks" && <BlockBookings locations={locations} zones={zones}/>}
 
       {tab === "schedules" && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

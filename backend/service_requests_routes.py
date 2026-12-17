@@ -225,6 +225,7 @@ class ServiceRequestIn(BaseModel):
     extra_charge_ids: List[str] = Field(default_factory=list)
     source: str = "admin"
     override_date: bool = False  # admin-only override of system schedule
+    override_booking_limit: bool = False
     # Iter 243 · Gig-partner marketplace
     allow_partners: Optional[bool] = None   # None → use tenant default
     is_urgent: bool = False                  # medical / urgent (gig dispatch)
@@ -531,6 +532,8 @@ async def create_request(body: ServiceRequestIn,
                 f"{preferred_date} is a holiday for this customer's area. "
                 "Pick a different date, or admin can pass override_date=true to force.",
             )
+    from booking_rules_routes import check_booking
+    booking_override = await check_booking(tid, body.customer_id, preferred_date, staff=True, override=body.override_booking_limit)
 
     cfg = await _sla_cfg(tid)
     now = _utcnow()
@@ -600,6 +603,7 @@ async def create_request(body: ServiceRequestIn,
         "package_changed": pkg_changed,
         "package_change_reason": change_reason if pkg_changed else None,
         "source": body.source if body.source in SOURCES else "admin",
+        "booking_override": booking_override,
         "status": "NEW",
         "quote_amount": None, "quote_notes": None,
         "quote_valid_until": None,

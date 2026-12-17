@@ -1,120 +1,82 @@
-# Rescigo Health — WhatsApp CRM
+# Block Bookings: Booking Limits and Gentle Urgency Messages
 
-A WhatsApp inbox and broadcast centre inside the Superadmin and Office Staff dashboards. Staff read and reply to WhatsApp messages without leaving the app, and every reply shows who sent it.
-Invoices, pickup details, due reminders and prescription/lab-report alerts go out automatically when the superadmin turns them on. Broadcasts can reach any filtered group of customers or partners.
+A new **Block Bookings** tab in Master Control → Collection Schedule, next to Holidays. Admins can close all or part of a day's bookings for chosen areas with their own message. They can also set a daily booking limit that shows polite "slots filling" messages as the day fills up.
 
 ## Who it's for
-- **Superadmin:**
-  - Sees everything.
-  - Turns automatic WhatsApp on or off, overall and per message type.
-  - Edits message wording.
-  - Approves broadcasts before they go out.
-- **Office staff:** see and reply to all WhatsApp chats, send invoices and other documents, and create broadcasts (sent only after superadmin approval).
-- **Customers and partners:** receive messages on WhatsApp and reply. Their replies land in the inbox.
+- **Superadmin and office admins** set up blocks and limits per area and date.
+- **Customers** booking a service request in the app see the message under the date they pick.
+- **Office and field staff** creating service requests for customers see the same message, plus a warning when a day is full.
 
 ## Core features and experience
 
-### 1. WhatsApp Inbox (Superadmin + Office Staff)
-- A chat list on the left (unread, open, closed, search by name, phone or MR number) and the conversation on the right.
-- **Every outgoing message shows the staff member's name and time**, for example "Replied by Anjali · 10:42 AM". Automatic messages are labelled "Auto".
-- A customer side panel, taken from existing records: customer ID or MR number, plan, address and ward, due amount, recent invoices, upcoming pickups or collections, and prescriptions and lab reports.
-- **Quick actions inside the chat:**
-  - Send invoice (PDF and pay link)
-  - Send pickup details
-  - Send prescription or lab report
-  - Send payment link for the due amount
-  - Use a saved quick reply
-  - Raise a complaint ticket
-- **Partner chats** (doctors, pharmacies, labs) show the partner panel instead: settlements due and recent orders.
-- A new message shows an unread badge in the sidebar and plays a sound.
-- Unknown numbers can be linked to an existing customer or partner. A number that isn't anyone yet can be saved as a new CRM lead.
+### 1. Block booking (like a holiday, with your own message)
+- **Area:** State → District → LSGD → Health zone → Wards. Every level is set to "Select all" by default, and you can narrow it down.
+- **Dates:** tick several single dates on a calendar. "Add another date" adds more.
+- **Message:** default "All slots booked", and you can edit it. For example: 22/12/2026 – "Service slots booked".
+- **Block %:** default 100%.
+  - 100% means no bookings that day.
+  - Below 100% closes that share of the day's slots. For example, 50% with a limit of 20 means only 10 bookings are accepted. When those are used up, the message shows.
+- Each block can be switched on or off, edited, or removed. A list shows every block with its area, dates, message, % and status.
 
-### 2. Broadcasts (under CRM)
-- **Step 1: pick an audience.**
-  - **Customers** or **Partners** (by partner type: doctor, pharmacy, lab and others).
-  - Or hand-pick individual people.
-- **Step 2: filter, combining any of these:**
-  - **Plan:** subscription or plan type, active or expired.
-  - **Location:** State, District, Local body (LSGD), Health Zone, Ward.
-  - **Payment dues:** has dues, due above an amount, overdue more than N days.
-- **Step 3: pick a message template, fill in the variables, attach a file (optional) and preview it.** The recipient count is shown live as filters change.
-- **Step 4: send now or schedule.**
-  - Office staff submit it as **"Waiting for approval"**.
-  - The superadmin approves or rejects it, with a reason.
-  - Broadcasts the superadmin creates go out directly.
-- A delivery report for each broadcast: sent, delivered, read, failed and replied, with each person's status. Replies land in the inbox.
-- People who reply STOP are automatically left out of every future broadcast.
+### 2. Floating booking limit (urgency messages)
+- **Area:** the same State → Wards picker, "Select all" by default.
+- **Dates:** several single dates.
+- **Maximum bookings allowed:** default 20 per date for the chosen area.
+- **Count:** service requests made by customers in the app plus those made by staff. The card shows both numbers and the total. For example: "Customer 9 · Staff 5 · 14 of 20".
+- **Messages by how full the day is.** Each message can be edited:
 
-### 3. Automatic messages (Superadmin control panel)
-- **Auto-WhatsApp: a master switch.** When it is off, nothing goes out automatically.
-- A switch for each message, so each can be on or off on its own:
-  1. **New invoice:** invoice PDF, amount and pay link, sent when an invoice is created.
-  2. **Pickup / collection scheduled:** date, time slot, staff name and address, sent when a pickup is scheduled or changed.
-  3. **Payment due reminders:** sent N days before the due date, on the due date and every N days after. The superadmin sets N.
-  4. **Prescription / lab report ready:** a document link, sent when a doctor finalises a prescription or a lab uploads a report.
-- **Customize the message:**
-  - The superadmin picks which approved template each event uses and maps its blanks to app data (customer name, invoice number, amount, pickup date and others).
-  - A live preview shows the final message.
-  - A send-a-test button sends it to any number.
-- **Per-customer opt-out:** staff can stop automatic WhatsApp for a single customer from their profile.
-- **Message log:** every automatic message with its status, and the reason for any failure.
+| Booked | Default message |
+|---|---|
+| Under 20% | No message |
+| 20–49% | "Slots are filling fast" |
+| 50–69% | "Only limited slots left" |
+| 70% and above | "Last few slots left — book soon" |
+| Only 1–2 slots actually left | "Only 1–2 slots left" |
+| 100% | "All slots booked for this date" |
 
-### 4. Paying from WhatsApp
-- Invoice and due messages carry the app's **existing payment link**. One tap opens the existing payment page, where the customer can pay by UPI, card or other methods.
-- Once paid, the invoice is marked paid automatically through the existing payment flow. A thank-you note appears in the chat thread.
-- Partner settlement messages carry the statement PDF only. Partners don't pay through WhatsApp.
+- **When the limit is reached:**
+  - Customers cannot book that date.
+  - Staff can still book. They see a clear warning and must confirm, and that booking is marked as an override.
 
-### 5. WhatsApp Dashboard
-- Today's messages in and out, unread chats and average first-reply time.
-- **Replies per staff member.**
-- Automatic messages sent, failed and opted-out.
-- Broadcasts waiting for approval.
-
-### 6. Settings (Superadmin)
-- Connect the 2Factor WhatsApp number: WABA ID, Phone Number ID and the API key, entered through a secure key card.
-- Connection test and the incoming-message (webhook) address to give to 2Factor.
-- The list of approved templates: name, language, category and its blanks.
+### 3. What customers and staff see when booking
+- The message appears right under the selected date, in a soft, friendly style. It is never alarming or blaming.
+- If a date is blocked or full, customers also see the **next 3 open dates** as one-tap chips that move the booking to that date.
+- Staff see the same message plus the customer/staff counts for that area and date.
 
 ## User flow
-1. The superadmin connects WhatsApp in Settings, adds the approved templates and switches on the automatic messages wanted.
-2. An office staff member creates an invoice. The customer gets the invoice and pay link on WhatsApp, pays, and the invoice turns paid.
-3. The customer replies "When is my pickup?". The chat lights up in the inbox, and any office staff member opens it.
-4. The staff member taps "Send pickup details", and the reply shows their name.
-5. To remind everyone in Ward 12 with dues over ₹500, staff filter by Ward and Dues, choose the reminder template and submit it.
-6. The superadmin sees "1 broadcast waiting", previews it, approves it, and it goes out. The report shows delivery, read and replies.
+1. An admin opens Master Control → Collection Schedule → **Block Bookings**.
+2. They choose **Block booking** or **Booking limit** and press **New**.
+3. They pick the area (all selected by default), tick the dates and type or keep the message. They set the block % or the maximum bookings, then save.
+4. A customer picks a date in the service request form and sees the message for that date. If the date is closed, they tap one of the next 3 open dates.
+5. Staff booking for a customer see the message and counts. On a full day they confirm an override.
+6. Admins watch live counts on each limit card and edit messages or limits at any time.
 
 ## UI/UX feel
-- Inside the existing Rescigo dashboards, with the same logo, red, navy and white colours, sidebar and card styles.
-- The chat looks like familiar WhatsApp Web: customer bubbles on the left, Rescigo bubbles on the right, the staff name under each reply, and delivery ticks.
-- The broadcast builder is a simple four-step flow, with a live recipient count and a phone-style message preview.
-- The automatic-message panel is a clean list of switches, each with an "Edit message" and "Send test" button.
+- Matches the existing Holidays tab and Master Control styling, with Rescigo red, navy and white.
+- Two clear sections, Block bookings and Booking limits. Each rule is a card showing its area, dates, message and a progress bar of the day's bookings.
+- A live preview shows exactly how the message will look under the date for a customer.
+- Urgency messages use calm colours: amber for "filling fast" and red only for fully booked. Wording is short and polite.
 
 ## Implementation phases
 - **Phase 1 (MVP, built now):**
-  - WhatsApp Settings, the Inbox (read, reply, staff name on each reply, the side panel and quick actions) and the Dashboard.
-  - The automatic-message panel with its master and per-message switches: invoice with pay link, pickup details, due reminders, and prescription or lab report ready.
-  - Template mapping with preview and test send, the message log and opt-out.
-  - Broadcasts to customers or partners with plan, location (state, district, LSGD, health zone, ward) and payment-due filters, plus the approval flow and delivery reports.
+  - The Block Bookings tab with both settings: area picker, several single dates, message, block % and maximum bookings.
+  - Counts of customer-made and staff-made service requests.
+  - Urgency messages under the date in the customer app and the staff service request form.
+  - Customers blocked when full and staff allowed with an override, plus the next 3 open dates for customers.
 - **Phase 2:**
-  - Rigo AI suggests replies to staff and gives an after-hours first reply that hands over to a human.
-  - Saved audience groups for reuse, and an escalation queue for chats left unreplied.
+  - Date ranges and repeating weekdays, for example every Sunday.
+  - Copying a rule to other areas.
+  - An optional WhatsApp or app notice to customers who already booked a date that later gets blocked.
 - **Phase 3:**
-  - Staff performance and WhatsApp reports with export, chat labels, and transcript export to PDF.
+  - Suggested limits based on past bookings per ward.
+  - A report on how often each message was shown and how many customers moved to another date.
 
 ## Assumptions
-- **Provider:**
-  - One Rescigo WhatsApp number, connected through your 2Factor account.
-  - 2Factor's public documentation only confirms sending approved templates. Two-way chat, files and delivery ticks need 2Factor to share its WhatsApp webhook and session-message details for your account.
-  - Template sending works from day one. The rest switches on once a real incoming test message is received; nothing is faked.
-- **Templates:** WhatsApp only allows automatic messages and broadcasts through **templates approved by Meta**. "Customize" means choosing the template and filling its blanks from app data. Free-text replies are possible only within 24 hours of the customer's last message.
-- **Security:**
-  - The 2Factor password and API key pasted earlier in chat must be changed. The new key is entered only in the secure key card.
-  - Keys stay on the server and never reach the browser.
-- **Data:** customers, partners, invoices, pickups, prescriptions, lab reports, payment links and location fields (state, district, LSGD, health zone, ward) all come from existing records. Nothing is duplicated, and existing data is not changed or reset.
-- **Other:**
-  - Office staff see all chats, and every reply is stamped with the staff name.
-  - The existing payment link and payment page are reused, with no new payment provider.
-  - A "payment received" receipt is not sent on WhatsApp (not selected).
-  - Chat history is kept indefinitely.
-  - Every send, approval and setting change is recorded in the existing audit log.
-  - Nothing is published to rescigo.in without your approval.
+- **Blocks match Holidays:** blocks apply to new service requests only. Existing bookings on a blocked date are not cancelled or changed.
+- **How Block % combines with a limit:** when a booking limit also covers the same area and date, Block % is a share of that limit. Otherwise it is a share of a default 20 per day.
+- **Overlapping rules:** the strictest one applies, meaning the lowest number of allowed bookings, and its message is shown.
+- **What counts:** only service requests that are not cancelled. Staff overrides count too.
+- **When an area matches:** a rule applies when the customer's ward falls inside the selected area.
+- **The 70% message is kept truthful:** it says "Last few slots left". "Only 1–2 slots left" appears only when 1–2 slots really remain, so customers are never misled.
+- **Messages are in English for now,** and admins can edit every message.
+- **Who can change rules:** superadmin and staff with Master Control access. Every change is recorded in the audit log.

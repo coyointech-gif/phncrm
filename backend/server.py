@@ -264,6 +264,8 @@ async def health():
 # Mount sub-routers under /api
 api_router.include_router(auth_router)
 api_router.include_router(master_router)
+from booking_rules_routes import router as booking_rules_router  # noqa: E402
+api_router.include_router(booking_rules_router)
 import mdb_catalog, mdb_compliance, mdb_stock, mdb_import, mdb_map  # noqa: E402
 for _r in (mdb_catalog.router, mdb_compliance.router, mdb_stock.router, mdb_import.router, mdb_map.router):
     api_router.include_router(_r)

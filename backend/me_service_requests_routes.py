@@ -97,6 +97,8 @@ async def me_create(body: CustomerRequestIn,
                 400,
                 f"{preferred_date} is a holiday for your area. Please pick a different date.",
             )
+        from booking_rules_routes import check_booking
+        await check_booking(tid, c["id"], preferred_date, staff=False)
 
     # Auto-attach the priority-mapped extra charge, if one exists. Merge
     # with customer-selected add-ons (Iter 199) so the SR stores every

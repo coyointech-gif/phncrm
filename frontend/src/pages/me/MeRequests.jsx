@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { custApi, formatErr } from "../../lib/customerApi";
+import { BookingNotice } from "../../components/booking/BookingNotice";
 import { toast } from "sonner";
 import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
@@ -929,6 +930,10 @@ function CreateRequestWizard({ onClose, onCreated }) {
                   </div>
                 )}
               </div>
+              {!multiDateMode && f.preferred_date && (
+                <BookingNotice mode="customer" date={f.preferred_date}
+                  onPick={(d) => setF((s) => ({ ...s, preferred_date: d, description: _stripAnyOfMarker(s.description) }))} />
+              )}
               {specialDates.length > 0 && !isDrop && (
                 <section className="rounded-[18px] border border-[#DDD6FE] bg-[#F5F3FF] p-3 space-y-2" data-testid="mr-special-dates">
                   <div className="text-[13px] font-semibold text-[#5B21B6] flex items-center gap-1.5"><Calendar size={14}/>Special collection days for your zone</div>

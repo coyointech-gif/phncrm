@@ -4,6 +4,7 @@ import { DueBanner } from "../../components/CustomerDue";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
+import { BookingNotice } from "../../components/booking/BookingNotice";
 import {
   ArrowLeft, MagnifyingGlass, MapPin, Calendar, House, Package as PackageIcon,
   Truck, Warning, CheckCircle, CurrencyInr,
@@ -206,7 +207,15 @@ export default function ServiceRequestForm() {
         package_change_reason: pkgChanged ? form.package_change_reason.trim() : null,
       };
       if (isEdit) await api.put(`/service-requests/${id}`, payload);
-      else await api.post("/service-requests", payload);
+      else {
+        try { await api.post("/service-requests", payload); }
+        catch (e) {
+          const d = e?.response?.data?.detail;
+          if (e?.response?.status !== 409 || typeof d !== "string" || !d.startsWith("BOOKING_FULL")) throw e;
+          if (!window.confirm(`${d.replace("BOOKING_FULL: ", "")}\n\nBook this date anyway? It will be marked as an override.`)) { setBusy(false); return; }
+          await api.post("/service-requests", { ...payload, override_booking_limit: true });
+        }
+      }
       toast.success(isEdit ? "Updated" : "Request created");
       nav("/operations/service-requests");
     } catch (e) { toast.error(formatApiError(e)); }
@@ -567,6 +576,10 @@ export default function ServiceRequestForm() {
                 )}
               </div>
             </>
+          )}
+          {form.preferred_date && !isHighOrEmergency && (
+            <div className="mt-3"><BookingNotice mode="staff" date={form.preferred_date} customerId={form.customer_id}
+              onPick={(d) => setForm(f => ({...f, preferred_date: d, override_date: !(autofill?.next_5_dates || []).includes(d)}))} /></div>
           )}
         </Step>
 
