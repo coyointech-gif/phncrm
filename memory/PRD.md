@@ -14099,3 +14099,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Backlog: guest return path after login from pharmacy/lab hero buttons; RFC 5987 filenames if Cloudflare errors recur; 2Factor inbound webhook setup in prod.
 - 2026-12-16: Fixed WhatsApp inbox blank page (SuggestionCard crashed on chats with no incoming message). Prod: no inbound webhook ever received — 2Factor must be set to POST to the prod webhook URL from Settings.
 - 2026-12-16: WhatsApp template sends now include button/header parameters (fixes Meta #131008), auto-parse of old templates, clear errors for order-details buttons; inbox shows loading/error/retry (also mobile), thread scrolls. Inbound still needs 2Factor webhook config (provider side).
+
+## 2026-12-17 — Block Bookings (Phase 1) — preview only
+- Master Control → Collection Schedule → Block Bookings tab: block rules (area State→Wards, multi dates, message, block %) and booking limits (max/day, editable urgency messages by fill level), on/off, edit, soft delete, audit.
+- booking_rules_routes.py: /booking-rules CRUD, /booking-status (staff, counts), /me/booking-status (customer, next 3 open dates). Strictest rule wins; counts exclude CANCELLED/DELETED.
+- Customers blocked on full/blocked dates (create); staff get 409 BOOKING_FULL → confirm → override_booking_limit, SR.booking_override=true (create + date edit).
+- Phase 2/3 backlog: date ranges/weekdays, copy rule to areas, notify already-booked customers, suggested limits, message impression report.

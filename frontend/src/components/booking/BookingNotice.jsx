@@ -41,7 +41,7 @@ export const BookingNotice = ({ mode = "customer", date, customerId, onPick }) =
     <NoticeStrip tone={s.tone} message={s.message || "Open for bookings"} testid={`booking-notice-${mode}`}>
       {mode === "staff" && s.allowed != null && (
         <div className="mt-1.5 flex items-center gap-1.5 text-[12px] opacity-90" data-testid="booking-notice-counts">
-          <UsersThree size={13} />Customer {s.customer} · Staff {s.staff} · <b>{s.total} of {s.allowed}</b>
+          <UsersThree size={13} />Customer {s.customer} · Staff {s.staff} · <b>{s.state === "blocked" ? `${s.total} · day closed` : `${s.total} of ${s.allowed}`}</b>
           {closed && <span className="ml-1">— you can still book; you'll be asked to confirm an override.</span>}
         </div>
       )}

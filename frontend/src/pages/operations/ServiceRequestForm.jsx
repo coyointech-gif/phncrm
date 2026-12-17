@@ -206,14 +206,14 @@ export default function ServiceRequestForm() {
         is_urgent: !!form.is_urgent,
         package_change_reason: pkgChanged ? form.package_change_reason.trim() : null,
       };
-      if (isEdit) await api.put(`/service-requests/${id}`, payload);
-      else {
-        try { await api.post("/service-requests", payload); }
+      {
+        const send = (p) => (isEdit ? api.put(`/service-requests/${id}`, p) : api.post("/service-requests", p));
+        try { await send(payload); }
         catch (e) {
           const d = e?.response?.data?.detail;
           if (e?.response?.status !== 409 || typeof d !== "string" || !d.startsWith("BOOKING_FULL")) throw e;
           if (!window.confirm(`${d.replace("BOOKING_FULL: ", "")}\n\nBook this date anyway? It will be marked as an override.`)) { setBusy(false); return; }
-          await api.post("/service-requests", { ...payload, override_booking_limit: true });
+          await send({ ...payload, override_booking_limit: true });
         }
       }
       toast.success(isEdit ? "Updated" : "Request created");

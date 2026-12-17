@@ -76,7 +76,7 @@ async def _rules(tid: str, iso: str) -> list:
 
 
 async def count_for(tid: str, scope: dict, iso: str) -> dict:
-    srs = await db.service_requests.find({"tenant_id": tid, "preferred_date": iso, "status": {"$ne": "CANCELLED"}},
+    srs = await db.service_requests.find({"tenant_id": tid, "preferred_date": iso, "status": {"$nin": ["CANCELLED", "DELETED"]}, "deleted_at": None},
                                          {"_id": 0, "customer_id": 1, "source": 1}).to_list(20000)
     if not _all_scope(scope):
         ids = list({s.get("customer_id") for s in srs if s.get("customer_id")})
@@ -100,7 +100,7 @@ async def evaluate(tid: str, loc: dict, iso: str) -> dict:
     cap = min((r["max_bookings"] for r in limits), default=DEFAULT_CAP)
     best = None
     for r in rules:
-        allowed = r["max_bookings"] if r["kind"] == "limit" else (0 if r["block_pct"] >= 100 else round(cap * (100 - r["block_pct"]) / 100))
+        allowed = r["max_bookings"] if r["kind"] == "limit" else (0 if r["block_pct"] >= 100 else int(cap * (100 - r["block_pct"]) / 100 + 0.5))
         if best is None or allowed < best[0]:
             best = (allowed, r)
     allowed, r = best
@@ -155,7 +155,8 @@ async def check_booking(tid: str, customer_id: str, iso: Optional[str], *, staff
     if not staff:
         raise HTTPException(400, f"{ev['message']} — please pick another date.")
     if not override:
-        raise HTTPException(409, f"BOOKING_FULL: {ev['message']} ({ev.get('total', 0)} of {ev.get('allowed', 0)} booked). Confirm to book anyway as an override.")
+        cnt = "day closed" if ev["state"] == "blocked" else f"{ev.get('total', 0)} of {ev.get('allowed', 0)} booked"
+        raise HTTPException(409, f"BOOKING_FULL: {ev['message']} ({cnt}). Confirm to book anyway as an override.")
     return True
 
 

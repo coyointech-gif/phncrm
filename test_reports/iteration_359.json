@@ -1,0 +1,40 @@
+{
+  "summary": "Block Bookings / Booking Limits tested end-to-end. Backend: 11 pytest cases (CRUD + validation + soft delete + audit, threshold messages 0/20/50/70/few/full, block 100% custom msg + next_open, block 50% with limit 4 = 2 allowed and default cap 20 = 10, strictest rule, scope zone/ward non-match, customer 400 on blocked date with no SR created, customer /me/booking-status, staff 409 BOOKING_FULL then override=true -> booking_override true). Manager can create/delete rules. 10/11 passed; 1 real bug: SRs with status DELETED are counted as bookings. UI: Block Bookings tab, New block/New limit dialogs (calendar multi-date, message, block %, max, m50 message, live preview), cards with per-date progress, toggle, edit, delete all work. Customer wizard (/me/requests?new=1) shows booking-notice-customer + 3 booking-next-* chips; chip switches date; submit on blocked date shows toast 'TEST_UI edited — please pick another date.'. Staff ServiceRequestForm shows booking-notice-staff with counts and next-open chips; save triggers confirm dialog and creates SR with booking_override=true.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "booking_rules_routes.count_for", "issue": "Counts every SR with status != CANCELLED, so soft-deleted SRs (status 'DELETED', present in DB) are counted as bookings and can make a date show as full. Use status $nin ['CANCELLED','DELETED'] (also consider excluding deleted_at set)."},
+      {"endpoint": "booking_rules_routes.evaluate", "issue": "Python round() is banker's rounding: block 50% of cap 5 -> 2, of cap 3 -> 2, of cap 1 -> 0. Inconsistent results; use floor/ceil explicitly (e.g. int(cap*(100-pct)/100 + 0.5) or math.floor)."},
+      {"endpoint": "POST /api/service-requests 409 / GET /api/booking-status", "issue": "For a 100% block the message reads '(0 of 0 booked)' and staff notice shows '0 of 0' — awkward wording; show 'Day closed' instead of counts when allowed=0 from a 100% block."},
+      {"endpoint": "PUT /api/service-requests/{id} and customer/admin reschedule paths", "issue": "check_booking is only applied on create; moving an existing SR to a blocked/full date via edit/reschedule is not checked (no limit or override flag)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeRequests BookingNotice next-open chips", "issue": "Chip sets preferred_date but if that date is not one of the scheduleDates tiles, no tile shows as selected so the customer cannot see which date is picked (notice disappears silently).", "selector": "[data-testid^='booking-next-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Block Bookings RuleCard (100% block)", "issues": ["Per-date row shows 'Customer 0 · Staff 0 · 0' with no 'of cap' — ambiguous; full red bar even with zero bookings"]},
+      {"screen": "AreaPicker", "issues": ["Selecting a Health zone does not narrow the Wards list (wards filtered by LSGD only)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_booking_rules.py", "/app/test_reports/pytest/pytest_booking_rules.xml"],
+  "action_items": [
+    "Exclude status 'DELETED' (and deleted_at) SRs in count_for",
+    "Replace round() with explicit rounding for partial block allowed count",
+    "Improve wording for 100% block counts ('0 of 0')",
+    "Optionally apply check_booking on SR date edits/reschedules",
+    "Optionally highlight/add the chip-picked date in the customer date grid"
+  ],
+  "critical_code_review_comments": [
+    "list_rules computes count_for per rule per date with a full SR scan each (up to 31 dates x N rules) — N+1 queries; fine now but will slow with many rules",
+    "GET /api/booking-status open to any authenticated admin-panel user (OK for staff), customer variant correctly hides counts"
+  ],
+  "updated_files": ["/app/backend/tests/test_booking_rules.py"],
+  "success_rate": {"backend": "91% (10/11)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "None persistent. TEST rules soft-deleted; fake TEST_ SR docs inserted directly for count thresholds then deleted by id; 2 real override SRs for manju (1eeb264e..., a4d683b8... SR2601579, date 2027-02-17/19) set to CANCELLED. Customer UI test mocked /api/me/next-collection-dates via Playwright route (manju zone has no schedule).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 -m pytest tests/test_booking_rules.py (no xdist). Needs python3 /app/memory/mktoks.py first. Uses dates 2027-02-17..22, customer manju (no zone schedule -> next_open uses all days). test_deleted_status_srs_not_counted fails until count_for excludes DELETED."
+}

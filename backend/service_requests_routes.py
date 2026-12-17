@@ -932,9 +932,14 @@ async def update_request(rid: str, body: ServiceRequestIn,
             raise HTTPException(400,
                 "Cannot compute collection date — customer zone has no schedule.")
         preferred_date = next_date
+    booking_override = sr.get("booking_override", False)
+    if preferred_date != sr.get("preferred_date"):
+        from booking_rules_routes import check_booking
+        booking_override = await check_booking(tid, body.customer_id, preferred_date, staff=True, override=body.override_booking_limit)
 
     upd = {
         "customer_id": body.customer_id, "customer_name": c.get("name"),
+        "booking_override": booking_override,
         "customer_code": c.get("customer_code"), "customer_phone": c.get("phone"),
         "service_category": body.service_category,
         "package_id": body.package_id, "package_name": pkg.get("name"),

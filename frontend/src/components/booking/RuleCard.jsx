@@ -26,12 +26,12 @@ export const RuleCard = ({ r, locations, zones, onEdit, onDelete, onToggle }) =>
       <div className="mt-3 space-y-1.5">
         {r.dates.slice(0, 8).map((d) => {
           const c = r.counts?.[d] || { customer: 0, staff: 0, total: 0 };
-          const p = block && r.block_pct >= 100 ? 100 : cap ? Math.min(100, Math.round((c.total * 100) / cap)) : 100;
+          const p = block && r.block_pct >= 100 ? 0 : cap ? Math.min(100, Math.round((c.total * 100) / cap)) : 100;
           return (
             <div key={d} className="grid grid-cols-[84px_1fr_auto] items-center gap-2 text-[11px]" data-testid={`rule-day-${r.id}-${d}`}>
               <span className="font-mono">{fmt(d)}</span>
               <div className="h-2 rounded-full bg-[#F0EEE6] overflow-hidden"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${p}%`, background: barColor(p) }} /></div>
-              <span className="text-[#5C5A55]">Customer {c.customer} · Staff {c.staff} · <b>{c.total}{block && r.block_pct >= 100 ? "" : ` of ${cap}`}</b></span>
+              <span className="text-[#5C5A55]">Customer {c.customer} · Staff {c.staff} · <b>{block && r.block_pct >= 100 ? `${c.total} · day closed` : `${c.total} of ${cap}`}</b></span>
             </div>
           );
         })}

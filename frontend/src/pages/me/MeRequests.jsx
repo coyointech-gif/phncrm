@@ -731,7 +731,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const fmtD = (d, o = { month: "short", day: "numeric" }) => new Date(d).toLocaleDateString("en-IN", o);
   const card = "bg-white rounded-[22px] border border-[#F1EFEC] shadow-[0_6px_22px_rgba(17,24,39,0.06)]";
   const dueAmt = Number(dues?.amount || 0);
-  const scheduleDates = isDrop ? (zoneSnap?.drop_dates || []) : dateOptions;
+  const baseDates = isDrop ? (zoneSnap?.drop_dates || []) : dateOptions;
+  const scheduleDates = f.preferred_date && !isDrop && !baseDates.includes(f.preferred_date) && baseDates.length ? [...baseDates, f.preferred_date].sort() : baseDates;
 
   return (
     <div className={`px-4 pt-2 space-y-4 ${step < 3 ? "pb-24" : "pb-4"}`} data-testid="mr-wizard">
