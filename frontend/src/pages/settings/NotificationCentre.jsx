@@ -90,7 +90,7 @@ export default function NotificationCentre() {
   };
   return (
     <AppShell title="Notification Centre" subtitle="Customer alerts for waste collection — content, timing, channels and sounds"
-      actions={<button onClick={save} disabled={busy} className="h-10 px-5 rounded-lg bg-[#E11D2A] text-white font-semibold disabled:opacity-50" data-testid="nc-save">{busy ? "Saving…" : "Save changes"}</button>}>
+      actions={<button onClick={save} disabled={busy} className="h-10 px-5 rounded-lg bg-[#E11D2A] text-white font-semibold whitespace-nowrap disabled:opacity-50" data-testid="nc-save">{busy ? "Saving…" : "Save changes"}</button>}>
       <div className="grid xl:grid-cols-[1fr_380px] gap-6" data-testid="notification-centre">
         <div className="space-y-3">
           <div className="flex items-center justify-between rounded-xl bg-[#0B2B66] text-white p-4">

@@ -42,6 +42,7 @@ export default function AlertPopup() {
     window.addEventListener(ALERTS_REFRESH, check);
     return () => { clearInterval(iv); window.removeEventListener(ALERTS_REFRESH, check); };
   }, [check]);
+  useEffect(() => { setA(null); }, [loc.pathname]);
   if (!a) return null;
   const close = () => { custApi.post(`/me/alerts/${a.id}/popup-seen`).catch(() => {}); setA(null); };
   const act = async () => {

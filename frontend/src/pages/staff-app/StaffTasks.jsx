@@ -19,7 +19,7 @@ const PRIORITY_STYLE = {
 // Iter 80 — mirror backend UTC date (staff_app_routes.py:459) so
 // tasks scheduled for "today" land in the Today bucket regardless of
 // the phone's local timezone offset.
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 // Human-friendly upcoming date label ("Tomorrow", "Sat 8 Feb", …).
 const fmtUpcoming = (d) => {
@@ -530,7 +530,7 @@ const SkipModal = ({ task, onClose, onDone }) => {
           )}
           <div>
             <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
-              Notes (optional)
+              {opt?.needsNotes ? "Remarks (required)" : "Notes (optional)"}
             </label>
             <textarea value={notes} onChange={e => setNotes(e.target.value)}
                        data-testid="staff-skip-notes"

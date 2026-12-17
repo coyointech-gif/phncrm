@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 import wc_notify
 from core import (
-    db, audit, new_id, now_iso, get_current_user, get_current_customer, require_roles,
+    db, audit, new_id, now_iso, get_current_customer, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
 
@@ -71,7 +71,7 @@ async def upload_sound(slot: str, file: UploadFile = File(...), duration: float 
     if slot not in wc_notify.SOUND_SLOTS:
         raise HTTPException(400, "Unknown sound slot")
     data = await file.read()
-    if not data or len(data) > MAX_MP3:
+    if not data or len(data) < 64 or len(data) > MAX_MP3:
         raise HTTPException(400, "MP3 must be under 1 MB")
     if not (data[:3] == b"ID3" or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)):
         raise HTTPException(400, "Please upload an MP3 file")
@@ -133,7 +133,10 @@ async def test_alert(sr_id: str, key: str, user: dict = Depends(SUPER)):
     sr = await db.service_requests.find_one({"id": sr_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not sr:
         raise HTTPException(404, "SR not found")
-    doc = await wc_notify.fire(user["tenant_id"], sr, key, dedupe=f"test:{new_id()}")
+    sample = {"reason": "Customer unavailable", "info_line": " Additional information: sample note.", "bags": 2, "weight": "4.4 kg",
+              "amount_line": "The amount is pending verification — your final invoice will follow.", "ticket": "TKT-SAMPLE",
+              "choice": "alternative staff requested", "eta_line": " Estimated arrival: about 8 min.", "dist_line": " Distance: 3.2 km."}
+    doc = await wc_notify.fire(user["tenant_id"], sr, key, dedupe=f"test:{new_id()}", **sample)
     return {"sent": bool(doc), "title": (doc or {}).get("title"), "body": (doc or {}).get("body")}
 
 
@@ -156,6 +159,8 @@ async def delay_request(sr_id: str, body: DelayIn, cust: dict = Depends(get_curr
     sr = await _my_sr(cust, sr_id)
     if sr.get("status") in ("COMPLETED", "CANCELLED", "DELETED"):
         raise HTTPException(400, "This collection is already closed")
+    if not sr.get("delayed"):
+        raise HTTPException(400, "This option opens only when your collection is delayed")
     open_t = await db.tickets.find_one({"tenant_id": tid, "wc_sr_id": sr_id, "status": {"$nin": ["closed", "resolved"]}}, {"_id": 0})
     if open_t:
         return {"ticket": {k: open_t.get(k) for k in ("id", "ticket_no", "status", "wc_choice", "created_at")}, "already": True}
@@ -173,8 +178,8 @@ async def delay_request(sr_id: str, body: DelayIn, cust: dict = Depends(get_curr
     await db.tickets.insert_one(dict(doc))
     await db.service_requests.update_one({"id": sr_id}, {"$set": {"delayed": True, "delay_request": {
         "choice": body.choice, "ticket_id": doc["id"], "ticket_no": doc["ticket_no"], "at": now_iso()}}})
+    await wc_notify.notify_office(tid, f"Priority ticket · {doc['ticket_no']}", doc["issue"], "/crm/tickets", extra_ids=[rm])
     if cfg["events"]["rm_escalation"]["enabled"]:
-        await wc_notify.notify_office(tid, f"Priority ticket · {doc['ticket_no']}", doc["issue"], "/crm/tickets", extra_ids=[rm])
         await wc_notify.fire(tid, sr, "rm_escalation", dedupe=doc["id"], choice=label.lower(), ticket=doc["ticket_no"])
     await audit(tid, cust["id"], f"customer.collection.delay_request.{body.choice}", sr_id, meta={"ticket": doc["ticket_no"]})
     return {"ticket": {k: doc[k] for k in ("id", "ticket_no", "status", "wc_choice", "created_at")}}
@@ -213,7 +218,11 @@ async def rate_staff(sr_id: str, body: RatingIn, cust: dict = Depends(get_curren
            "staff_id": sr["assigned_staff_id"], "staff_name": sr.get("assigned_staff_name"), "customer_id": cust["id"],
            "customer_name": cust.get("name"), "stars": body.stars, "comment": (body.comment or "").strip() or None,
            "context": "completed" if sr.get("status") == "COMPLETED" else "delayed", "created_at": now_iso()}
-    await db.staff_ratings.insert_one(dict(doc))
+    await db.staff_ratings.create_index([("tenant_id", 1), ("sr_id", 1)], unique=True)
+    try:
+        await db.staff_ratings.insert_one(dict(doc))
+    except Exception:  # noqa: BLE001
+        raise HTTPException(409, "You've already rated this collection") from None
     if body.stars <= 2:
         await wc_notify.notify_office(cust["tenant_id"], f"Low rating · {sr.get('assigned_staff_name')}",
                                       f"{cust.get('name')} gave {body.stars}★ for {sr.get('request_no')}. {doc['comment'] or ''}",

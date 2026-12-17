@@ -165,7 +165,7 @@ export default function StaffLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0F1F0C] text-white flex flex-col" data-testid="staff-login">
+    <div className="min-h-screen bg-[#0B2B66] text-white flex flex-col" data-testid="staff-login">
       <div className="flex-1 flex items-center justify-center px-5 py-10">
         <div className="w-full max-w-sm">
           <div className="flex items-center gap-3 mb-8">
@@ -191,7 +191,7 @@ export default function StaffLogin() {
                           className="w-full h-12 pl-10 pr-3 bg-white/10 border border-white/15 rounded-md text-[15px] font-mono text-white placeholder-white/40 focus:outline-none focus:border-[#D4E0D1]/60"/>
                 </div>
                 <button data-testid="staff-continue" disabled={loading} type="submit"
-                         className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                         className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                   {loading ? "Checking…" : "Continue"} <ArrowRight size={14} weight="bold" />
                 </button>
                 <div className="text-xs text-white/50 text-center">
@@ -214,7 +214,7 @@ export default function StaffLogin() {
 
                 {mode === "otp" && (
                   <button onClick={sendOtp} disabled={loading} data-testid="staff-send-otp"
-                           className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                           className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                     {loading ? "Sending…" : "Send OTP"} <ArrowRight size={14} weight="bold" />
                   </button>
                 )}
@@ -229,7 +229,7 @@ export default function StaffLogin() {
                               className="w-full h-12 pl-10 pr-3 bg-white/10 border border-white/15 rounded-md text-[14px] text-white placeholder-white/40"/>
                     </div>
                     <button data-testid="staff-pw-submit" disabled={loading} type="submit"
-                             className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                             className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium">
                       {loading ? "…" : "Sign in with password"}
                     </button>
                     {!device.has_password && (
@@ -250,7 +250,7 @@ export default function StaffLogin() {
                               className="w-full h-12 pl-10 pr-3 bg-white/10 border border-white/15 rounded-md text-center text-[18px] font-mono tracking-[0.4em] text-white"/>
                     </div>
                     <button data-testid="staff-pin-submit" disabled={loading || pin.length !== 4} type="submit"
-                             className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                             className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium">
                       {loading ? "…" : "Unlock with PIN"}
                     </button>
                     {!device.has_pin && (
@@ -265,7 +265,7 @@ export default function StaffLogin() {
                   <div className="space-y-3" data-testid="staff-login-biometric">
                     <button onClick={submitBiometric} disabled={loading || !device.has_biometric}
                              data-testid="staff-bio-submit"
-                             className="w-full h-14 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                             className="w-full h-14 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                       <Fingerprint size={22} weight="fill" />
                       {loading ? "Waiting…" : "Unlock with biometric"}
                     </button>
@@ -299,7 +299,7 @@ export default function StaffLogin() {
                           className="w-full h-12 pl-10 pr-3 bg-white/10 border border-white/15 rounded-md text-center text-[18px] font-mono tracking-[0.4em] text-white"/>
                 </div>
                 <button data-testid="staff-verify-otp" disabled={loading || otp.length !== 6} type="submit"
-                         className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                         className="w-full h-12 bg-[#E11D2A] hover:bg-[#C81825] disabled:opacity-50 text-white rounded-md text-sm font-medium">
                   {loading ? "Verifying…" : "Sign in"}
                 </button>
               </form>
@@ -329,7 +329,7 @@ const UnlockTabs = ({ mode, setMode, device }) => {
         <button key={id} onClick={() => setMode(id)} disabled={disabled}
                 data-testid={`staff-tab-${id}`}
                 className={`h-11 rounded-sm text-[11px] inline-flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                  mode === id ? "bg-[#2D5A27] text-white" : "text-white/60 hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none"
+                  mode === id ? "bg-[#E11D2A] text-white" : "text-white/60 hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none"
                 }`}>
           <Icon size={13} weight={mode === id ? "fill" : "regular"} />
           <span>{label}</span>

@@ -1,0 +1,55 @@
+{
+  "summary": "Iter 362: Tested the waste-collection notification engine from end to end (backend, admin UI, staff app UI, customer app UI). Backend: 22 pytest tests. 20 passed on the first run. 2 failed because of a real crash in wc_notify.fire(): TypeError 'got multiple values for keyword argument staff'. It broke the accepted, reached and duty_started alerts. The tester fixed it and both tests then passed. The admin UI checks passed: Notification Centre (edit title, sound and threshold, then save and confirm it was stored; event toggle; MP3 upload, preview and restore through the UI; default-RM dropdown with 26 options), Star Ratings & Reviews, and both sidebar entries. The staff app checks passed (KPI tiles, list/map toggle, 3 filters, Call/Navigate/Accept & Go, skip modal with the new reasons, 'other' needing remarks, skipped section showing reason and location, menu sheet with Security/Printer/Scale, bell, logout). The flow Accept & Go → task-flow steps → Reached Location worked with GPS verified at 16 m. The customer app checks passed (alerts-sound-toggle mute stored in localStorage; cc-delay → cc-reschedule → cc-ticket open; cc-star-2 + comment → cc-rated). The watcher created exactly 1 'assigned' alert, then 'reassigned', then 'completed', and no legacy alerts. Open bugs: delay-request does not require the SR to be delayed; a 1-byte sound upload returns 500; UTC 'today' in StaffTasks.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "wc_notify.fire (used by navigation-started / reached / duty start)", "issue": "FIXED BY TESTER: fire() called _Safe(staff=..., **v) while on_accepted, on_reached and on_duty_started also pass staff= in v. This raised TypeError, so the 'accepted', 'reached' and 'duty_started' customer alerts were never created. The error only showed in an asyncio task log. The fix builds the dict first and then runs vals.update(v).", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/me/collection/{sr_id}/delay-request", "issue": "It does not check sr.delayed. A customer can raise a priority collection_delay ticket on any open SR (tested: a non-delayed SR returned 200 and a ticket). The call also sets delayed=true. That then unlocks POST /rating on an SR that is not completed (tested: 200). Fix: return 400 unless sr.delayed (or the delay alert was fired)."},
+      {"endpoint": "POST /api/admin/wc-notify/sounds/{slot}", "issue": "A 1-byte file returns 500 (IndexError on data[1]). Check len(data) >= 3 before reading the header bytes."},
+      {"endpoint": "delay_request → notify_office", "issue": "The RM/ops-manager office notification is sent only when the customer-facing 'rm_escalation' event is on. Turning off that customer alert also silences the internal escalation to the RM and ops."},
+      {"endpoint": "wc_notify.notify_office", "issue": "It filters on 'active' != False, but users use is_active and deleted_at. Soft-deleted admins and managers still get wc_ops notifications (a low rating produced 5 notifications, 2 of them to deleted users)."},
+      {"endpoint": "POST /api/admin/wc-notify/test", "issue": "Event-specific placeholders render empty in tests (e.g. 'Reason: .', 'Bags collected: . Total weight: kg', 'your request () ... ticket .'). Pass sample values for reason, bags, weight, ticket and choice."},
+      {"endpoint": "on_completed", "issue": "When there are no bags, the body reads 'Bags collected: —. Total weight: — kg.' Leave out the weight unit when the value is unknown."},
+      {"endpoint": "POST /api/me/collection/{sr_id}/rating", "issue": "There is no unique index on staff_ratings(tenant_id, sr_id). Two requests sent at the same time can create duplicate ratings."},
+      {"endpoint": "customer_alerts._emit", "issue": "When the Notification Centre master switch is off, the legacy partner_assigned/schedule_confirmed/service_completed alerts start firing again. Confirm this is intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffTasks todayIso()", "issue": "todayIso uses new Date().toISOString() (the UTC date). Between 00:00 and 05:30 IST, today's tasks fall into 'Upcoming', the 'today N stops' count is wrong, and Accept & Go is disabled for them. Seen in testing: an IST-today task was listed as upcoming. Use the IST date, as routeKey on line 65 already does.", "selector": "[data-testid^='task-accept-']", "priority": "MEDIUM"},
+      {"component": "Staff skip modal", "issue": "The notes label still says 'Notes (optional)' after 'Other (remarks required)' is chosen. Validation does work (toast 'Please add remarks').", "selector": "[data-testid='staff-skip-notes']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Staff login /staff-app/login", "issues": ["It still uses the old dark-green palette (green Continue button on a dark-green background). The rest of the staff app is now Rescigo navy/red/white."]},
+      {"screen": "Admin Notification Centre header", "issues": ["The 'Save changes' button text wraps onto two lines and gets clipped in the header action area at 1920px. Add whitespace-nowrap."]},
+      {"screen": "Customer app AlertPopup", "issues": ["The latest-alert popup stays on screen after navigating to /me/tracking. It covers the top of the CollectionCare panel (the delay/rate headings) until the user taps Later."]},
+      {"screen": "Staff task detail", "issues": ["The task-flow stepper (Accept → En route → Reached → Start) sits low on a long page, below the package and bag sections. Consider moving it near the top."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wc_notify_iter362.py", "/app/backend/tests/wc_fixture_helper.py", "/app/test_reports/pytest/pytest_iter362.xml"],
+  "action_items": [
+    "Keep or review the tester fix in wc_notify.fire (staff kwarg collision). Without it, the accepted, reached and duty_started alerts never fire.",
+    "delay-request: require sr.delayed (and so stop rating from being unlocked on SRs that are not completed)",
+    "Sound upload: guard short files (return 400, not 500)",
+    "Send the RM/ops escalation notification whatever the customer rm_escalation toggle is set to; fix the notify_office user filter (is_active / deleted_at)",
+    "StaffTasks todayIso → IST date",
+    "Restyle the staff login page to navy/red; stop the Save button text wrapping; dismiss or auto-hide AlertPopup on route change",
+    "Test endpoint: fill sample values for event-specific placeholders"
+  ],
+  "critical_code_review_comments": [
+    "wc_notify.fire: _Safe(**defaults, **v) duplicate-kwarg crash (fixed). Background hooks run with asyncio.create_task and no exception logging, so failures were silent. Wrap the hooks in try/except with log.exception.",
+    "PUT /admin/wc-notify/config is a full replace with ConfigIn defaults. Any client sending a partial body resets every other threshold to its default (the UI sends the full body, so it is fine today).",
+    "Config cache is per process (30 s TTL). With several workers, a change applies in other workers only after up to 30 s.",
+    "NotificationCentre: uploading or restoring a sound calls load(), which throws away unsaved edits to titles and thresholds. Clearing a number input sends 0 and gets a 422.",
+    "staff_app_routes.py is 3338 lines; it should be split."
+  ],
+  "updated_files": ["/app/backend/wc_notify.py (fire(): build vals dict then update with v — fixes TypeError)", "/app/backend/tests/test_wc_notify_iter362.py", "/app/backend/tests/wc_fixture_helper.py"],
+  "success_rate": {"backend": "100% after tester fix (20/22 before the fix); 2 extra minor bugs found by manual checks", "frontend": "95%"},
+  "seed_data_creation": "Created 6 TEST_WC_* SRs and 3 TEST tasks (customer manju nath s a / staff Priya V), alerts, 3 tickets, 3 ratings, wc_ops notifications and 2 sound files. All were deleted by id afterwards. The wc_notify_config doc (none existed before) was removed, so the tenant is back on defaults. ticket_sequence advanced by 3 (cannot be undone).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Fixtures: run 'python3 /app/backend/tests/wc_fixture_helper.py setup' to create TEST SRs, tasks and tokens in /tmp/wc_ctx.json, then run pytest on test_wc_notify_iter362.py with -p no:xdist, then run 'cleanup'. Staff app UI login: set localStorage rescigo_staff_token and rescigo_staff_user (JSON with id, name, phone, tenant_id). Customer: rescigo_cust_token and rescigo_cust_user. Admin: rescigo_token. Field staff 'sam' 9447739059 no longer exists; use Priya V (9000000004) and Meera Nair (9000000002). The customer has no relationship_manager_id and no default RM is set, so delay tickets have assigned_to=null.",
+  "rca of the issue": "Accepted/reached alerts missing. Reproduction: POST /staff-app/tasks/{id}/navigation-started returned 200, but no customer_alerts doc with wc_key 'accepted' was created. The backend err log showed TypeError: _Safe() got multiple values for keyword argument 'staff' at wc_notify.py:106. Cause: fire() passed staff= explicitly and also **v, which already contained staff from on_accepted, on_reached and on_duty_started. Fix: build the defaults dict and then vals.update(v). Verified: the accepted alert (with the 'We'll share the arrival time...' line and no invented ETA) and the reached alert are now created from both the API and the UI."
+}

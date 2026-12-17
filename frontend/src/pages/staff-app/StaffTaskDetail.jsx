@@ -499,6 +499,8 @@ export default function StaffTaskDetail() {
         </div>
       </div>
 
+      <TaskFlow t={t} onChange={load}/>
+
       {/* Iter 195 — Bag delivery section. ALWAYS visible so the staff
            can confirm at a glance whether they also have a delivery to
            make for this customer today. Positioned before the service
@@ -604,8 +606,6 @@ export default function StaffTaskDetail() {
 
       {/* Iter 195 — old inline banner removed; the always-visible
            "Bag delivery" section above now covers both states. */}
-
-      <TaskFlow t={t} onChange={load}/>
 
       {/* Start button */}
       {status === "pending" && (

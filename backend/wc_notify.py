@@ -42,7 +42,7 @@ DEFAULTS = {
                       "Dear {name}, your assigned staff has started today's duty, but your collection has not been completed yet. Our operations team is "
                       "monitoring the schedule and will update you as soon as your task is accepted.", "gentle", False),
     "completed": ("Collection completed", "Your waste collection is completed!",
-                  "Dear {name}, your collection {sr} on {date} is complete. Bags collected: {bags}. Total weight: {weight} kg. Collection staff: {staff}. "
+                  "Dear {name}, your collection {sr} on {date} is complete. Bags collected: {bags}. Total weight: {weight}. Collection staff: {staff}. "
                   "{amount_line}", "success", False),
     "rating": ("Customer rating", "How was your collection experience?",
                "Help us improve — rate your collection staff {staff}.", "gentle", False),
@@ -103,8 +103,10 @@ async def fire(tid: str, sr: dict, key: str, dedupe: str = "", actions: Optional
     if not cfg["enabled"] or not ev or not ev["enabled"] or not sr or not sr.get("customer_id"):
         return None
     cust = await db.customers.find_one({"id": sr["customer_id"], "tenant_id": tid}, {"_id": 0, "name": 1}) or {}
-    vals = _Safe(name=cust.get("name") or sr.get("customer_name") or "Customer", sr=sr.get("request_no") or "",
-                 date=_fmt_date(sr.get("scheduled_date") or sr.get("preferred_date")), staff=sr.get("assigned_staff_name") or "our staff", **v)
+    vals = _Safe({"name": cust.get("name") or sr.get("customer_name") or "Customer", "sr": sr.get("request_no") or "",
+                  "date": _fmt_date(sr.get("scheduled_date") or sr.get("preferred_date")),
+                  "staff": sr.get("assigned_staff_name") or "our staff"})
+    vals.update({k: x for k, x in v.items() if x is not None})
     title = ev["title"].format_map(vals)
     body = " ".join(ev["body"].format_map(vals).split())
     snd = (cfg["sounds"].get(ev["sound"]) or {}) if cfg["sound_enabled"] else {}
@@ -123,7 +125,8 @@ async def _sr(tid: str, sr_id: Optional[str]) -> Optional[dict]:
 
 
 async def notify_office(tid: str, title: str, body: str, link: str, roles=("superadmin", "admin", "manager"), extra_ids=()):
-    ids = {u["id"] async for u in db.users.find({"tenant_id": tid, "role": {"$in": list(roles)}, "active": {"$ne": False}}, {"_id": 0, "id": 1})}
+    ids = {u["id"] async for u in db.users.find({"tenant_id": tid, "role": {"$in": list(roles)}, "is_active": {"$ne": False},
+                                                 "active": {"$ne": False}, "deleted_at": None}, {"_id": 0, "id": 1})}
     ids |= {i for i in extra_ids if i}
     docs = [{"id": new_id(), "tenant_id": tid, "recipient_type": "user", "recipient_id": i, "kind": "wc_ops", "subject": title,
              "title": title, "body": body, "message": body, "link": link, "created_at": now_iso(), "read_at": None, "dismissed_at": None}
@@ -230,8 +233,8 @@ async def on_completed(tid: str, sr_id: str):
     task_ids = [t["id"] async for t in db.tasks.find({"tenant_id": tid, "service_request_id": sr_id}, {"_id": 0, "id": 1})]
     bags_rows = await db.qr_bags.find({"tenant_id": tid, "task_id": {"$in": task_ids}, "status": {"$in": ["collected", "received", "processed"]}},
                                       {"_id": 0, "collected_weight_kg": 1}).to_list(500) if task_ids else []
-    bags = len(bags_rows) or "—"
-    weight = round(sum(float(b.get("collected_weight_kg") or 0) for b in bags_rows), 2) if bags_rows else "—"
+    bags = len(bags_rows) or "not recorded"
+    weight = f"{round(sum(float(b.get('collected_weight_kg') or 0) for b in bags_rows), 2)} kg" if bags_rows else "not recorded"
     inv = bool(sr.get("invoice_id") or sr.get("invoice_no"))
     amount_line = "Your collection record has been submitted for office verification." + (
         "" if inv else " The amount is pending verification — your final invoice will follow.")
