@@ -8,8 +8,10 @@ import { buildSrReceipt } from "../../lib/receiptBuilder";
 import {
   ArrowLeft, PencilSimple, Warning, CheckCircle, XCircle, Calendar,
   CurrencyInr, Clock, X, WhatsappLogo, ArrowsClockwise, MapPin, Truck,
-  Receipt,
+  Receipt, FileText, Copy, User, Stack, Wallet, Info, Path, Lightning, Tag,
 } from "@phosphor-icons/react";
+import { SrStatusPill, PriorityPill } from "../../components/sr/SrTone";
+import { Card, KV, SrStepper, SrTimeline, nextActionText } from "../../components/sr/SrDetailParts";
 import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
 import { dmy } from "../../lib/dates";
 
@@ -97,306 +99,74 @@ export default function ServiceRequestDetail() {
 
   const overdue = r.is_overdue_response || r.is_overdue_completion;
 
+  const paid = r.paid_upfront || r.payment_status === "paid";
+  const payPill = paid ? <span data-testid="sr-paid-pill" className="inline-flex items-center gap-1 px-3 py-1 rounded-md border border-[#BBE5C8] bg-[#E7F6EC] text-[#166534] text-sm font-semibold"><CheckCircle size={15} weight="fill"/>Paid</span>
+    : r.razorpay_order_id ? <span data-testid="sr-awaiting-payment-pill" className="inline-flex items-center gap-1 px-3 py-1 rounded-md border border-[#F5D48A] bg-[#FFF4D6] text-[#8A5A00] text-sm font-semibold"><Clock size={15}/>Awaiting payment</span>
+    : <span data-testid="sr-unpaid-pill" className="inline-flex items-center gap-1 px-3 py-1 rounded-md border border-[#F5D48A] bg-[#FFF4D6] text-[#8A5A00] text-sm font-semibold"><Clock size={15}/>Payment pending</span>;
+  const total = Number(r.payable_total ?? ((r.package_price || 0) + (r.extra_charges_total || 0)));
+  const [naTitle, naSub] = nextActionText(r);
+
   return (
-    <AppShell title={r.request_no} subtitle={`${r.customer_name || "—"}${r.customer_code ? " · " + r.customer_code : ""}`}
+    <AppShell title="Service Request" subtitle={`${r.customer_name || "—"}${r.customer_code ? " · " + r.customer_code : ""}`}
       actions={
         <div className="flex gap-2">
-          <ThermalPrintButton
-            label="Print slip"
-            variant="outline"
-            size="sm"
-            dataTestId="sr-thermal-print"
-            build={() => buildSrReceipt(r)}
-          />
+          <ThermalPrintButton label="Print slip" variant="outline" size="sm" dataTestId="sr-thermal-print" build={() => buildSrReceipt(r)}/>
           {(r.status === "NEW" || r.status === "QUOTED") && (
-            <Link to={`/operations/service-requests/${id}/edit`} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
-              <PencilSimple size={14}/>Edit
+            <Link to={`/operations/service-requests/${id}/edit`} data-testid="sr-edit" className="h-10 px-4 inline-flex items-center gap-2 border border-[#D6D3CB] bg-white rounded-lg text-sm font-medium hover:border-[#0B2B66]">
+              <PencilSimple size={15}/>Edit
             </Link>
           )}
-          <button onClick={() => nav("/operations/service-requests")} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
-            <ArrowLeft size={14}/>Back
+          <button onClick={() => nav("/operations/service-requests")} data-testid="sr-back" className="h-10 px-4 inline-flex items-center gap-2 border border-[#D6D3CB] bg-white rounded-lg text-sm font-medium hover:border-[#0B2B66]">
+            <ArrowLeft size={15}/>Back
           </button>
         </div>
       }>
-      <div className="grid grid-cols-12 gap-5" data-testid="sr-detail">
-        {/* Left: status + actions */}
-        <div className="col-span-12 md:col-span-4 space-y-4">
-          <div className={`rounded-md p-5 ${overdue ? "border-l-4 border-[#C25D38] bg-white border border-[#E5E2D9]" : "bg-white border border-[#E5E2D9]"}`}>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Status</div>
-            <div className={`inline-block mt-2 px-3 py-1 rounded text-sm font-mono ${STATE_STYLE[r.status]}`}>
-              {r.status}
+      <div className="space-y-5 text-[15px]" data-testid="sr-detail">
+        <div className="flex flex-wrap items-start gap-4">
+          <span className="w-14 h-14 rounded-2xl bg-[#FDECEC] text-[#E11D2A] grid place-items-center"><FileText size={28} weight="duotone"/></span>
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-heading text-3xl text-[#0B2B66]" data-testid="sr-no">{r.request_no}</h1>
+              <button onClick={() => { navigator.clipboard?.writeText(r.request_no); toast.success("Copied"); }} data-testid="sr-copy-no" className="p-1 rounded hover:bg-[#F4F3EF] text-[#6B6A66]" title="Copy"><Copy size={16}/></button>
+              <SrStatusPill r={r} big testid="sr-status-pill"/>
+              <span data-testid="sr-priority-pill"><PriorityPill p={r.priority} big/></span>
+              {payPill}
+              {overdue && <span className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#E11D2A] text-white text-sm font-semibold"><Warning size={15} weight="fill"/>Overdue</span>}
             </div>
-            <div className="mt-4 space-y-2 text-sm">
-              <Row k="Priority" v={
-                <span data-testid="sr-priority-pill"
-                       className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border ${PRIORITY_STYLE[r.priority] || PRIORITY_STYLE.NORMAL}`}>
-                  {r.priority}
-                </span>
-              }/>
-              <Row k="Payment" v={
-                r.paid_upfront || r.payment_status === "paid" ? (
-                  <span data-testid="sr-paid-pill"
-                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]">
-                    <CheckCircle size={10} weight="fill"/>Paid · Pay & Book
-                  </span>
-                ) : r.razorpay_order_id ? (
-                  <span data-testid="sr-awaiting-payment-pill"
-                         className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
-                         title="Customer opened Razorpay Checkout but hasn't completed payment yet">
-                    Awaiting payment
-                  </span>
-                ) : (
-                  <span data-testid="sr-unpaid-pill"
-                         className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]">
-                    Unpaid
-                  </span>
-                )
-              }/>
-              <Row k="Source" v={r.source}/>
-              <Row k="Created" v={new Date(r.created_at).toLocaleString()}/>
-              {r.responded_at && <Row k="Responded" v={`${r.response_minutes}m after create`}/>}
-              {r.completed_at && <Row k="Completed" v={new Date(r.completed_at).toLocaleString()}/>}
-              {r.status === "NEW" && (
-                <Row k="Response SLA" v={<span className={r.is_overdue_response ? "text-[#C25D38]" : ""}>{new Date(r.response_due_at).toLocaleString()}{r.is_overdue_response ? " ⚠" : ""}</span>}/>
-              )}
-              {["APPROVED","SCHEDULED","IN_PROGRESS"].includes(r.status) && (
-                <Row k="Completion SLA" v={<span className={r.is_overdue_completion ? "text-[#C25D38]" : ""}>{new Date(r.completion_due_at).toLocaleString()}{r.is_overdue_completion ? " ⚠" : ""}</span>}/>
-              )}
-            </div>
-          </div>
-
-          {/* Action buttons per state */}
-          <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-2" data-testid="sr-actions">
-            {r.status === "NEW" && (
-              <>
-                <button onClick={() => { setModal("schedule");
-                        setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
-                                  assigned_staff_id: "", assigned_vehicle_id: "", auto_create_task: true}); }}
-                        data-testid="act-assign-direct"
-                        className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                  <Truck size={14}/>Assign Staff & Vehicle
-                </button>
-                <button onClick={() => { setModal("quote"); setForm({quote_amount: "", quote_notes: ""}); }}
-                        data-testid="act-quote" className="w-full h-10 border border-[#2D5A27] text-[#2D5A27] hover:bg-[#2D5A27] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                  <CurrencyInr size={14}/>Send quote instead
-                </button>
-              </>
-            )}
-            {r.status === "QUOTED" && (
-              <>
-                <button onClick={() => act("approve", null, "Approved")} disabled={busy} data-testid="act-approve"
-                        className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                  <CheckCircle size={14}/>Approve on behalf
-                </button>
-                <button onClick={() => { setModal("reject"); setForm({reason: ""}); }} data-testid="act-reject"
-                        className="w-full h-10 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                  <XCircle size={14}/>Reject quote
-                </button>
-              </>
-            )}
-            {r.status === "APPROVED" && (
-              <button onClick={() => { setModal("schedule");
-                      setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
-                                assigned_staff_id: "", auto_create_task: true}); }}
-                      data-testid="act-schedule"
-                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                <Calendar size={14}/>Schedule
-              </button>
-            )}
-            {r.status === "SCHEDULED" && !r.task_id && (
-              <button onClick={() => { setModal("schedule");
-                      setForm({scheduled_date: r.scheduled_date, scheduled_slot: r.scheduled_slot || "",
-                                assigned_staff_id: r.assigned_staff_id || "",
-                                assigned_vehicle_id: r.assigned_vehicle_id || "",
-                                auto_create_task: true}); }}
-                      data-testid="act-convert"
-                      className="w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
-                Create Task
-              </button>
-            )}
-            {(r.status === "SCHEDULED" || r.status === "IN_PROGRESS") && (
-              <button onClick={() => { setModal("reassign");
-                      setForm({assigned_staff_id: r.assigned_staff_id || "",
-                                assigned_vehicle_id: r.assigned_vehicle_id || "",
-                                reason: ""}); }}
-                      data-testid="act-reassign"
-                      className="w-full h-10 border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded text-sm inline-flex items-center justify-center gap-2">
-                <ArrowsClockwise size={14}/>Reassign
-              </button>
-            )}
-            {(r.status === "SCHEDULED" || r.status === "APPROVED" || r.status === "IN_PROGRESS") && (
-              <button onClick={() => { setModal("reschedule");
-                      setForm({new_date: r.scheduled_date || "",
-                                new_slot: r.scheduled_slot || "",
-                                reason: "",
-                                notify_customer: true,
-                                notify_staff: true}); }}
-                      data-testid="act-reschedule"
-                      className="w-full h-10 border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded text-sm inline-flex items-center justify-center gap-2">
-                <ArrowsClockwise size={14}/>Reschedule
-              </button>
-            )}
-            {r.customer_phone && !["CANCELLED","REJECTED"].includes(r.status) && (
-              <div className="grid grid-cols-2 gap-2" data-testid="act-whatsapp-group">
-                <button onClick={async () => {
-                  try {
-                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "api" });
-                    toast.success(res.data.sent ? "Sent via WhatsApp API" : "Queued (no phone)");
-                    load();
-                  } catch (e) { toast.error(formatApiError(e)); }
-                }} data-testid="act-whatsapp-api"
-                        className="h-10 bg-[#25D366] hover:bg-[#1EAE54] text-white rounded text-xs inline-flex items-center justify-center gap-1.5">
-                  <WhatsappLogo size={13} weight="fill"/>Send via API
-                </button>
-                <button onClick={async () => {
-                  try {
-                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "manual" });
-                    if (res.data.url) window.open(res.data.url, "_blank");
-                    toast.success("WhatsApp opened in new tab");
-                    load();
-                  } catch (e) { toast.error(formatApiError(e)); }
-                }} data-testid="act-whatsapp-manual"
-                        className="h-10 border border-[#25D366] text-[#25D366] hover:bg-[#25D366] hover:text-white rounded text-xs inline-flex items-center justify-center gap-1.5">
-                  <WhatsappLogo size={13} weight="fill"/>Open WhatsApp
-                </button>
-                {r.whatsapp_count ? (
-                  <div className="col-span-2 text-[10px] text-[#8A8780] text-center">
-                    Sent {r.whatsapp_count} time{r.whatsapp_count > 1 ? "s" : ""}
-                  </div>
-                ) : null}
-              </div>
-            )}
-            {["SCHEDULED","IN_PROGRESS"].includes(r.status) && (
-              <button onClick={() => act("complete", null, "Marked completed")} disabled={busy} data-testid="act-complete"
-                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm">
-                Mark Completed
-              </button>
-            )}
-            {r.status === "COMPLETED" && r.customer_id && (
-              <button onClick={goCreateInvoice} data-testid="act-create-invoice"
-                      className="w-full h-10 bg-[#B45309] hover:bg-[#92400E] text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                <Receipt size={14}/>Create Manual Invoice
-              </button>
-            )}
-            {!["COMPLETED","CANCELLED","REJECTED"].includes(r.status) && (
-              <button onClick={() => { setModal("cancel"); setForm({reason: ""}); }} data-testid="act-cancel"
-                      className="w-full h-10 border border-[#E5E2D9] text-[#C25D38] hover:bg-[#F7F6F2] rounded text-sm">
-                Cancel Request
-              </button>
-            )}
+            <div className="mt-1 text-sm text-[#4B4A46]">Created: {new Date(r.created_at).toLocaleString("en-IN")} <span className="mx-2 text-[#C9C6BE]">|</span> Source: {String(r.source || "—").replace(/_/g, " ")}</div>
           </div>
         </div>
 
-        {/* Right: details + events */}
-        <div className="col-span-12 md:col-span-8 space-y-4">
-          <div className="bg-white border border-[#E5E2D9] rounded-md p-5">
-            <div className="font-heading text-lg mb-3">Request details</div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              <Row k="Service" v={r.service_category}/>
-              <Row k="Package" v={r.package_name || r.package_id}/>
-              {r.package_changed && <Row k="Package changed" v={`Not the customer's assigned package — ${r.package_change_reason || "no reason"}`}/>}
-              <Row k="Preferred" v={r.preferred_date ? `${dmy(r.preferred_date)}${r.preferred_slot ? " " + r.preferred_slot : ""}` : "—"}/>
-              <Row k="Phone" v={r.customer_phone || "—"}/>
-              {r.scheduled_date && <Row k="Scheduled" v={`${dmy(r.scheduled_date)} ${r.scheduled_slot || ""}`}/>}
-              {r.assigned_staff_name && <Row k="Assigned" v={r.assigned_staff_name}/>}
-              {r.assigned_vehicle_no && <Row k="Vehicle" v={<span className="inline-flex items-center gap-1"><Truck size={10}/>{r.assigned_vehicle_no}</span>}/>}
-              {r.vehicle_access != null && <Row k="Vehicle access" v={r.vehicle_access ? "Yes" : "No"}/>}
-              {(r.latitude || r.longitude) && (
-                <Row k="GPS" v={<a href={r.map_url} target="_blank" rel="noreferrer" className="text-[#2D5A27] underline inline-flex items-center gap-1"><MapPin size={10}/>Open map</a>}/>
-              )}
-              {r.computed_collection_date && <Row k="System date" v={dmy(r.computed_collection_date)}/>}
-              {r.date_override && <Row k="Override" v={<span className="text-[#C25D38]">⚠ admin</span>}/>}
-              {r.last_reassign_reason && <Row k="Last reassign" v={r.last_reassign_reason}/>}
-              {r.estimated_weight_kg && <Row k="Est. Weight" v={`${r.estimated_weight_kg} kg`}/>}
-              {r.quote_amount != null && <Row k="Quote" v={`₹${r.quote_amount}`}/>}
-              {r.task_id && <Row k="Task" v={<Link to="/operations" className="text-[#2D5A27] underline">view task</Link>}/>}
-              {r.cancel_reason && <Row k="Cancel reason" v={r.cancel_reason}/>}
-            </div>
-            <div className="mt-4 pt-4 border-t border-[#E5E2D9]">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Address</div>
-              <div className="text-sm mt-1">{r.address}</div>
-            </div>
-            {r.description && (
-              <div className="mt-3">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Description</div>
-                <div className="text-sm mt-1">{r.description}</div>
-              </div>
-            )}
-            {/* Iter 200 — booking-time chips (priority + service type + paid
-                status). The full package/extras breakdown lives in the
-                "Total payable" panel below, so this row is now a compact
-                strip instead of a full card. */}
-            {r.source === "customer_app" && (
-              <div className="mt-4 pt-4 border-t border-[#E5E2D9]" data-testid="sr-customer-confirmed">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
-                  Customer confirmed at booking
-                </div>
-                <div className="flex flex-wrap gap-2 items-center">
-                  <span className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border ${PRIORITY_STYLE[r.priority] || PRIORITY_STYLE.NORMAL}`}>
-                    Priority · {r.priority}
-                  </span>
-                  {r.paid_upfront || r.payment_status === "paid" ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]"
-                           data-testid="sr-confirmed-paid">
-                      <CheckCircle size={10} weight="fill"/>Paid · Pay & Book
-                    </span>
-                  ) : r.razorpay_order_id ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
-                           data-testid="sr-confirmed-pay-attempted"
-                           title="Customer opened Razorpay checkout but hasn't completed payment yet">
-                      Awaiting payment
-                    </span>
-                  ) : r.pay_and_book_intent ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
-                           data-testid="sr-confirmed-intent">
-                      Pay & Book · pending
-                    </span>
-                  ) : (
-                    <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
-                           data-testid="sr-confirmed-unpaid">
-                      Payment pending
-                    </span>
-                  )}
-                  {r.service_category_type && (
-                    <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-white text-[#5C5A55] border border-[#E5E2D9]">
-                      {String(r.service_category_type).replace(/_/g, " ")}
-                    </span>
-                  )}
-                  <span className="text-[10px] text-[#8A8780]" data-testid="sr-confirmed-package">
-                    {r.package_name || r.package_id || ""}
-                  </span>
-                </div>
-              </div>
-            )}
-            {/* Iter 64 — attached bag deliveries (Iter 61 clubbing) */}
-          </div>
+        <SrStepper r={r}/>
 
-          {/* Iter 200 — Total payable summary (before service scheduling).
-              Only rendered when there is an actual package or a non-zero
-              payable — a route/admin-created SR with no package would
-              otherwise show ₹0.00 next to a real invoice total. */}
-          {(r.package_id || (r.payable_total || 0) > 0) && (
-          <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="sr-payable">
-            <div className="flex items-center justify-between mb-3">
-              <div className="font-heading text-lg">Total payable</div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
-                Before service {r.completed_at ? "· pre-service snapshot" : "schedule"}
-              </div>
-            </div>
-            <div className="rounded-md border border-[#E5E2D9] divide-y divide-[#E5E2D9] text-sm">
-              <div className="px-4 py-2 flex items-center justify-between">
-                <span className="text-[#5C5A55]">Package rate
-                  <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8A8780]">
-                    {r.package_name || "—"}
-                  </span>
-                </span>
-                <span className="font-mono" data-testid="sr-payable-pkg">
-                  ₹{Number(r.package_price || 0).toFixed(2)}
-                </span>
-              </div>
+        <div className="grid grid-cols-12 gap-5">
+          <div className="col-span-12 xl:col-span-8 space-y-5">
+            <div className="grid md:grid-cols-3 gap-5">
+              <Card title="Customer" Icon={User} testid="sr-card-customer">
+                <KV k="Name" v={r.customer_name} strong/>
+                <KV k="Code" v={r.customer_code}/>
+                <KV k="Phone" v={r.customer_phone ? <span className="inline-flex items-center gap-2"><a href={`tel:${r.customer_phone}`} className="hover:underline" data-testid="sr-call">{r.customer_phone}</a>
+                  <a href={`https://wa.me/${String(r.customer_phone).replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`} target="_blank" rel="noreferrer" data-testid="sr-wa-link" className="text-[#16A34A]"><WhatsappLogo size={18} weight="fill"/></a></span> : "—"}/>
+                <KV k="Address" v={r.address || r.customer_address}/>
+                {(r.latitude || r.longitude || r.map_url) && (
+                  <a href={r.map_url} target="_blank" rel="noreferrer" data-testid="sr-view-map" className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-[#0B2B66] text-[#0B2B66] text-sm font-semibold hover:bg-[#0B2B66] hover:text-white transition-colors"><MapPin size={15}/>View on map</a>
+                )}
+              </Card>
+              <Card title="Service" Icon={Stack} testid="sr-card-service">
+                <KV k="Service" v={r.service_category} strong/>
+                <KV k="Package" v={r.package_name || r.package_id}/>
+                {r.package_changed && <KV k="Package changed" v={<span className="text-[#B4141F]">Not the assigned package — {r.package_change_reason || "no reason"}</span>}/>}
+                <KV k="Est. weight" v={r.estimated_weight_kg ? `${r.estimated_weight_kg} kg` : "—"}/>
+                <KV k="Preferred" v={r.preferred_date ? `${dmy(r.preferred_date)}${r.preferred_slot ? " · " + r.preferred_slot : ""}` : "—"}/>
+                <KV k="Scheduled" v={r.scheduled_date ? <span className="inline-flex items-center gap-1.5"><Calendar size={15} className="text-[#0B2B66]"/>{dmy(r.scheduled_date)}{r.scheduled_slot ? " · " + r.scheduled_slot : ""}</span> : "—"}/>
+                {r.description && <KV k="Notes" v={r.description}/>}
+              </Card>
+              {(r.package_id || total > 0) ? (
+                <Card title="Payment" Icon={Wallet} testid="sr-payable">
+                  <div className="flex justify-between py-1.5"><span className="text-[#6B6A66]">Package rate</span><span className="font-mono font-medium" data-testid="sr-payable-pkg">₹{Number(r.package_price || 0).toFixed(2)}</span></div>
               {(r.extra_charges || []).length > 0 ? (
                 (r.extra_charges || []).map((ec) => (
-                  <div key={ec.id} className="px-4 py-2 flex items-center justify-between">
+                  <div key={ec.id} className="py-1.5 flex items-center justify-between">
                     <span className="text-[#5C5A55]">
                       {ec.label}
                       {ec.priority && (
@@ -409,78 +179,36 @@ export default function ServiceRequestDetail() {
                   </div>
                 ))
               ) : (
-                <div className="px-4 py-2 text-[11px] text-[#8A8780] italic">No extra charges</div>
+                <div className="py-1.5 text-sm text-[#8A8780] italic">No extra charges</div>
               )}
-              <div className="px-4 py-2 flex items-center justify-between bg-[#F7F6F2]">
-                <span className="font-semibold">Grand total payable</span>
-                <span className="font-mono font-semibold" data-testid="sr-payable-total">
-                  ₹{Number(r.payable_total ?? ((r.package_price || 0) + (r.extra_charges_total || 0))).toFixed(2)}
-                </span>
-              </div>
-              <div className="px-4 py-2 flex items-center justify-between">
-                <span className="text-[#5C5A55]">Payment status</span>
-                {r.paid_upfront || r.payment_status === "paid" ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]"
-                         data-testid="sr-payable-paid">
-                    <CheckCircle size={10} weight="fill"/>Paid
-                    {r.payment_source === "pay_and_book_razorpay" ? " · Razorpay" : ""}
-                  </span>
-                ) : r.razorpay_order_id ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
-                         data-testid="sr-payable-awaiting">
-                    Awaiting payment · Razorpay order created
-                  </span>
-                ) : (
-                  <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
-                         data-testid="sr-payable-unpaid">
-                    Payment pending
-                  </span>
-                )}
-              </div>
-              {r.paid_at && (
-                <div className="px-4 py-2 flex items-center justify-between text-[11px] text-[#8A8780]">
-                  <span>Paid at</span>
-                  <span className="font-mono">{new Date(r.paid_at).toLocaleString()}</span>
-                </div>
-              )}
-              {r.razorpay_payment_id && (
-                <div className="px-4 py-2 flex items-center justify-between text-[11px] text-[#8A8780]">
-                  <span>Razorpay ref</span>
-                  <span className="font-mono">{r.razorpay_payment_id}</span>
-                </div>
+                  <div className="flex justify-between items-center mt-2 px-3 py-2.5 rounded-lg bg-[#EEF3FB]"><span className="font-semibold text-[#0B2B66]">Total payable</span><span className="font-mono font-bold text-lg text-[#0B2B66]" data-testid="sr-payable-total">₹{total.toFixed(2)}</span></div>
+                  <div className="flex justify-between items-center mt-3"><span className="text-[#6B6A66]">Status</span>{payPill}</div>
+                  {!paid && total > 0 && <div className="mt-2 text-[13px] text-[#6B6A66] inline-flex items-center gap-1.5"><Info size={14}/>₹{total.toFixed(2)} to be collected at service.</div>}
+                  {r.paid_at && <div className="mt-2 text-[13px] text-[#6B6A66]">Paid at {new Date(r.paid_at).toLocaleString("en-IN")}</div>}
+                  {r.razorpay_payment_id && <div className="text-[13px] text-[#6B6A66] font-mono">Ref {r.razorpay_payment_id}</div>}
+                </Card>
+              ) : (
+                <Card title="Payment" Icon={Wallet} testid="sr-payable-none"><div className="text-[#6B6A66]">No package price on this request.</div><div className="mt-3">{payPill}</div></Card>
               )}
             </div>
-            {r.completed_at && (
-              <div className="mt-2 text-[10px] text-[#5C5A55]">
-                Note — the excess-quantity waste collected on-site is billed separately on the invoice below.
-              </div>
-            )}
-          </div>
-          )}
 
-          {/* Iter 200 — Assignment & Job execution snapshot */}
-          {(r.assigned_staff_name || r.task || r.scheduled_date) && (
-            <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="sr-job-execution">
-              <div className="font-heading text-lg mb-3">Assignment & job execution</div>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-                {r.assigned_staff_name && (
-                  <Row k="Assigned staff" v={
-                    <span data-testid="sr-job-staff" className="inline-flex items-center gap-1">
-                      <Truck size={11}/>{r.assigned_staff_name}
-                    </span>
-                  }/>
-                )}
-                {r.assigned_vehicle_no && (
-                  <Row k="Vehicle" v={r.assigned_vehicle_no}/>
-                )}
-                {r.scheduled_date && (
-                  <Row k="Scheduled" v={`${dmy(r.scheduled_date)}${r.scheduled_slot ? " · " + r.scheduled_slot : ""}`}/>
-                )}
+            <Card title="Assignment & schedule" Icon={Truck} testid="sr-job-execution">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {[[User, "Assigned staff", r.assigned_staff_name || "Not assigned", "sr-job-staff"],
+                  [Truck, "Vehicle", r.assigned_vehicle_no || "—", "sr-job-vehicle"],
+                  [Path, "Route order", r.task?.sequence != null ? `Stop #${r.task.sequence}` : "—", "sr-job-route"],
+                  [Calendar, "Scheduled for", r.scheduled_date ? `${dmy(r.scheduled_date)}${r.scheduled_slot ? " · " + r.scheduled_slot : ""}` : "—", "sr-job-date"]].map(([I, k, v, t]) => (
+                  <div key={k} className="flex items-start gap-3 rounded-xl bg-[#F8F8F6] p-3">
+                    <I size={24} weight="duotone" className="text-[#0B2B66] shrink-0"/>
+                    <div className="min-w-0"><div className="text-[13px] text-[#6B6A66]">{k}</div><div className="font-semibold text-[16px] truncate" data-testid={t}>{v}</div></div>
+                  </div>))}
+              </div>
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-x-6">
                 {r.task?.sequence != null && (
-                  <Row k="Route order" v={`#${r.task.sequence}`}/>
+                  <KV k="Route order" v={`#${r.task.sequence}`}/>
                 )}
                 {r.task?.status && (
-                  <Row k="Task status" v={
+                  <KV k="Task status" v={
                     <span data-testid="sr-job-task-status"
                            className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider ${
                              r.task.status === "completed" ? "bg-[#2D5A27] text-white"
@@ -492,7 +220,7 @@ export default function ServiceRequestDetail() {
                   }/>
                 )}
                 {r.task?.started_at && (
-                  <Row k="Job started" v={
+                  <KV k="Job started" v={
                     <span data-testid="sr-job-started">
                       {new Date(r.task.started_at).toLocaleString()}
                       {r.task.started_by_staff_name && (
@@ -504,18 +232,17 @@ export default function ServiceRequestDetail() {
                   }/>
                 )}
                 {r.task?.arrival_time && (
-                  <Row k="Arrived at site" v={new Date(r.task.arrival_time).toLocaleString()}/>
+                  <KV k="Arrived at site" v={new Date(r.task.arrival_time).toLocaleString()}/>
                 )}
                 {r.task?.completed_at && (
-                  <Row k="Job completed" v={
+                  <KV k="Job completed" v={
                     <span data-testid="sr-job-completed">
                       {new Date(r.task.completed_at).toLocaleString()}
                     </span>
                   }/>
                 )}
               </div>
-            </div>
-          )}
+            </Card>
 
           {/* Iter 200 — After-service invoice snapshot */}
           {r.invoice && (
@@ -607,25 +334,155 @@ export default function ServiceRequestDetail() {
             </div>
           )}
 
-          <div className="bg-white border border-[#E5E2D9] rounded-md">
-            <div className="px-5 py-3 border-b border-[#E5E2D9] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-1">
-              <Clock size={11}/>Activity timeline
-            </div>
-            <div className="divide-y divide-[#E5E2D9]">
-              {(r.events || []).slice().reverse().map((ev, i) => (
-                <div key={i} className="px-5 py-3 flex items-start gap-3">
-                  <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27] mt-2 shrink-0"/>
-                  <div className="flex-1">
-                    <div className="text-xs font-mono text-[#2D5A27]">{ev.type}</div>
-                    <div className="text-[11px] text-[#8A8780]">
-                      by {ev.actor_name || "system"} · {new Date(ev.ts).toLocaleString()}
-                    </div>
-                    {ev.reason && <div className="text-xs text-[#C25D38] mt-1">Reason: {ev.reason}</div>}
-                    {ev.amount != null && <div className="text-xs text-[#5C5A55] mt-1">₹{ev.amount}</div>}
+            <SrTimeline events={r.events}/>
+          </div>
+
+          <div className="col-span-12 xl:col-span-4 space-y-5">
+            <Card testid="sr-next-action" className={`border-2 ${overdue ? "border-[#F5B5B8] bg-[#FFF8F8]" : "border-[#DCE6F7] bg-[#FAFCFF]"}`}>
+              <div className="flex items-center gap-2 text-[#E11D2A] font-semibold text-sm uppercase tracking-wider"><Lightning size={18} weight="fill"/>Next action</div>
+              <div className="font-heading text-xl text-[#0B2B66] mt-2" data-testid="sr-next-action-title">{naTitle}</div>
+              <div className="text-sm text-[#4B4A46] mt-0.5 mb-4">{naSub}</div>
+          <div className="space-y-2.5 [&_button]:text-[15px]" data-testid="sr-actions">
+            {r.status === "NEW" && (
+              <>
+                <button onClick={() => { setModal("schedule");
+                        setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
+                                  assigned_staff_id: "", assigned_vehicle_id: "", auto_create_task: true}); }}
+                        data-testid="act-assign-direct"
+                        className="w-full h-11 bg-[#E11D2A] hover:bg-[#C81825] text-white font-semibold rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                  <Truck size={14}/>Assign Staff & Vehicle
+                </button>
+                <button onClick={() => { setModal("quote"); setForm({quote_amount: "", quote_notes: ""}); }}
+                        data-testid="act-quote" className="w-full h-11 border border-[#0B2B66] text-[#0B2B66] hover:bg-[#0B2B66] hover:text-white rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                  <CurrencyInr size={14}/>Send quote instead
+                </button>
+              </>
+            )}
+            {r.status === "QUOTED" && (
+              <>
+                <button onClick={() => act("approve", null, "Approved")} disabled={busy} data-testid="act-approve"
+                        className="w-full h-11 bg-[#E11D2A] hover:bg-[#C81825] text-white font-semibold rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                  <CheckCircle size={14}/>Approve on behalf
+                </button>
+                <button onClick={() => { setModal("reject"); setForm({reason: ""}); }} data-testid="act-reject"
+                        className="w-full h-11 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                  <XCircle size={14}/>Reject quote
+                </button>
+              </>
+            )}
+            {r.status === "APPROVED" && (
+              <button onClick={() => { setModal("schedule");
+                      setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
+                                assigned_staff_id: "", auto_create_task: true}); }}
+                      data-testid="act-schedule"
+                      className="w-full h-11 bg-[#E11D2A] hover:bg-[#C81825] text-white font-semibold rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                <Calendar size={14}/>Schedule
+              </button>
+            )}
+            {r.status === "SCHEDULED" && !r.task_id && (
+              <button onClick={() => { setModal("schedule");
+                      setForm({scheduled_date: r.scheduled_date, scheduled_slot: r.scheduled_slot || "",
+                                assigned_staff_id: r.assigned_staff_id || "",
+                                assigned_vehicle_id: r.assigned_vehicle_id || "",
+                                auto_create_task: true}); }}
+                      data-testid="act-convert"
+                      className="w-full h-11 bg-[#E11D2A] hover:bg-[#C81825] text-white font-semibold rounded-lg text-sm">
+                Create Task
+              </button>
+            )}
+            {(r.status === "SCHEDULED" || r.status === "IN_PROGRESS") && (
+              <button onClick={() => { setModal("reassign");
+                      setForm({assigned_staff_id: r.assigned_staff_id || "",
+                                assigned_vehicle_id: r.assigned_vehicle_id || "",
+                                reason: ""}); }}
+                      data-testid="act-reassign"
+                      className="w-full h-11 border border-[#D6D3CB] bg-white hover:border-[#0B2B66] rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                <ArrowsClockwise size={14}/>Reassign
+              </button>
+            )}
+            {(r.status === "SCHEDULED" || r.status === "APPROVED" || r.status === "IN_PROGRESS") && (
+              <button onClick={() => { setModal("reschedule");
+                      setForm({new_date: r.scheduled_date || "",
+                                new_slot: r.scheduled_slot || "",
+                                reason: "",
+                                notify_customer: true,
+                                notify_staff: true}); }}
+                      data-testid="act-reschedule"
+                      className="w-full h-11 border border-[#D6D3CB] bg-white hover:border-[#0B2B66] rounded-lg text-sm inline-flex items-center justify-center gap-2">
+                <ArrowsClockwise size={14}/>Reschedule
+              </button>
+            )}
+            {r.customer_phone && !["CANCELLED","REJECTED"].includes(r.status) && (
+              <div className="grid grid-cols-2 gap-2" data-testid="act-whatsapp-group">
+                <button onClick={async () => {
+                  try {
+                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "api" });
+                    toast.success(res.data.sent ? "Sent via WhatsApp API" : "Queued (no phone)");
+                    load();
+                  } catch (e) { toast.error(formatApiError(e)); }
+                }} data-testid="act-whatsapp-api"
+                        className="h-11 bg-[#25D366] hover:bg-[#1EAE54] text-white rounded-lg text-sm inline-flex items-center justify-center gap-1.5">
+                  <WhatsappLogo size={13} weight="fill"/>Send via API
+                </button>
+                <button onClick={async () => {
+                  try {
+                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "manual" });
+                    if (res.data.url) window.open(res.data.url, "_blank");
+                    toast.success("WhatsApp opened in new tab");
+                    load();
+                  } catch (e) { toast.error(formatApiError(e)); }
+                }} data-testid="act-whatsapp-manual"
+                        className="h-11 border border-[#25D366] text-[#25D366] hover:bg-[#25D366] hover:text-white rounded-lg text-sm inline-flex items-center justify-center gap-1.5">
+                  <WhatsappLogo size={13} weight="fill"/>Open WhatsApp
+                </button>
+                {r.whatsapp_count ? (
+                  <div className="col-span-2 text-[10px] text-[#8A8780] text-center">
+                    Sent {r.whatsapp_count} time{r.whatsapp_count > 1 ? "s" : ""}
                   </div>
-                </div>
-              ))}
-            </div>
+                ) : null}
+              </div>
+            )}
+            {["SCHEDULED","IN_PROGRESS"].includes(r.status) && (
+              <button onClick={() => act("complete", null, "Marked completed")} disabled={busy} data-testid="act-complete"
+                      className="w-full h-11 bg-[#E11D2A] hover:bg-[#C81825] text-white font-semibold rounded-lg text-sm">
+                Mark Completed
+              </button>
+            )}
+            {r.status === "COMPLETED" && r.customer_id && (
+              <button onClick={goCreateInvoice} data-testid="act-create-invoice"
+                      className="w-full h-11 bg-[#B45309] hover:bg-[#92400E] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                <Receipt size={14}/>Create Manual Invoice
+              </button>
+            )}
+            {!["COMPLETED","CANCELLED","REJECTED"].includes(r.status) && (
+              <button onClick={() => { setModal("cancel"); setForm({reason: ""}); }} data-testid="act-cancel"
+                      className="w-full h-11 border border-[#E5E2D9] text-[#C25D38] hover:bg-[#F7F6F2] rounded text-sm">
+                Cancel Request
+              </button>
+            )}
+          </div>
+            </Card>
+            <Card title="Location" Icon={MapPin} testid="sr-card-location">
+              <div className="text-[15px]">{r.address || r.customer_address || "No address on file"}</div>
+              {r.map_url && <a href={r.map_url} target="_blank" rel="noreferrer" data-testid="sr-location-map" className="mt-3 inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#0B2B66] text-white text-sm font-semibold hover:bg-[#123A85]"><MapPin size={15}/>Open in Google Maps</a>}
+              {r.vehicle_access != null && <KV k="Vehicle access" v={r.vehicle_access ? "Yes" : "No"}/>}
+            </Card>
+            <Card title="Additional info" Icon={Tag} testid="sr-card-info">
+              <KV k="Customer confirmed" v={r.source === "customer_app" ? <span className="inline-flex items-center gap-1 text-[#166534]" data-testid="sr-customer-confirmed"><CheckCircle size={15} weight="fill"/>Yes</span> : "Staff created"}/>
+              {r.service_category_type && <KV k="SR type" v={String(r.service_category_type).replace(/_/g, " ")}/>}
+              <KV k="Priority" v={r.priority}/>
+              {r.status === "NEW" && <KV k="Response SLA" v={<span className={r.is_overdue_response ? "text-[#B4141F]" : ""}>{new Date(r.response_due_at).toLocaleString("en-IN")}</span>}/>}
+              {r.responded_at && <KV k="Responded" v={`${r.response_minutes}m after create`}/>}
+              {["APPROVED","SCHEDULED","IN_PROGRESS"].includes(r.status) && <KV k="Completion SLA" v={<span className={r.is_overdue_completion ? "text-[#B4141F]" : ""}>{new Date(r.completion_due_at).toLocaleString("en-IN")}</span>}/>}
+              {r.completed_at && <KV k="Completed" v={new Date(r.completed_at).toLocaleString("en-IN")}/>}
+              {r.computed_collection_date && <KV k="System date" v={dmy(r.computed_collection_date)}/>}
+              {r.date_override && <KV k="Date override" v={<span className="text-[#B4141F]">Admin override</span>}/>}
+              {r.booking_override && <KV k="Booking limit" v={<span className="text-[#B4141F]">Booked past the day's limit</span>}/>}
+              {r.last_reassign_reason && <KV k="Last reassign" v={r.last_reassign_reason}/>}
+              {r.quote_amount != null && <KV k="Quote" v={`₹${r.quote_amount}`}/>}
+              {r.task_id && <KV k="Task" v={<Link to="/operations" className="text-[#0B2B66] underline">View task</Link>}/>}
+              {r.cancel_reason && <KV k="Cancel reason" v={r.cancel_reason}/>}
+            </Card>
           </div>
         </div>
       </div>

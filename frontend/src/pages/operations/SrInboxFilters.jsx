@@ -19,7 +19,7 @@ export const vehicleLabel = (r) => {
 };
 export const EMPTY_FILTERS = {
   weekdays: [], package: "", prepaid: "", vehicle: "", district: "", lsgd: "", zone: "",
-  pending: false, fieldStaff: "", officeStaff: "", status: "", delay: "", q: "",
+  pending: false, fieldStaff: "", officeStaff: "", status: "open", delay: "", q: "",
 };
 
 const srDay = (r) => {
@@ -53,7 +53,7 @@ export function applySrFilters(rows, f) {
     && (!f.officeStaff || r.responsible_office_staff_id === f.officeStaff)
     && (!f.delay || (r.service_delay?.band || "never") === f.delay)
     && (!f.q || matchCustomerQ(r, f.q))
-    && (!f.status || (f.status === "open" ? r.status !== "COMPLETED" : r.status === f.status)));
+    && (!f.status || (f.status === "open" ? !["COMPLETED", "CANCELLED", "REJECTED", "DELETED"].includes(r.status) : r.status === f.status)));
 }
 
 const opts = (rows, id, name) => {
@@ -115,7 +115,7 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <Sel value={f.status} onChange={set("status")} label="All statuses" testid="sr-filter-status"
-             items={[["open", "Open (not completed)"], ["NEW", "New"], ["SCHEDULED", "Scheduled"], ["COMPLETED", "Completed"]]}/>
+             items={[["open", "Open (not finished)"], ["NEW", "New"], ["SCHEDULED", "Scheduled"], ["IN_PROGRESS", "In progress"], ["COMPLETED", "Completed"], ["CANCELLED", "Cancelled"]]}/>
         <Sel value={f.package} onChange={set("package")} label="All packages" items={o.pkg} testid="sr-filter-package"/>
         <Sel value={f.prepaid} onChange={set("prepaid")} label="Prepaid: any" testid="sr-filter-prepaid"
              items={[["yes", "Prepaid only"], ["no", "Not prepaid"]]}/>

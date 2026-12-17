@@ -19,6 +19,8 @@ import {
 import { useAuth } from "../../lib/auth";
 import { dmy } from "../../lib/dates";
 import { SrRoutePlanner } from "./SrRoutePlanner";
+import { srTone, SrStatusPill } from "../../components/sr/SrTone";
+import { SrKpis, SrTabs, SrMiniList, SrTable, ViewToggle, tabFilter } from "../../components/sr/SrListParts";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -93,6 +95,8 @@ export default function ServiceRequestList() {
   const [payFilter, setPayFilter] = useState("");
   const [delayBand, setDelayBand] = useState("");
   const [delaySort, setDelaySort] = useState("");
+  const [tab, setTab] = useState("all");
+  const [mini, setMini] = useState(true);
   // Iter 205 · Pagination — client-side, 25 per page. Ops rarely needs
   // deep archives so a slice-based approach beats server-side keyset
   // pagination for the load-everything endpoint we already have.
@@ -182,10 +186,11 @@ export default function ServiceRequestList() {
     } else if (selectedCustomer && customerBucket === "completed") {
       out = items.filter(r => r.status === "COMPLETED");
     }
+    if (tab !== "all") out = out.filter(tabFilter(tab));
     if (delayBand) out = out.filter(r => (r.service_delay?.band || "never") === delayBand);
     if (!selectedCustomer && customerQ.trim().length >= 2) out = out.filter(r => matchCustomerQ(r, customerQ));
     return sortByDelay(out, "service_delay", delaySort);
-  }, [items, customerBucket, selectedCustomer, delayBand, delaySort, customerQ]);
+  }, [items, customerBucket, selectedCustomer, delayBand, delaySort, customerQ, tab]);
 
   const bucketCounts = useMemo(() => ({
     all: items.length,
@@ -197,7 +202,7 @@ export default function ServiceRequestList() {
   // Iter 205 · reset to page 1 whenever the filter set changes, and
   // clamp `page` so a deep page can't be "orphaned" after a filter
   // shrinks the list.
-  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort, customerQ]);
+  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort, customerQ, tab]);
   const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
   const listDue = useMemo(() => {
     const seen = new Map();
@@ -252,7 +257,7 @@ export default function ServiceRequestList() {
     <AppShell title="Service Requests" subtitle="Operations · Ad-hoc pickup intake"
       actions={
         <button onClick={() => nav("/operations/service-requests/new")} data-testid="btn-new-sr"
-                className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                className="inline-flex items-center gap-2 h-10 px-4 bg-[#E11D2A] hover:bg-[#C81825] text-white rounded-lg text-sm font-semibold transition-colors">
           <Plus size={14} weight="bold"/>New request
         </button>
       }>
@@ -261,8 +266,169 @@ export default function ServiceRequestList() {
           intelligence + weather). Sits above the weekly grid. */}
       <CustomerSrInbox onAssign={loadWeek} onReschedule={loadWeek}/>
 
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-4 mt-2" data-testid="sr-main-head">
+        <div><h2 className="font-heading text-2xl text-[#0B2B66]">All service requests</h2>
+          <p className="text-sm text-[#5C5A55]">Create, assign, schedule and track every request.</p></div>
+        <ViewToggle mini={mini} setMini={setMini}/>
+      </div>
+      <SrKpis items={items} onPick={setTab}/>
+      <SrTabs items={items} tab={tab} setTab={setTab}/>
+      <div className="flex gap-2 mb-4 items-center flex-wrap [&_select]:h-10 [&_select]:text-[14px]" data-testid="sr-filters">
+        <select value={status} onChange={e => setStatus(e.target.value)}
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">All statuses</option>
+          {["NEW","QUOTED","APPROVED","REJECTED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED"].map(s =>
+            <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select value={priority} onChange={e => setPriority(e.target.value)}
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">All priorities</option>
+          {["LOW","NORMAL","HIGH","URGENT"].map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <select value={payFilter} onChange={e => setPayFilter(e.target.value)} data-testid="filter-payment"
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">All payments</option>
+          <option value="prepaid">Prepaid</option>
+          <option value="paid">Paid</option>
+          <option value="unpaid">Unpaid</option>
+        </select>
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" checked={overdue} onChange={e => setOverdue(e.target.checked)} data-testid="filter-overdue"/>
+          <span>Only overdue</span>
+        </label>
+        <DelayFilter value={delayBand} onChange={setDelayBand} testid="sr-list-delay-filter" label="Any service delay"/>
+        <select value={delaySort} onChange={e => setDelaySort(e.target.value)} data-testid="sr-list-delay-sort"
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">Default order</option>
+          <option value="delay_desc">Longest delay first</option>
+          <option value="delay_asc">Shortest delay first</option>
+        </select>
+      </div>
+
+      {/* Iter 204 · Customer search + bucket filter tabs */}
+      <div className="mb-4 relative" data-testid="sr-customer-search-wrap">
+        {selectedCustomer ? (
+          <div className="flex items-center flex-wrap gap-2 p-3 bg-[#EFF3EE] border border-[#C8E6C9] rounded-md"
+                data-testid="sr-selected-customer">
+            <User size={14} className="text-[#1B5E20]"/>
+            <div className="font-medium text-sm text-[#1A1A1A]">{selectedCustomer.name}</div>
+            {selectedCustomer.customer_code && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#C8E6C9] text-[#1B5E20]">
+                {selectedCustomer.customer_code}
+              </span>
+            )}
+            {selectedCustomer.phone && (
+              <span className="text-[11px] text-[#5C5A55] flex items-center gap-1">
+                <Phone size={11}/>{selectedCustomer.phone}
+              </span>
+            )}
+            <button onClick={() => { setSelectedCustomer(null); setCustomerQ(""); setCustomerBucket("all"); }}
+                     data-testid="sr-clear-customer"
+                     className="ml-auto text-[11px] text-[#7A2E18] hover:underline inline-flex items-center gap-1">
+              <XIcon size={11}/>Clear
+            </button>
+          </div>
+        ) : (
+          <div className="relative">
+            <input type="text" value={customerQ} onChange={e => setCustomerQ(e.target.value)}
+                   data-testid="sr-customer-search"
+                   placeholder="Search by SR no., customer name, phone or code…"
+                   className="w-full h-11 pl-9 pr-3 border border-[#E5E2D9] rounded-lg text-[15px] focus:outline-none focus:border-[#E11D2A]"/>
+            <User size={14} className="absolute left-3 top-3 text-[#8A8780]"/>
+            {customerSuggestions.length > 0 && (
+              <div className="absolute z-30 top-11 left-0 right-0 bg-white border border-[#E5E2D9] rounded-md shadow-lg max-h-72 overflow-y-auto"
+                    data-testid="sr-customer-suggestions">
+                {customerSuggestions.map(c => (
+                  <button key={c.id}
+                          onClick={() => { setSelectedCustomer(c); setCustomerQ(""); setCustomerSuggestions([]); }}
+                          data-testid={`sr-cust-opt-${c.id}`}
+                          className="w-full text-left px-3 py-2 hover:bg-[#F7F6F2] border-b border-[#E5E2D9] last:border-0 flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{c.name}</div>
+                      <div className="text-[11px] text-[#5C5A55] flex gap-2">
+                        {c.customer_code && <span className="font-mono">{c.customer_code}</span>}
+                        {c.phone && <span>{c.phone}</span>}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {selectedCustomer && (
+          <div className="mt-3 flex gap-1 flex-wrap" data-testid="sr-customer-buckets">
+            {[
+              { k: "all", l: "All" },
+              { k: "pending", l: "Pending" },
+              { k: "scheduled", l: "Scheduled" },
+              { k: "completed", l: "Completed" },
+            ].map(b => (
+              <button key={b.k} onClick={() => setCustomerBucket(b.k)}
+                       data-testid={`sr-bucket-${b.k}`}
+                       className={`h-8 px-3 rounded-md text-xs font-medium transition inline-flex items-center gap-1.5 ${
+                         customerBucket === b.k
+                           ? "bg-[#DC2626] text-white"
+                           : "bg-white border border-[#E5E2D9] text-[#5C5A55] hover:border-[#DC2626]"}`}>
+                {b.l}
+                <span className={`text-[10px] px-1 py-0.5 rounded ${customerBucket === b.k ? "bg-white/20" : "bg-[#F7F6F2]"}`}>
+                  {bucketCounts[b.k]}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {listDue.customers > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-[#F5B5B0] bg-[#FDE2E1] px-4 py-2 text-xs text-[#7A1E14]" data-testid="sr-list-due-summary">
+          <b data-testid="sr-list-due-total">Total due ₹{Math.round(listDue.amount).toLocaleString("en-IN")}</b>
+          <span>{listDue.customers} customer{listDue.customers === 1 ? "" : "s"} with unpaid bills in this list</span>
+          {listDue.maxDays != null && <span>· oldest due from the last {listDue.maxDays} days</span>}
+        </div>
+      )}
+      {mini ? <SrMiniList rows={pagedItems} canDelete={canDelete} onDelete={delRequest}/>
+            : <SrTable rows={pagedItems} canDelete={canDelete} onDelete={delRequest}/>}
+      {/* Iter 205 · Pagination footer */}
+      {bucketedItems.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 justify-between text-xs" data-testid="sr-pagination">
+          <div className="text-[#5C5A55]" data-testid="sr-pagination-info">
+            Showing <strong>{(clampedPage - 1) * pageSize + 1}</strong>
+            –<strong>{Math.min(clampedPage * pageSize, bucketedItems.length)}</strong>
+            {" of "}<strong>{bucketedItems.length}</strong>
+            {bucketedItems.length !== items.length && (
+              <span className="text-[#8A8780]"> (filtered from {items.length})</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[#5C5A55]">Rows</label>
+            <select value={pageSize}
+                     onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}
+                     data-testid="sr-page-size"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs">
+              {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <button onClick={() => setPage(1)} disabled={clampedPage === 1}
+                     data-testid="sr-page-first"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">« First</button>
+            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={clampedPage === 1}
+                     data-testid="sr-page-prev"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">‹ Prev</button>
+            <span className="px-2 font-mono" data-testid="sr-page-indicator">
+              {clampedPage} / {totalPages}
+            </span>
+            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={clampedPage >= totalPages}
+                     data-testid="sr-page-next"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Next ›</button>
+            <button onClick={() => setPage(totalPages)} disabled={clampedPage >= totalPages}
+                     data-testid="sr-page-last"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Last »</button>
+          </div>
+        </div>
+      )}
+      <div className="mt-8">
       {/* ─────────────── Weekly schedule strip ─────────────── */}
-      <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
+      <section className="bg-white border border-[#E5E2D9] rounded-xl mb-5"
                 data-testid="sr-week-strip">
         <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3]">
           <div className="flex items-center gap-2">
@@ -399,268 +565,7 @@ export default function ServiceRequestList() {
         )}
       </section>
 
-      {stats && (
-        <div className="grid grid-cols-5 gap-3 mb-5" data-testid="sr-stats">
-          <Stat label="Total" value={stats.total}/>
-          <Stat label="New" value={stats.by_status?.NEW || 0} color="#7A5A11"/>
-          <Stat label="Scheduled" value={stats.by_status?.SCHEDULED || 0} color="#0D47A1"/>
-          <Stat label="Completed" value={stats.by_status?.COMPLETED || 0} color="#2D5A27"/>
-          <Stat label="Overdue" value={stats.overdue_response + stats.overdue_completion} color="#C25D38"/>
-        </div>
-      )}
-
-      <div className="flex gap-2 mb-4 items-center flex-wrap" data-testid="sr-filters">
-        <select value={status} onChange={e => setStatus(e.target.value)}
-                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-          <option value="">All statuses</option>
-          {["NEW","QUOTED","APPROVED","REJECTED","SCHEDULED","IN_PROGRESS","COMPLETED","CANCELLED"].map(s =>
-            <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select value={priority} onChange={e => setPriority(e.target.value)}
-                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-          <option value="">All priorities</option>
-          {["LOW","NORMAL","HIGH","URGENT"].map(p => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select value={payFilter} onChange={e => setPayFilter(e.target.value)} data-testid="filter-payment"
-                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-          <option value="">All payments</option>
-          <option value="prepaid">Prepaid</option>
-          <option value="paid">Paid</option>
-          <option value="unpaid">Unpaid</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" checked={overdue} onChange={e => setOverdue(e.target.checked)} data-testid="filter-overdue"/>
-          <span>Only overdue</span>
-        </label>
-        <DelayFilter value={delayBand} onChange={setDelayBand} testid="sr-list-delay-filter" label="Any service delay"/>
-        <select value={delaySort} onChange={e => setDelaySort(e.target.value)} data-testid="sr-list-delay-sort"
-                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-          <option value="">Default order</option>
-          <option value="delay_desc">Longest delay first</option>
-          <option value="delay_asc">Shortest delay first</option>
-        </select>
       </div>
-
-      {/* Iter 204 · Customer search + bucket filter tabs */}
-      <div className="mb-4 relative" data-testid="sr-customer-search-wrap">
-        {selectedCustomer ? (
-          <div className="flex items-center flex-wrap gap-2 p-3 bg-[#EFF3EE] border border-[#C8E6C9] rounded-md"
-                data-testid="sr-selected-customer">
-            <User size={14} className="text-[#1B5E20]"/>
-            <div className="font-medium text-sm text-[#1A1A1A]">{selectedCustomer.name}</div>
-            {selectedCustomer.customer_code && (
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#C8E6C9] text-[#1B5E20]">
-                {selectedCustomer.customer_code}
-              </span>
-            )}
-            {selectedCustomer.phone && (
-              <span className="text-[11px] text-[#5C5A55] flex items-center gap-1">
-                <Phone size={11}/>{selectedCustomer.phone}
-              </span>
-            )}
-            <button onClick={() => { setSelectedCustomer(null); setCustomerQ(""); setCustomerBucket("all"); }}
-                     data-testid="sr-clear-customer"
-                     className="ml-auto text-[11px] text-[#7A2E18] hover:underline inline-flex items-center gap-1">
-              <XIcon size={11}/>Clear
-            </button>
-          </div>
-        ) : (
-          <div className="relative">
-            <input type="text" value={customerQ} onChange={e => setCustomerQ(e.target.value)}
-                   data-testid="sr-customer-search"
-                   placeholder="Search customer by name, phone or code…"
-                   className="w-full h-10 pl-9 pr-3 border border-[#E5E2D9] rounded-md text-sm focus:outline-none focus:border-[#DC2626]"/>
-            <User size={14} className="absolute left-3 top-3 text-[#8A8780]"/>
-            {customerSuggestions.length > 0 && (
-              <div className="absolute z-30 top-11 left-0 right-0 bg-white border border-[#E5E2D9] rounded-md shadow-lg max-h-72 overflow-y-auto"
-                    data-testid="sr-customer-suggestions">
-                {customerSuggestions.map(c => (
-                  <button key={c.id}
-                          onClick={() => { setSelectedCustomer(c); setCustomerQ(""); setCustomerSuggestions([]); }}
-                          data-testid={`sr-cust-opt-${c.id}`}
-                          className="w-full text-left px-3 py-2 hover:bg-[#F7F6F2] border-b border-[#E5E2D9] last:border-0 flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium truncate">{c.name}</div>
-                      <div className="text-[11px] text-[#5C5A55] flex gap-2">
-                        {c.customer_code && <span className="font-mono">{c.customer_code}</span>}
-                        {c.phone && <span>{c.phone}</span>}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {selectedCustomer && (
-          <div className="mt-3 flex gap-1 flex-wrap" data-testid="sr-customer-buckets">
-            {[
-              { k: "all", l: "All" },
-              { k: "pending", l: "Pending" },
-              { k: "scheduled", l: "Scheduled" },
-              { k: "completed", l: "Completed" },
-            ].map(b => (
-              <button key={b.k} onClick={() => setCustomerBucket(b.k)}
-                       data-testid={`sr-bucket-${b.k}`}
-                       className={`h-8 px-3 rounded-md text-xs font-medium transition inline-flex items-center gap-1.5 ${
-                         customerBucket === b.k
-                           ? "bg-[#DC2626] text-white"
-                           : "bg-white border border-[#E5E2D9] text-[#5C5A55] hover:border-[#DC2626]"}`}>
-                {b.l}
-                <span className={`text-[10px] px-1 py-0.5 rounded ${customerBucket === b.k ? "bg-white/20" : "bg-[#F7F6F2]"}`}>
-                  {bucketCounts[b.k]}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {listDue.customers > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-[#F5B5B0] bg-[#FDE2E1] px-4 py-2 text-xs text-[#7A1E14]" data-testid="sr-list-due-summary">
-          <b data-testid="sr-list-due-total">Total due ₹{Math.round(listDue.amount).toLocaleString("en-IN")}</b>
-          <span>{listDue.customers} customer{listDue.customers === 1 ? "" : "s"} with unpaid bills in this list</span>
-          {listDue.maxDays != null && <span>· oldest due from the last {listDue.maxDays} days</span>}
-        </div>
-      )}
-      <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
-        <table className="w-full text-sm" data-testid="sr-table">
-          <thead>
-            <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
-              <th className="px-4 py-3">No.</th>
-              <th className="px-4 py-3">Customer</th>
-              <th className="px-4 py-3">Service</th>
-              <th className="px-4 py-3">Priority</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Preferred</th>
-              <th className="px-4 py-3">Quote</th>
-              <th className="px-4 py-3">Payment</th>
-              <th className="px-4 py-3">Response SLA</th>
-              <th className="px-4 py-3">Complete SLA</th>
-              <th className="px-4 py-3 text-right"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {bucketedItems.length === 0 && <tr><td colSpan={11} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
-            {pagedItems.map((r, i) => (
-              <tr key={r.id} className={`${i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} ${(r.is_overdue_response || r.is_overdue_completion) ? "border-l-2 border-[#C25D38]" : ""}`}
-                  data-testid={`sr-row-${r.id}`}>
-                <td className="px-4 py-3 font-mono text-xs">{r.request_no}</td>
-                <td className="px-4 py-3">
-                  <div className="font-medium">{r.customer_name}</div>
-                  <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code}</div>
-                  <div className="mt-1 flex flex-wrap gap-1"><DelayChip info={r.service_delay} testid={`sr-list-delay-${r.id}`}
-                    faded={["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status)}/>
-                    <DueChip due={r.customer_due} testid={`sr-list-due-${r.id}`}/></div>
-                  {/* Iter 74/77 — declared primary-waste + pickup-schedule chips. */}
-                  {((r.primary_waste_names || []).length > 0
-                     || (r.customer_auto_schedule_frequency
-                          && r.customer_auto_schedule_frequency !== "on_demand")) && (
-                    <div className="mt-1 flex flex-wrap gap-1" data-testid={`sr-primary-waste-${r.id}`}>
-                      {(r.primary_waste_names || []).slice(0, 3).map((n) => (
-                        <span key={n}
-                              className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
-                          {n}
-                        </span>
-                      ))}
-                      {(r.primary_waste_names || []).length > 3 && (
-                        <span className="text-[9px] text-[#8A8780]">+{r.primary_waste_names.length - 3}</span>
-                      )}
-                      {r.customer_auto_schedule_frequency && r.customer_auto_schedule_frequency !== "on_demand" && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#DDE9F6] border border-[#BBDEFB] text-[#0D47A1] font-semibold"
-                              data-testid={`sr-schedule-${r.id}`}>
-                          {({
-                            weekly: "Weekly",
-                            alt_weekly: "Alt-week",
-                            monthly: "Monthly",
-                          })[r.customer_auto_schedule_frequency] || r.customer_auto_schedule_frequency} pickup
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </td>
-                <td className="px-4 py-3 text-xs">{r.service_category}</td>
-                <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${PRIORITY_STYLE[r.priority]}`}>{r.priority}</span>
-                </td>
-                <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATE_STYLE[r.status]}`}>{r.status}</span>
-                </td>
-                <td className="px-4 py-3 font-mono text-xs">{dmy(r.preferred_date)}<div className="text-[10px] text-[#8A8780]">{r.preferred_slot || ""}</div></td>
-                <td className="px-4 py-3 font-mono text-xs">{r.quote_amount != null ? `₹${r.quote_amount}` : "—"}</td>
-                <td className="px-4 py-3"><PaymentCell payment={r.payment} testid={`sr-payment-${r.id}`}/></td>
-                <td className="px-4 py-3 font-mono text-xs">
-                  {r.status === "NEW" ? (
-                    <span className={r.is_overdue_response ? "text-[#C25D38] font-semibold" : "text-[#5C5A55]"}>
-                      {r.is_overdue_response ? <Warning size={10} className="inline mr-1"/> : null}
-                      {fmtDue(r.response_due_at)}
-                    </span>
-                  ) : (
-                    r.response_minutes != null ? <span className="text-[#2D5A27]"><CheckCircle size={10} className="inline mr-1"/>{r.response_minutes}m</span> : "—"
-                  )}
-                </td>
-                <td className="px-4 py-3 font-mono text-xs">
-                  {["APPROVED","SCHEDULED","IN_PROGRESS"].includes(r.status) ? (
-                    <span className={r.is_overdue_completion ? "text-[#C25D38] font-semibold" : "text-[#5C5A55]"}>
-                      {r.is_overdue_completion ? <Warning size={10} className="inline mr-1"/> : null}
-                      {fmtDue(r.completion_due_at)}
-                    </span>
-                  ) : r.status === "COMPLETED" ? (
-                    <span className="text-[#2D5A27]"><CheckCircle size={10} className="inline mr-1"/>done</span>
-                  ) : "—"}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <Link to={`/operations/service-requests/${r.id}`} data-testid={`view-${r.id}`}
-                        className="text-[#2D5A27] text-xs inline-flex items-center gap-1"><Eye size={12}/>Open</Link>
-                  {canDelete && (
-                    <button data-testid={`sr-del-${r.id}`} onClick={() => delRequest(r)}
-                            className="text-[#C25D38] text-xs inline-flex items-center gap-1 ml-3">
-                      <Trash size={12}/>Delete
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {/* Iter 205 · Pagination footer */}
-      {bucketedItems.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 justify-between text-xs" data-testid="sr-pagination">
-          <div className="text-[#5C5A55]" data-testid="sr-pagination-info">
-            Showing <strong>{(clampedPage - 1) * pageSize + 1}</strong>
-            –<strong>{Math.min(clampedPage * pageSize, bucketedItems.length)}</strong>
-            {" of "}<strong>{bucketedItems.length}</strong>
-            {bucketedItems.length !== items.length && (
-              <span className="text-[#8A8780]"> (filtered from {items.length})</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <label className="text-[#5C5A55]">Rows</label>
-            <select value={pageSize}
-                     onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}
-                     data-testid="sr-page-size"
-                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs">
-              {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <button onClick={() => setPage(1)} disabled={clampedPage === 1}
-                     data-testid="sr-page-first"
-                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">« First</button>
-            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={clampedPage === 1}
-                     data-testid="sr-page-prev"
-                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">‹ Prev</button>
-            <span className="px-2 font-mono" data-testid="sr-page-indicator">
-              {clampedPage} / {totalPages}
-            </span>
-            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={clampedPage >= totalPages}
-                     data-testid="sr-page-next"
-                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Next ›</button>
-            <button onClick={() => setPage(totalPages)} disabled={clampedPage >= totalPages}
-                     data-testid="sr-page-last"
-                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Last »</button>
-          </div>
-        </div>
-      )}
       {dayModal && (
         <DayScheduleModal date={dayModal.date} list={dayModal.list}
                           onClose={() => setDayModal(null)}/>
@@ -763,7 +668,7 @@ function DayScheduleModal({ date, list, onClose }) {
 // endpoints so no extra backend was needed for actions.
 // ============================================================
 function CustomerSrInbox({ onAssign, onReschedule }) {
-  const [compact, setCompact] = useState(() => localStorage.getItem("sr_inbox_compact") !== "0");
+  const [compact, setCompact] = useState(true);
   const [openIds, setOpenIds] = useState(() => new Set());
   const [view, setView] = useState("week");
   const [data, setData] = useState(null);
@@ -895,7 +800,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  const toggleCompact = () => { setOpenIds(new Set()); setCompact(v => { localStorage.setItem("sr_inbox_compact", v ? "0" : "1"); return !v; }); };
+  const toggleCompact = () => { setOpenIds(new Set()); setCompact(v => !v); };
   const toggleOpen = (id) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
@@ -1048,12 +953,12 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
 function CompactSrRow({ r, onOpen }) {
   const done = ["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status);
   return (
-    <div className={`flex items-center gap-3 px-3 py-1.5 text-xs ${done ? "opacity-60" : ""}`} data-testid={`sr-inbox-compact-${r.id}`}>
-      <span className="font-mono text-[10px] text-[#8A8780] w-20 shrink-0">{r.request_no}</span>
-      <span className="text-[10px] text-[#5C5A55] w-24 shrink-0 truncate">{r.package_name || r.service_category}</span>
+    <div className={`flex items-center gap-3 pl-2 pr-3 py-2 text-[13px] border-l-4 ${srTone(r).row} ${done ? "opacity-60" : ""}`} data-testid={`sr-inbox-compact-${r.id}`}>
+      <span className="font-mono text-xs font-semibold text-[#0B2B66] w-24 shrink-0">{r.request_no}</span>
+      <span className="text-xs text-[#5C5A55] w-28 shrink-0 truncate">{r.package_name || r.service_category}</span>
       <span className="font-medium text-[#1A1A1A] truncate min-w-0 flex-1">{r.customer_name}</span>
-      <span className="text-[10px] text-[#5C5A55] w-24 shrink-0">{r.scheduled_date || r.preferred_date || ""}</span>
-      <span className="text-[10px] font-semibold w-24 shrink-0">{r.status}</span>
+      <span className="text-xs text-[#5C5A55] w-24 shrink-0">{dmy(r.scheduled_date || r.preferred_date) || ""}</span>
+      <SrStatusPill r={r} testid={`sr-inbox-compact-status-${r.id}`}/>
       <DelayChip info={r.service_delay} faded={done} testid={`sr-inbox-compact-delay-${r.id}`}/>
       <DueChip due={r.customer_due} testid={`sr-inbox-compact-due-${r.id}`}/>
       <button onClick={onOpen} className="text-[10px] text-[#2D5A27] font-semibold hover:underline shrink-0"

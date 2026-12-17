@@ -66,6 +66,10 @@ async def me_create(body: CustomerRequestIn,
             f"Minimum wallet balance ₹1000 required to book. Your balance: ₹{_bal}. "
             f"Please recharge (min ₹500) from your Wallet.",
         )
+    if not c.get("package_id"):
+        raise HTTPException(400, "Package assignment pending — our team will assign your package shortly. Please contact us if it's urgent.")
+    if body.package_id != c["package_id"]:
+        raise HTTPException(400, "You can only book with the package assigned to your account.")
     pkg = await db.packages.find_one({"id": body.package_id, "tenant_id": tid}, {"_id": 0})
     if not pkg:
         raise HTTPException(404, "Package not found")
@@ -303,6 +307,10 @@ async def me_waste_categories(c: dict = Depends(get_current_customer)):
             "id": r["id"],
             "name": r.get("waste_name") or r.get("name") or r.get("subcategory") or cat,
         })
+    if c.get("package_id"):
+        pkg = await db.packages.find_one({"id": c["package_id"], "tenant_id": tid}, {"_id": 0, "items": 1})
+        mine = {(it.get("category") or "").strip().lower() for it in (pkg or {}).get("items") or [] if it.get("kind") == "waste"}
+        out = {k: v for k, v in out.items() if k.strip().lower() in mine}
     return [{"category": k, "types": v} for k, v in sorted(out.items())]
 
 
