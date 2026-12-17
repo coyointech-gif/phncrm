@@ -287,6 +287,10 @@ async def tick():
 
 async def _loop():
     from customer_alerts import _lock
+    try:
+        await db.staff_ratings.create_index([("tenant_id", 1), ("sr_id", 1)], unique=True)
+    except Exception as e:  # noqa: BLE001
+        log.warning("staff_ratings index not created: %s", e)
     await asyncio.sleep(30)
     while True:
         try:

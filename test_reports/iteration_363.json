@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 363: Retest of the iter-362 fixes. Backend: the TEST fixtures were re-seeded and test_wc_notify_iter362.py was re-run along with the new test_wc_notify_iter363.py. All 40 tests passed. Checked and passing: delay-request returns 400 when the SR is not delayed (no ticket is created and delayed stays false); rating a non-completed, non-delayed SR returns 400; tiny sound files (0, 1, 3 and 12 bytes) return 400, not 500; with the rm_escalation event switched off, the office/RM wc_ops notification is still sent and no customer alert goes out; notify_office recipients are all active and not deleted, and the count matches the users filter; the /test endpoint fills sample values for skipped, completed, rm_escalation, accepted, nearby and reached (completed reads 'Bags collected: 2. Total weight: 4.4 kg'); on_completed with no bags reads 'Total weight: not recorded' with no stray 'kg'; 6 concurrent ratings give exactly one 200 and the rest 409, with the unique index (tenant_id, sr_id) present and a single rating stored. Frontend passes: the staff login is navy (#0B2B66) with a red Continue button; StaffTasks shows IST-today tasks under 'Today' (tested at 02:53 IST, when the UTC date was the day before); the skip modal shows 'REMARKS (REQUIRED)' when Other is chosen; Skip with Other + remarks works and the card then shows the skip reason and location; the next task unlocks and Accept & Go opens the detail page; the task-flow stepper (top 424px) now sits above Bag delivery (752px) and the package section (891px); Reached Location gave 'Arrival verified · within 16 m'; the Notification Centre Save button stays on one line (nowrap, 40px high); in CollectionCare, Reschedule shows the ticket card (status open), and 4 stars + comment shows the cc-rated card. One fix is still failing: AlertPopup does not hide on route change.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/me/collection/{sr_id}/rating", "issue": "create_index(unique) runs on every rating request. This works, but if duplicate (tenant_id, sr_id) rows ever exist, every rating call will fail with a 409 (the bare except turns the index-build error into 409). Build the index once at startup instead. Also, the bare 'except Exception' turns every insert error into 409; catch only DuplicateKeyError."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AlertPopup (customer app)", "issue": "NOT FIXED. The popup is still visible after a route change: it was still showing at 0.5 s and at 3.5 s after pushState to /me/tracking/{id}, with the same alert 'Our collection staff has reached your location!'. RCA: the effect on line 45 calls setA(null) on pathname change. That changes 'a', which recreates the check callback (deps [quiet, a]). The effect on lines 39-44 then runs check() again straight away, and /me/alerts/popups returns the same alert because popup_shown_at was never set, so setA(next) shows it again. Fix: on route change, either call popup-seen for the current alert or keep a ref of the dismissed or hidden ids (or skip re-fetching until the next 20 s tick). Also, the popup sits at the top of the screen at z-60 and blocks the CollectionCare stars and buttons whenever several important alerts are queued. Each 'Later' click only brings up the next one; 9 had to be dismissed in testing.", "selector": "[data-testid='alert-popup']", "priority": "MEDIUM"},
+      {"component": "StaffTasks reschedule date min", "issue": "Line 527 sets min to new Date(Date.now()+86400000).toISOString().slice(0,10), which is the UTC date. Between 00:00 and 05:30 IST this works out to today's IST date, so a reschedule to today is allowed. Use the IST date + 1, matching todayIso.", "selector": "input[type=date] in the reschedule skip option", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Staff app location-permission gate (shown after login when geolocation is blocked)", "issues": ["It still uses the old dark-green palette with a white button. The login page and the rest of the staff app are navy/red, so this screen does not match."]},
+      {"screen": "Customer /me home", "issues": ["The AlertPopup and the bottom 'How was Priya V?' rating sheet appear at the same time, stacking two overlays."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wc_notify_iter362.py", "/app/backend/tests/test_wc_notify_iter363.py", "/app/backend/tests/wc_fixture_helper.py", "/app/test_reports/pytest/pytest_iter363.xml"],
+  "action_items": [
+    "Fix AlertPopup so it stays hidden on route change (stop the immediate re-fetch caused by the [quiet, a] dependency, or mark the alert as popup-seen when the route changes)",
+    "Optional: use the IST date for the reschedule min date in StaffTasks; restyle the staff location-permission gate to navy/red; move the staff_ratings unique index to startup and catch only DuplicateKeyError"
+  ],
+  "critical_code_review_comments": [
+    "wc_notify_routes.rate_staff: an index build on every request plus a bare except that maps every error to 409 can hide real DB failures.",
+    "notify_office still filters on the legacy 'active' field alongside is_active and deleted_at. This is harmless.",
+    "staff_app_routes.py is 3338 lines and should be split."
+  ],
+  "updated_files": ["/app/backend/tests/wc_fixture_helper.py (added delayed2, completed2 and completed3 fixture SRs)", "/app/backend/tests/test_wc_notify_iter363.py (new)"],
+  "success_rate": {"backend": "100% (40/40)", "frontend": "90% (AlertPopup route-change fix still failing)"},
+  "seed_data_creation": "Ran the helper setup twice (9 TEST_WC_* SRs and 2 tasks each time) for customer manju nath s a and staff Priya V. Both sets were cleaned up by id with the helper. 18 wc_ops notifications created by the tests were deleted, the wc_notify_config doc was removed (back to defaults), and no TEST sound files or ratings remain. The customer had no push subscriptions and WhatsApp is not set up, so no real message was sent. While dismissing popups in the UI, I set popup_shown_at on 2 of the real customer's own alerts (SR2600192 and SR2601587); I reverted both to null. ticket_sequence advanced by about 4 (cannot be undone).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Fixtures: run 'python3 /app/backend/tests/wc_fixture_helper.py setup', then 'pytest tests/test_wc_notify_iter362.py tests/test_wc_notify_iter363.py -p no:xdist', then 'cleanup'. cleanup does not remove wc_ops notifications, so delete them by subject/body regex TEST_WC_ and created_at >= start time. Staff app UI: grant the geolocation permission in the browser context, otherwise a location gate blocks the app. Staff tasks are sequentially locked: a second task's Accept & Go stays disabled until the current job is skipped or completed. The customer popup queue can block clicks; do not dismiss alerts that belong to non-TEST SRs (or revert popup_shown_at afterwards).",
+  "rca of the issue": "AlertPopup persisting: route change → setA(null) → useCallback check has 'a' in its deps → the new check identity re-runs the useEffect → check() runs at once → GET /me/alerts/popups returns the same unseen alert → the popup shows again within milliseconds. Reproduced in Playwright: popup count was 1 at both 0.5 s and 3.5 s after pushState."
+}

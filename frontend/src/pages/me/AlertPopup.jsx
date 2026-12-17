@@ -24,13 +24,15 @@ const QUIET = ["/me/checkout", "/me/chat", "/me/hygiene/bags", "/me/pay", "/me/r
 /** Pop-up for important alerts while the app is open; each alert pops once. */
 export default function AlertPopup() {
   const [a, setA] = useState(null);
+  const shown = React.useRef(null);
+  const hold = React.useRef(0);
   const loc = useLocation();
   const nav = useNavigate();
   const quiet = QUIET.some((p) => loc.pathname.startsWith(p));
   const check = useCallback(() => {
     if (document.hidden) return;
     custApi.get("/me/alerts", { params: { limit: 1 } }).then((r) => chimeNew(r.data.items)).catch(() => {});
-    if (quiet || a) return;
+    if (quiet || a || Date.now() < hold.current) return;
     custApi.get("/me/alerts/popups").then((r) => {
       const next = r.data.items?.[0];
       if (next) setA(next);
@@ -42,7 +44,11 @@ export default function AlertPopup() {
     window.addEventListener(ALERTS_REFRESH, check);
     return () => { clearInterval(iv); window.removeEventListener(ALERTS_REFRESH, check); };
   }, [check]);
-  useEffect(() => { setA(null); }, [loc.pathname]);
+  shown.current = a;
+  useEffect(() => {
+    const cur = shown.current;
+    if (cur) { hold.current = Date.now() + 20000; custApi.post(`/me/alerts/${cur.id}/popup-seen`).catch(() => {}); setA(null); }
+  }, [loc.pathname]);
   if (!a) return null;
   const close = () => { custApi.post(`/me/alerts/${a.id}/popup-seen`).catch(() => {}); setA(null); };
   const act = async () => {

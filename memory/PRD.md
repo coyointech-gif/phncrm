@@ -14121,3 +14121,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - SR detail: "This customer's other requests" card.
 - sr-inbox excludes DELETED in planner mode.
 - Data notes: 622 orphan staff SRs without customer; duplicate request_no values exist for one customer.
+
+## 2026-12-18 — Field staff app redesign + waste-collection notification engine (preview only)
+- wc_notify.py: central engine (14 events: assigned, reassigned, not_started, duty_started, delay(2PM), accepted(road ETA only), nearby(2km/500m), reached, started, skipped, still_pending, completed, rating, rm_escalation); 2-min tick; legacy SR/task alerts suppressed while engine on (fallback when master off).
+- wc_notify_routes.py: /admin/wc-notify/config|sounds|test, /public/wc-sound/{id}, /me/collection/{sr}/care|delay-request|rating, /workforce/staff-ratings.
+- Staff app: POST /staff-app/tasks/{id}/reached (GPS radius, manual override + audit); new skip reasons (other needs remarks) + office alert.
+- UI: Notification Centre (/settings/notification-centre), Star Ratings & Reviews (/workforce/staff-ratings), staff app navy/red header + settings sheet + KPI/filters/cards (Call/Navigate/Accept & Go/Skip, skipped location), TaskFlow stepper; customer chime + mute, CollectionCare on tracking page.
+- Customer relationship_manager_id is read if present (no UI to set it yet) else default RM from Notification Centre.
+- Backlog: WhatsApp/SMS channels, RM field on customer form, OS-level custom push sounds.

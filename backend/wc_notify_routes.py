@@ -6,6 +6,7 @@ from typing import Dict, Literal, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 
 import wc_notify
 from core import (
@@ -218,10 +219,9 @@ async def rate_staff(sr_id: str, body: RatingIn, cust: dict = Depends(get_curren
            "staff_id": sr["assigned_staff_id"], "staff_name": sr.get("assigned_staff_name"), "customer_id": cust["id"],
            "customer_name": cust.get("name"), "stars": body.stars, "comment": (body.comment or "").strip() or None,
            "context": "completed" if sr.get("status") == "COMPLETED" else "delayed", "created_at": now_iso()}
-    await db.staff_ratings.create_index([("tenant_id", 1), ("sr_id", 1)], unique=True)
     try:
         await db.staff_ratings.insert_one(dict(doc))
-    except Exception:  # noqa: BLE001
+    except DuplicateKeyError:
         raise HTTPException(409, "You've already rated this collection") from None
     if body.stars <= 2:
         await wc_notify.notify_office(cust["tenant_id"], f"Low rating · {sr.get('assigned_staff_name')}",

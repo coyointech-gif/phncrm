@@ -35,6 +35,9 @@ async def setup():
         ("delayed", "SCHEDULED", True, {"delayed": True}),
         ("completed", "COMPLETED", True, {"completed_at": now_iso()}),
         ("plain", "SCHEDULED", True, {}),
+        ("delayed2", "SCHEDULED", True, {"delayed": True}),
+        ("completed2", "COMPLETED", True, {"completed_at": now_iso()}),
+        ("completed3", "COMPLETED", True, {"completed_at": now_iso()}),
     ]:
         sid = new_id()
         sr = {**tpl, "id": sid, "request_no": f"TEST_WC_{name}_{sid[:4]}", "status": status, "created_at": now_iso(),

@@ -524,7 +524,7 @@ const SkipModal = ({ task, onClose, onDone }) => {
               </label>
               <input type="date" value={snooze} onChange={e => setSnooze(e.target.value)}
                      data-testid="staff-skip-snooze-date"
-                     min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                     min={new Date(Date.now() + 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
                      className="w-full mt-1 h-9 px-2 border border-[#E5E2D9] rounded text-[13px]"/>
             </div>
           )}
