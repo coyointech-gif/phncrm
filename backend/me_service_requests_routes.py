@@ -55,6 +55,11 @@ async def me_create(body: CustomerRequestIn,
     if c.get("status") == "health_only":
         raise HTTPException(403, "Complete your profile to book waste-management services")
     tid = c["tenant_id"]
+    if not c.get("package_id") or not await db.packages.find_one(
+            {"id": c["package_id"], "tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 1}):
+        raise HTTPException(400, "Package assignment pending — our team will assign your package shortly. Please contact us if it's urgent.")
+    if body.package_id != c["package_id"]:
+        raise HTTPException(400, "You can only book with the package assigned to your account.")
     # Iter 161 — Hard block if wallet < ₹1000
     cust_wallet = await db.customers.find_one(
         {"id": c["id"], "tenant_id": tid}, {"wallet_balance": 1},
@@ -66,10 +71,6 @@ async def me_create(body: CustomerRequestIn,
             f"Minimum wallet balance ₹1000 required to book. Your balance: ₹{_bal}. "
             f"Please recharge (min ₹500) from your Wallet.",
         )
-    if not c.get("package_id"):
-        raise HTTPException(400, "Package assignment pending — our team will assign your package shortly. Please contact us if it's urgent.")
-    if body.package_id != c["package_id"]:
-        raise HTTPException(400, "You can only book with the package assigned to your account.")
     pkg = await db.packages.find_one({"id": body.package_id, "tenant_id": tid}, {"_id": 0})
     if not pkg:
         raise HTTPException(404, "Package not found")

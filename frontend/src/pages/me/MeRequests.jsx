@@ -631,7 +631,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
         setF(s => ({ ...s, address: meR.data?.address || "" }));
         setCharges(ch.data || {});
         setCategories(cats.data || []);
-        if (meR.data?.package_id && (cats.data || []).length === 1) setF((s) => ({ ...s, waste_category: cats.data[0].category }));
+        if (meR.data?.package_assigned && (cats.data || []).length === 1) setF((s) => ({ ...s, waste_category: cats.data[0].category }));
         setDateOptions(dates.data?.dates || []);
         setExtraCharges(ec.data || []);
         setZoneSnap(zs.data);
@@ -657,10 +657,10 @@ function CreateRequestWizard({ onClose, onCreated }) {
     params.set("waste_category", f.waste_category);
     params.set("service_category_type", f.service_category_type);
     custApi.get(`/me/packages?${params.toString()}`)
-      .then(r => { setPackages(r.data || []); if (me?.package_id && (r.data || []).length === 1) setF((s) => ({ ...s, package_id: r.data[0].id })); })
+      .then(r => { setPackages(r.data || []); if (me?.package_assigned && (r.data || []).length === 1) setF((s) => ({ ...s, package_id: r.data[0].id })); })
       .catch(e => toast.error(formatErr(e)))
       .finally(() => setPkgLoading(false));
-  }, [f.waste_category, f.service_category_type, me?.package_id]);
+  }, [f.waste_category, f.service_category_type, me?.package_assigned]);
 
   // Live bill preview
   useEffect(() => {
@@ -825,8 +825,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
 
       {step === 2 && (
         <div className="space-y-4" data-testid="mr-step-package">
-          <WizHero title="Choose Waste & Package" sub={me?.package_id ? "Your assigned package is shown below." : "Select the type of waste and a package that suits your need."} img="/app-art/sr_step2_box.webp"/>
-          {me && !me.package_id ? (
+          <WizHero title="Choose Waste & Package" sub={me?.package_assigned ? "Your assigned package is shown below." : "Select the type of waste and a package that suits your need."} img="/app-art/sr_step2_box.webp"/>
+          {me && !me.package_assigned ? (
             <div className={`${card} p-6 text-center`} data-testid="mr-package-pending">
               <div className="mx-auto w-14 h-14 rounded-full bg-[#FFF4D6] text-[#8A5A00] grid place-items-center"><Clock size={28} weight="duotone"/></div>
               <div className="font-display font-bold text-[18px] text-[#0B1340] mt-3">Package assignment pending</div>

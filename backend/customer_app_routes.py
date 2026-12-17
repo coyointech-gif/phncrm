@@ -384,6 +384,8 @@ async def me(cust: dict = Depends(get_current_customer)):
         "auto_schedule_frequency": cust.get("auto_schedule_frequency", "on_demand"),
         "auto_schedule_package_id": cust.get("auto_schedule_package_id"),
         "package_id": cust.get("package_id"),
+        "package_assigned": bool(cust.get("package_id") and await db.packages.find_one(
+            {"id": cust["package_id"], "tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 1})),
         "status": cust.get("status"),
         "profile_complete": cust.get("status") != "health_only",
         "saved_places": cust.get("saved_places") or [],

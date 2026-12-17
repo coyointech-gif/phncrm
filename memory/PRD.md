@@ -14105,3 +14105,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - booking_rules_routes.py: /booking-rules CRUD, /booking-status (staff, counts), /me/booking-status (customer, next 3 open dates). Strictest rule wins; counts exclude CANCELLED/DELETED.
 - Customers blocked on full/blocked dates (create); staff get 409 BOOKING_FULL → confirm → override_booking_limit, SR.booking_override=true (create + date edit).
 - Phase 2/3 backlog: date ranges/weekdays, copy rule to areas, notify already-booked customers, suggested limits, message impression report.
+
+## 2026-12-17 — SR list/detail redesign + customer package scoping (preview only)
+- Customer waste booking: only assigned package's categories/package (/me/waste-categories filtered; /me package_assigned flag); no/missing package → "Package assignment pending" (UI + 400 on create).
+- Customer-made SR inbox: status filter defaults to Open (not finished); compact list default with colour-coded rows.
+- SR list: KPI cards, tabs with counts, minimize (default) / detailed table, colour legend (components/sr/SrTone.jsx, SrListParts.jsx).
+- SR detail: header pills, stepper, customer/service/payment cards, assignment, timeline filters, Next action, location, additional info, larger text (components/sr/SrDetailParts.jsx).
+- Data note: 643 preview customers point to deleted packages → shown as pending.

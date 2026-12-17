@@ -1,0 +1,38 @@
+{
+  "summary": "Tested customer package scoping (backend + customer wizard), the redesigned Ops Service Requests list and inbox, the redesigned SR detail page, and the staff block-booking notice (regression). Backend: 5 of 5 new pytest cases pass. /me/waste-categories returns only the assigned package's categories, or all categories when no package is assigned. /me/service-requests returns 400 'Package assignment pending' when no package is assigned and 400 when a different package is sent; booking with the assigned package works. test_booking_rules.py: 11 of 11 pass (the DELETED-count bug from iter 359 is now fixed). UI: the customer wizard step 2 shows only D-BMW + RED STAR for the assigned customer. The unassigned customer sees mr-package-pending and Continue is disabled. In the Ops list, sr-filter-status defaults to 'open', the inbox compact list shows coloured rows and status pills, and the KPI values (34/28/0/1359/488/0) are correct. Clicking a KPI sets its tab, and tab counts filter the list correctly. Mini view is the default and the detailed table has all 8 headers. Pagination, the view-* links and the sr-del-* buttons (shown for superadmin) work. On the detail page, every listed testid renders and the timeline filters work. Full action flow tested on a TEST SR: NEW -> quote -> QUOTED -> approve -> APPROVED -> schedule modal -> reschedule modal -> cancel -> CANCELLED. On a SCHEDULED SR the reassign/reschedule modals open and act-convert/act-complete are present. On a COMPLETED SR act-create-invoice opens the manual invoice builder. The staff ServiceRequestForm still shows booking-notice-staff for a blocked date. One data/logic gap found: 643 customers point to package records that no longer exist.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/me/waste-categories + POST /api/me/service-requests", "issue": "643 customers have a package_id that points to a package that no longer exists in the packages collection (ids 0d8da7a5…=202, 361b7146…=160, f8bcd557…=153, 76432425…=106, e0fc47ef…=22). For these customers waste-categories returns [], /me/packages returns [], and create returns 404 'Package not found'. They are not treated as 'Package assignment pending'. Reproduced with customer Rajila Beegum."},
+      {"endpoint": "POST /api/me/service-requests", "issue": "The wallet check (402) runs before the package check. An unassigned customer with wallet < 1000 sees the wallet error instead of 'Package assignment pending'. The UI blocks this earlier, so the impact is low."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeRequests step 2 (customer with a missing package record)", "issue": "me.package_id is set but categories are empty. The user sees an empty 'Waste Category' grid and 'No packages include  yet.' (the category name is blank), with no pending message and Continue disabled, so they cannot go anywhere. This screen state was worked out from the code and the confirmed API responses; it was not rendered in a browser. Show mr-package-pending when the assigned package resolves to no categories (or have the backend expose package_valid).", "selector": "[data-testid=mr-no-packages]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SR detail stepper", "issues": ["A COMPLETED SR still shows 'Assigned —' and 'In progress —' with no timestamps (no event for those steps). Cosmetic."]},
+      {"screen": "SR list detailed table", "issues": ["The Payment cell shows 'UNPAID —' with a trailing dash. Some legacy rows have an empty customer name or service (data issue)."]},
+      {"screen": "Schedule/Reschedule modals", "issues": ["These use the browser's native date picker instead of the shadcn calendar (not new in this change)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_customer_package_scoping.py", "/app/backend/tests/test_booking_rules.py", "/app/test_reports/pytest/iter360.xml"],
+  "action_items": [
+    "Treat a customer whose package_id points to a missing package as unassigned: in /me/waste-categories and me_create (return 400 'Package assignment pending'), and in MeRequests step 2 (show mr-package-pending). Or fix the 643 broken customer.package_id values.",
+    "Optional: in me_create, run the package-assignment check before the wallet check so unassigned customers get the right message.",
+    "Optional: when a customer with a home_service package picks 'drop' in step 1 (or the reverse), show their package's service type or a clear message instead of the generic mr-no-packages."
+  ],
+  "critical_code_review_comments": [
+    "ServiceRequestList.jsx is 1830 lines and MeRequests.jsx is 1111 lines, well over the 700-line limit; split CustomerSrInbox and the week strip into their own modules.",
+    "GET /api/service-requests returns the full 'events' array for every row (2280 rows) just for the list view. This is a heavy payload; drop events from the list projection.",
+    "The old testids sr-payable-paid/awaiting/unpaid and sr-confirmed-* were removed (replaced by the header pills sr-paid-pill, sr-awaiting-payment-pill and sr-unpaid-pill). Older regression scripts that use them will break."
+  ],
+  "updated_files": ["/app/backend/tests/test_customer_package_scoping.py"],
+  "success_rate": {"backend": "100% (16/16 pytest)", "frontend": "~95% (all requested flows pass; 1 medium edge case found by code review + API check)"},
+  "seed_data_creation": "Created and then cancelled two TEST customer-app SRs for Swachh rank (59a94cea, wallet unchanged at 4000): one from pytest and SR2601584 from the UI (quoted at 450, approved, then cancelled). Swachh rank's package_id was set to null twice for a short time and restored both times to 30072fe4 (RED STAR); this was checked afterwards. TEST booking rule for 2027-02-17 was created and then deleted. No hard deletes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer tokens: core.create_customer_token(id, phone, tid). Assigned customer: manju 8769131f (RED STAR, D-BMW, home_service). Spare customer with 4000 wallet: Swachh rank 59a94cea (phone 123456789); temporarily unset its package_id to test the unassigned flow and always restore it. No unassigned customer has wallet >= 1000. Customers with a missing package record: e.g. Rajila Beegum (package_id 0d8da7a5…). Run: cd /app/backend && python3 -m pytest tests/test_customer_package_scoping.py tests/test_booking_rules.py -p no:xdist -o addopts=''. Use HIGH priority to create SRs without needing a date. The inbox shows the current week only (4 open SRs), so the open vs all filter could not be told apart with the current data; the logic was checked in SrInboxFilters.jsx line 56."
+}
