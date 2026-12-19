@@ -39,6 +39,8 @@ class ConfigIn(BaseModel):
     volume: float = Field(0.8, ge=0.05, le=1)
     max_sound_sec: int = Field(8, ge=1, le=30)
     default_rm_user_id: Optional[str] = None
+    delay_rating_enabled: bool = True
+    delay_rating_hour: float = Field(14, ge=6, le=22)
     events: Dict[str, EventCfg] = {}
 
 
@@ -142,6 +144,17 @@ async def test_alert(sr_id: str, key: str, user: dict = Depends(SUPER)):
 
 
 # ─── customer side ───
+def _delay_rating_open(sr: dict, cfg: dict) -> bool:
+    """Delayed collection can be rated only when the admin allows it and the set time has passed on the scheduled day."""
+    from wc_notify import IST
+    if not cfg.get("delay_rating_enabled") or not sr.get("delayed") or sr.get("status") in ("COMPLETED", "CANCELLED", "DELETED"):
+        return False
+    now = datetime.now(IST)
+    day = (sr.get("scheduled_date") or "")[:10]
+    today = now.strftime("%Y-%m-%d")
+    return bool(day) and (day < today or (day == today and now.hour + now.minute / 60 >= float(cfg["delay_rating_hour"])))
+
+
 async def _my_sr(cust: dict, sr_id: str) -> dict:
     sr = await db.service_requests.find_one({"id": sr_id, "tenant_id": cust["tenant_id"], "customer_id": cust["id"]}, {"_id": 0})
     if not sr:
@@ -197,7 +210,9 @@ async def collection_care(sr_id: str, cust: dict = Depends(get_current_customer)
     task = await db.tasks.find_one({"tenant_id": cust["tenant_id"], "service_request_id": sr_id}, {"_id": 0, "navigation_started_at": 1,
                                    "reached_at": 1, "started_at": 1, "status": 1, "eta_min": 1, "eta_km": 1, "eta_at": 1}, sort=[("created_at", -1)])
     return {"delayed": bool(sr.get("delayed")), "can_request": bool(sr.get("delayed")) and sr.get("status") not in ("COMPLETED", "CANCELLED") and not t,
-            "ticket": t, "rating": r, "can_rate": sr.get("status") == "COMPLETED" and bool(sr.get("assigned_staff_id")) and not r,
+            "ticket": t, "rating": r, "can_rate": bool(sr.get("assigned_staff_id")) and not r and (
+                sr.get("status") == "COMPLETED" or _delay_rating_open(sr, await wc_notify.get_config(cust["tenant_id"]))),
+            "delay_rating": sr.get("status") != "COMPLETED",
             "staff_name": sr.get("assigned_staff_name"), "task": task}
 
 
@@ -211,7 +226,7 @@ async def rate_staff(sr_id: str, body: RatingIn, cust: dict = Depends(get_curren
     sr = await _my_sr(cust, sr_id)
     if not sr.get("assigned_staff_id"):
         raise HTTPException(400, "No staff on this collection")
-    if sr.get("status") != "COMPLETED" and not sr.get("delayed"):
+    if sr.get("status") != "COMPLETED" and not _delay_rating_open(sr, await wc_notify.get_config(cust["tenant_id"])):
         raise HTTPException(400, "You can rate once the collection is completed")
     if await db.staff_ratings.find_one({"tenant_id": cust["tenant_id"], "sr_id": sr_id}, {"_id": 1}):
         raise HTTPException(409, "You've already rated this collection")
@@ -231,6 +246,24 @@ async def rate_staff(sr_id: str, body: RatingIn, cust: dict = Depends(get_curren
 
 
 # ─── workforce: field staff star ratings & reviews ───
+class RatingSettingsIn(BaseModel):
+    delay_rating_enabled: bool
+    delay_rating_hour: float = Field(14, ge=6, le=22)
+
+
+@router.get("/workforce/staff-ratings/settings")
+async def rating_settings(user: dict = Depends(OFFICE)):
+    cfg = await wc_notify.get_config(user["tenant_id"])
+    return {"delay_rating_enabled": cfg["delay_rating_enabled"], "delay_rating_hour": cfg["delay_rating_hour"]}
+
+
+@router.put("/workforce/staff-ratings/settings")
+async def save_rating_settings(body: RatingSettingsIn, user: dict = Depends(SUPER)):
+    await db.wc_notify_config.update_one({"tenant_id": user["tenant_id"]}, {"$set": {**body.model_dump(), "tenant_id": user["tenant_id"],
+                                                                                  "updated_at": now_iso(), "updated_by": user["id"]}}, upsert=True)
+    wc_notify.bust(user["tenant_id"])
+    await audit(user["tenant_id"], user["id"], "wc_notify.delay_rating.update", None, meta=body.model_dump())
+    return {"ok": True}
 @router.get("/workforce/staff-ratings")
 async def ratings(staff_id: Optional[str] = None, user: dict = Depends(OFFICE)):
     tid = user["tenant_id"]

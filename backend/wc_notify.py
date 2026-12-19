@@ -59,7 +59,7 @@ SKIP_LABELS = {
 }
 CFG_DEFAULT = {"enabled": True, "nearby_km": 2.0, "very_close_m": 500, "reach_radius_m": 300, "not_started_hour": 9,
                "delay_hour": 14, "still_pending_hour": 17, "sound_enabled": True, "volume": 0.8, "max_sound_sec": 8,
-               "default_rm_user_id": None}
+               "default_rm_user_id": None, "delay_rating_enabled": True, "delay_rating_hour": 14}
 
 _cache: dict = {}
 

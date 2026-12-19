@@ -1,12 +1,49 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Star, UserCircle, ChatText, Warning } from "@phosphor-icons/react";
+import { Star, UserCircle, ChatText, Warning, Clock } from "@phosphor-icons/react";
+import { Switch } from "../../components/ui/switch";
+import { useAuth } from "../../lib/auth";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 
 export const Stars = ({ n, size = 15 }) => (
   <span className="inline-flex text-[#F5A623]">{[1, 2, 3, 4, 5].map((i) => <Star key={i} size={size} weight={i <= Math.round(n) ? "fill" : "regular"} />)}</span>
 );
+
+const toHm = (h) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+
+const DelayRatingSettings = () => {
+  const { user } = useAuth();
+  const canEdit = ["superadmin", "admin"].includes(user?.role);
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.get("/workforce/staff-ratings/settings").then((r) => setS(r.data)).catch(() => {}); }, []);
+  if (!s) return null;
+  const save = async (next) => {
+    setS(next); setBusy(true);
+    try { await api.put("/workforce/staff-ratings/settings", next); toast.success("Rating setting saved"); }
+    catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <section className="rounded-xl border border-[#E5E2D9] bg-white p-4 mb-6 flex flex-wrap items-center gap-4" data-testid="delay-rating-settings">
+      <span className="w-10 h-10 rounded-lg bg-[#FFF4D6] text-[#8A5A00] grid place-items-center"><Clock size={20} weight="duotone" /></span>
+      <div className="flex-1 min-w-[220px]">
+        <div className="font-semibold text-[#0B2B66]">Star rating when collection is delayed</div>
+        <div className="text-sm text-[#6B6A66]">If the staff hasn't started by the set time, customers can rate the staff without waiting for completion.</div>
+      </div>
+      <label className="text-sm text-[#5C5A55] inline-flex items-center gap-2">After
+        <input type="time" value={toHm(s.delay_rating_hour)} disabled={!canEdit || busy || !s.delay_rating_enabled} data-testid="delay-rating-time"
+          onChange={(e) => { const [h, m] = e.target.value.split(":").map(Number); if (!Number.isNaN(h)) setS({ ...s, delay_rating_hour: h + (m || 0) / 60 }); }}
+          onBlur={() => canEdit && save(s)}
+          className="h-10 px-2 rounded-lg border border-[#E5E2D9] disabled:opacity-50" />
+      </label>
+      <div className="inline-flex items-center gap-2 text-sm font-medium">
+        <span className={s.delay_rating_enabled ? "text-[#166534]" : "text-[#8A8780]"} data-testid="delay-rating-state">{s.delay_rating_enabled ? "On" : "Off"}</span>
+        <Switch checked={s.delay_rating_enabled} disabled={!canEdit || busy} onCheckedChange={(v) => save({ ...s, delay_rating_enabled: v })} data-testid="delay-rating-toggle" />
+      </div>
+    </section>
+  );
+};
 
 export default function StaffRatings() {
   const [d, setD] = useState(null);
@@ -16,6 +53,7 @@ export default function StaffRatings() {
   }, [pick]);
   return (
     <AppShell title="Field Staff Star Ratings & Reviews" subtitle="What customers say after each collection">
+      <DelayRatingSettings />
       {!d ? <div className="p-10 text-center text-[#8A8780]">Loading…</div> : (
         <div className="grid lg:grid-cols-[380px_1fr] gap-6" data-testid="staff-ratings">
           <section className="rounded-xl border border-[#E5E2D9] bg-white overflow-hidden">

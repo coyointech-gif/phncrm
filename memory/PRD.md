@@ -14129,3 +14129,4 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - UI: Notification Centre (/settings/notification-centre), Star Ratings & Reviews (/workforce/staff-ratings), staff app navy/red header + settings sheet + KPI/filters/cards (Call/Navigate/Accept & Go/Skip, skipped location), TaskFlow stepper; customer chime + mute, CollectionCare on tracking page.
 - Customer relationship_manager_id is read if present (no UI to set it yet) else default RM from Notification Centre.
 - Backlog: WhatsApp/SMS channels, RM field on customer form, OS-level custom push sounds.
+- 2026-12-19: Star Ratings page — "Star rating when collection is delayed" on/off + time (default 14:00), stored in wc_notify_config (delay_rating_enabled/hour); GET/PUT /workforce/staff-ratings/settings; rating + care endpoints gated by _delay_rating_open.

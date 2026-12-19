@@ -5,7 +5,7 @@ import { custApi, formatErr } from "../../lib/customerApi";
 
 const card = "rounded-[20px] border bg-white p-4 shadow-[0_6px_18px_rgba(17,24,39,0.05)]";
 
-const RateBox = ({ srId, staff, onDone }) => {
+const RateBox = ({ srId, staff, onDone, delayed }) => {
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,8 @@ const RateBox = ({ srId, staff, onDone }) => {
   };
   return (
     <div className={`${card} border-[#FDE68A]`} data-testid="cc-rate">
-      <div className="font-display font-bold text-[16px] text-[#0B1340]">How was your collection experience?</div>
+      <div className="font-display font-bold text-[16px] text-[#0B1340]">{delayed ? "Rate your collection staff" : "How was your collection experience?"}</div>
+      {delayed && <div className="text-[12px] text-[#92400E]">Your collection is delayed today — you can share how it went so far.</div>}
       <div className="text-[13px] text-[#6B7280]">Rate {staff || "your collection staff"}</div>
       <div className="flex gap-1.5 my-3">
         {[1, 2, 3, 4, 5].map((i) => (
@@ -72,7 +73,7 @@ export default function CollectionCare({ srId }) {
           </div>
         </div>
       )}
-      {d.can_rate && <RateBox srId={srId} staff={d.staff_name} onDone={load} />}
+      {d.can_rate && <RateBox srId={srId} staff={d.staff_name} onDone={load} delayed={d.delay_rating} />}
       {d.rating && (
         <div className={`${card} border-[#E5E7EB] flex items-center gap-2`} data-testid="cc-rated">
           <CheckCircle size={20} weight="fill" className="text-[#16A34A]" /><span className="text-[13px] text-[#374151]">You rated this collection {d.rating.stars}★. Thank you!</span>
