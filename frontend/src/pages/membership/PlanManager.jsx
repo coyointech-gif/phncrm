@@ -220,6 +220,7 @@ export default function PlanManager() {
   const [edit, setEdit] = useState(null);
   const [elig, setElig] = useState({});
   const [area, setArea] = useState({ locations: [], zones: [] });
+  const [showArch, setShowArch] = useState(false);
   const load = () => api.get("/membership/plans").then((r) => setPlans(r.data)).catch((e) => toast.error(formatApiError(e)));
   useEffect(() => { load(); api.get("/membership/catalogue").then((r) => setCat(r.data)).catch(() => {});
     Promise.all([locationsRes(), api.get("/zones").catch(() => ({ data: [] }))]).then(([l, z]) => setArea({ locations: l.data, zones: z.data })); }, []);
@@ -232,8 +233,10 @@ export default function PlanManager() {
       {plans.length === 0 && <div className="rounded-xl border border-dashed p-10 text-center text-[#8A8780]">No membership plans yet.</div>}
       <p className="text-xs text-[#6B6A66]">Active plans can be assigned by staff. Only <b>published</b> plans appear in the customer app. Inactive plans stop new joins; existing members keep their benefits.</p>
       <div className="space-y-3">
-        {plans.map((p) => <PlanRow key={p.id} p={p} elig={elig[p.id]} onEdit={() => setEdit(p)} onPreview={() => preview(p)} onStatus={(b) => status(p, b)} />)}
+        {plans.filter((p) => showArch || p.status !== "archived").map((p) => <PlanRow key={p.id} p={p} elig={elig[p.id]} onEdit={() => setEdit(p)} onPreview={() => preview(p)} onStatus={(b) => status(p, b)} />)}
       </div>
+      {plans.some((p) => p.status === "archived") && <button onClick={() => setShowArch(!showArch)} className="text-sm font-semibold text-[#0E6B43]" data-testid="plan-toggle-archived">
+        {showArch ? "Hide archived plans" : `Show archived plans (${plans.filter((p) => p.status === "archived").length})`}</button>}
       {edit && <PlanDialog plan={edit.id ? edit : null} cat={cat} area={area} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
     </div>
   );

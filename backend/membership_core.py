@@ -128,7 +128,7 @@ async def overrides_for(tid: str, cid: str) -> dict:
         {"tenant_id": tid, "customer_id": cid, "allow": {"$ne": None}}, {"_id": 0})}
 
 
-def eligibility_query(plan: dict) -> dict:
+async def eligibility_query(plan: dict) -> dict:
     """Mongo prefilter for counting/bulk (exact check still runs per customer)."""
     t = plan.get("targeting") or {}
     q = {"tenant_id": plan["tenant_id"], "deleted_at": None, "status": {"$nin": ["deleted", "rejected"]}}
@@ -140,6 +140,8 @@ def eligibility_query(plan: dict) -> dict:
     for key, field in (("ward_ids", "ward_id"), ("lsgd_ids", "lsgd_id"), ("district_ids", "district_id"), ("state_ids", "state_id"), ("package_ids", "package_id")):
         if t.get(key):
             q[field] = {"$in": t[key]}
+    if t.get("zone_ids"):
+        q["$or"] = [{"zone_id": {"$in": t["zone_ids"]}}, {"ward_id": {"$in": list(await _zone_wards(plan["tenant_id"], t["zone_ids"]))}}]
     if t.get("exclude_customer_ids"):
         q["id"] = {"$nin": t["exclude_customer_ids"]}
     return q

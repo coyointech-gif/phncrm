@@ -100,6 +100,8 @@ def _clean(body: PlanIn, prev: Optional[dict]) -> dict:
     for b in d["benefits"]:
         if b["kind"] in ("percent",) and (b["value"] is None or b["value"] > 100):
             raise HTTPException(400, f"'{b['label']}': percentage must be 0–100")
+        if b["kind"] not in ("percent", "fixed", "member_price"):
+            b["value"] = None
         if b["kind"] == "custom" and not (b.get("description") or "").strip():
             raise HTTPException(400, f"'{b['label']}': write the benefit description")
         if b["kind"] in ("fixed", "member_price") and b["value"] is None:
@@ -186,7 +188,7 @@ async def set_status(pid: str, body: StatusIn, user: dict = Depends(SUPER)):
 
 
 async def _announce_plan(tid: str, p: dict):
-    async for c in db.customers.find(mc.eligibility_query(p), {"_id": 0}).limit(20000):
+    async for c in db.customers.find(await mc.eligibility_query(p), {"_id": 0}).limit(20000):
         if (await mc.eligible(p, c))[0] and not await mc.live_membership(tid, c["id"]):
             await mc.notify(tid, {"id": p["id"], "customer_id": c["id"], "plan_snapshot": {"name": p["name"]}}, "plan_published",
                             dedupe=f"{p['id']}:{p['version']}")
@@ -195,7 +197,7 @@ async def _announce_plan(tid: str, p: dict):
 @router.get("/membership/plans/{pid}/eligible")
 async def eligible_preview(pid: str, user: dict = Depends(OFFICE)):
     p = await _plan(user["tenant_id"], pid)
-    q = mc.eligibility_query(p)
+    q = await mc.eligibility_query(p)
     total = await db.customers.count_documents(q)
     sample = []
     async for c in db.customers.find(q, {"_id": 0}).limit(400):

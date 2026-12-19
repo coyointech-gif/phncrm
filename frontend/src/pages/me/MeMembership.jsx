@@ -26,14 +26,14 @@ const Feature = ({ b }) => {
   return (
     <div className="flex flex-col items-center text-center gap-1 px-1 min-w-0">
       <I size={26} style={{ color: HC.deep }} />
-      <span className="text-[12px] leading-tight text-[#1F2A24] line-clamp-2">{b.label}</span>
+      <span className="text-[11px] sm:text-[12px] leading-tight text-[#1F2A24] line-clamp-2 break-words">{b.label}</span>
     </div>
   );
 };
 
 const PlanCard = ({ p, policy, current, onOpen, onJoin }) => {
   const gold = isGold(p);
-  const feats = (p.benefits || []).slice(0, gold ? 5 : 4);
+  const feats = (p.benefits || []).slice(0, 4);
   return (
     <div role="button" tabIndex={0} onClick={() => onOpen(p)} onKeyDown={(e) => e.key === "Enter" && onOpen(p)}
       className="relative rounded-[28px] border-2 p-4 sm:p-5 cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.99]"
@@ -91,7 +91,7 @@ const BenefitLine = ({ b, i }) => {
       <span className="w-12 h-12 rounded-2xl grid place-items-center shrink-0" style={{ background: "#EAF4EE", color: HC.deep }}><I size={24} /></span>
       <span className="flex-1 min-w-0">
         <span className="block font-bold text-[15px] sm:text-base text-[#13241B]">{benefitTitle(b)}</span>
-        {b.description && <span className={`block text-sm text-[#4A4A45] ${open ? "" : "line-clamp-1"}`}>{b.description}</span>}
+        {b.description && <span className={`text-sm text-[#4A4A45] ${open ? "block" : "line-clamp-1"}`}>{b.description}</span>}
         {open && b.monthly_limit && <span className="block text-xs mt-1" style={{ color: HC.green }}>Up to {b.monthly_limit} use(s) every month</span>}
       </span>
       <CaretRight size={20} className={`mt-3 text-[#13241B] transition-transform ${open ? "rotate-90" : ""}`} />
@@ -140,11 +140,11 @@ const PlanDetail = ({ p, policy, current, onBack, onJoin }) => {
         {p.terms && <details className="mt-4 text-sm" data-testid="hc-detail-terms"><summary className="cursor-pointer font-semibold" style={{ color: HC.deep }}>Terms & conditions</summary>
           <p className="mt-2 text-xs text-[#5C5A55] whitespace-pre-line">{p.terms}</p></details>}
       </div>
-      <div className="fixed bottom-[72px] sm:bottom-4 inset-x-0 px-4 z-40 pointer-events-none">
-        <div className="max-w-3xl mx-auto pointer-events-auto">
+      <div className="fixed bottom-[84px] left-1/2 -translate-x-1/2 w-full max-w-[460px] pl-4 pr-[76px] z-40 pointer-events-none">
+        <div className="pointer-events-auto">
           {current ? <div className="h-14 rounded-full grid place-items-center font-bold text-white shadow-lg" style={{ background: HC.green }} data-testid="hc-detail-current">This is your current plan</div>
             : onJoin ? <button onClick={() => onJoin(p)} data-testid="hc-detail-join"
-              className="w-full h-14 rounded-full font-extrabold text-lg inline-flex items-center justify-center gap-2 shadow-lg"
+              className="w-full h-14 rounded-full font-extrabold text-base inline-flex items-center justify-center gap-2 shadow-lg"
               style={{ background: "linear-gradient(90deg,#F2D27A,#D9A92E)", color: HC.deep }}>{joinLabel(p)} {p.name} Plan <ArrowRight size={20} weight="bold" /></button>
             : <div className="h-14 rounded-full grid place-items-center text-sm bg-white border shadow" data-testid="hc-detail-na">Not available for switching</div>}
         </div>

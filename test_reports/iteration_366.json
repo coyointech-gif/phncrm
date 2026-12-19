@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 366 – Happiness Club UI upgrade + publish model + custom-benefit description + area targeting. Backend: new pytest file (10 tests) + regression (26) = 36/36 pass. Admin UI: plan rows, status pill transitions (Draft→Active·not published→Published→Active·not published→Inactive→Published→Archived), new dialog fields, cascading AreaPicker (state→district narrows LSGD 909→84, zone 23→2, ward 138→4), custom benefit w/o description error toast + highlight, save persists all fields/targeting (verified in DB), edit dialog reloads values. Customer /me/membership at 390px: hero, plan cards, Most Popular badge only on Family, hc-pick opens join sheet without details, card tap → ?view= detail with all facts/benefits/highlights/terms, detail join opens sheet, hc-back + browser back + deep link + bogus view all OK, no horizontal overflow, no HC popup on /me/membership. Customer Details membership-tab assign (cash) works. No payments made.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/membership/plans/{id}/eligible + _announce_plan", "issue": "membership_core.eligibility_query ignores targeting.zone_ids, so approx_total for a zone-only targeted plan counts every tenant customer (wrong 'matching customers' preview) and publishing scans up to 20000 customers. Add zone prefilter ($or zone_id in zone_ids / ward_id in zone wards)."},
+      {"endpoint": "POST/PUT /api/membership/plans (custom benefit)", "issue": "Stale value kept on custom benefits: switching a row from % to Custom keeps value=10 (value input hidden) and it is saved (verified value: 10.0). Null out value for kinds that don't use it in _clean or the UI."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PlanDetail sticky join CTA (MeMembership.jsx ~L143)", "issue": "On >=640px (tablet/desktop) the sticky 'Join <plan> Plan' button uses sm:bottom-4 and max-w-3xl, but the customer shell is a fixed 460px column whose bottom nav (z-40) is always visible. Result: CTA is ~630px wide, spills outside the app column and sits BEHIND the bottom nav so its label is hidden. Fix: keep bottom-[72px] at all breakpoints and use max-w-[460px] (match MeLayout).", "selector": "[data-testid='hc-detail-join']", "priority": "MEDIUM"},
+      {"component": "BenefitLine expand (MeMembership.jsx L94)", "issue": "Description span has 'block' + 'line-clamp-1'; computed display stays 'block' so line-clamp never applies – descriptions are always fully shown and tapping a benefit only rotates the chevron (no visible expand). Remove 'block' (line-clamp sets -webkit-box) when collapsed.", "selector": "[data-testid^='hc-benefit-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer plan list 390px", "issues": ["Family card with 5 benefit icons: labels truncated/cramped ('Birthday Celebrati…', 'Celebration Equipmen…', 'Exclusive Membershi…'; 'Family Entertainment' runs into neighbour). Consider max 4 icons or 2-line wrap with smaller font."]},
+      {"screen": "Plan detail mobile", "issues": ["Floating chat FAB overlaps right end of sticky gold Join button."]},
+      {"screen": "Admin Plans tab", "issues": ["PlanArt ignores theme – gold-theme plans still render green card art in admin list (customer side shows gold border/button only).", "46 rows incl. many Archived TEST plans interleaved with live ones; consider hiding/collapsing archived."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_membership_iter366_publish_targeting.py", "/app/backend/tests/test_membership_happiness_club.py", "/app/backend/tests/test_membership_iter365_fixes.py", "/app/test_reports/pytest/pytest_iter366.xml"],
+  "action_items": [
+    "Fix sticky detail join CTA on >=640px widths (bottom-[72px] always, max-w-[460px]) – currently hidden behind bottom nav on tablet/desktop",
+    "Fix benefit description line-clamp (remove 'block') so expand/collapse works",
+    "Add zone_ids to eligibility_query prefilter",
+    "Clear benefit.value for kinds without a value (custom/free/priority...)",
+    "DATA: pre-existing legacy plan 'TEST Happiness Basic' (a40fcdc1-c1aa-47fe-9ee1-ab64f7dc6bb7, created 2026-12-19 17:21 by ae261b3a…, no 'published' field ⇒ treated as published, status active, targeted by waste type only, 1 active member) is visible to every real customer with that waste type in the customer app. Not created by this run and not modified – review/unpublish it.",
+    "Optional: tighten 5-icon benefit row on plan cards at 390px; reflect gold theme in admin PlanArt"
+  ],
+  "critical_code_review_comments": [
+    "MembershipPopup.jsx: pathname check runs only once on mount (deps []); if the shell mounts on /me and the user SPA-navigates to /me/membership within the 2.5s delay (or while waiting for loc prompt via interval), the popup can still open on the membership page. Re-check location before setP.",
+    "set_status: pausing a published plan keeps published=true, so a later {status:'active'} silently re-publishes (and re-announces since was_live false). Probably intended, but worth confirming.",
+    "Picking a State in AreaPicker stores state_ids; ~1090 of 3533 customers lack state_id/district_id, so state/district-targeted plans silently exclude them.",
+    "MeMembership.jsx/membership_routes.py sizes OK except membership_routes.py at 1020 lines (>700) – consider splitting customer-app routes."
+  ],
+  "updated_files": ["/app/backend/tests/test_membership_iter366_publish_targeting.py", "/app/backend/tests/_iter366_tokens.py"],
+  "success_rate": {"backend": "100% (36/36)", "frontend": "~90% (all flows work; 1 medium layout bug on >=640px, 1 low expand bug)"},
+  "seed_data_creation": "Temporary TEST_HC366_* customers (deleted with their memberships/payments/audit rows); test plans TEST_HC366_* and 'TEST_UI366 Plan' (8ee7fb3f…) archived (soft). Seeded Happiness Individual/Family untouched (a membership assigned to a TEST customer on Individual was deleted).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest tests/test_membership_iter366_publish_targeting.py tests/test_membership_happiness_club.py tests/test_membership_iter365_fixes.py -p no:xdist. UI token helper: python tests/_iter366_tokens.py writes /tmp/iter366_tok.json (admin + customer 7014424796 tokens) – delete after use. Customer list item names: hc-plan-name-<id> also matches 'hc-plan-' prefix. Join sheet cancel = hc-join-cancel. Retest hc-detail-join at 768/1920 widths after fix.",
+  "rca of the issue": "Desktop CTA: fixed overlay uses viewport-based breakpoints (sm:bottom-4, max-w-3xl) while the customer layout is always a 460px phone frame with an always-visible fixed bottom nav at bottom-0 z-40; both z-40, nav later in DOM wins. Expand: Tailwind 'block' and 'line-clamp-1' both set display; 'block' wins so -webkit-line-clamp has no effect."
+}
