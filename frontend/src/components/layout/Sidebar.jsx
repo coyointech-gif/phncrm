@@ -9,7 +9,7 @@ import {
   Sparkle, Phone, Bell, Clock, Heartbeat, Pill,
   ChartLineUp,
   Table, Robot,
-  Star, BellRinging,
+  Star, BellRinging, Crown,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -96,6 +96,7 @@ const MODULES = [
       { to: "/pricing/charges", label: "Service Priority", icon: CurrencyInr, perm: "master.priority_charges" },
       { to: "/pricing/products", label: "Products", icon: CurrencyInr, perm: "master.products" },
       { to: "/pricing/packages", label: "Packages", icon: CurrencyInr, perm: "master.packages" },
+      { to: "/pricing/membership", label: "Membership & Subscriptions", icon: Crown, perm: "master.packages", roles: ["superadmin", "admin", "manager"] },
       { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr, perm: "master.calculator" },
     ],
   },
@@ -416,9 +417,7 @@ export default function Sidebar() {
     <aside data-testid="sidebar"
       className={`${collapsed ? "w-16" : "w-64"} shrink-0 border-r border-[#E5E2D9] bg-white sticky top-0 h-screen overflow-y-auto transition-[width] duration-200`}>
       <div className="flex items-center gap-2 p-4 border-b border-[#E5E2D9] h-16">
-        <div className={`w-9 h-9 rounded-md ${isCoordinator ? "bg-[#4A7C59]" : "bg-[#2D5A27]"} flex items-center justify-center shrink-0`}>
-          <Leaf size={20} color="#FFFFFF" weight="fill"/>
-        </div>
+        <img src="/brand/pwa-192.png" alt="Rescigo" data-testid="sidebar-logo" className="w-9 h-9 rounded-md object-contain bg-white border border-[#F1E3E4] shrink-0"/>
         {!collapsed && (
           <div className="flex-1">
             <div className="font-heading font-semibold text-[15px] leading-tight text-[#1A1A1A]">Rescigo</div>

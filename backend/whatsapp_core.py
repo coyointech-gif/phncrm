@@ -40,6 +40,8 @@ EVENTS = {
                "fields": COMMON + ["request_no", "pickup_date", "pickup_slot", "staff_name", "address"]},
     "due": {"label": "Payment due reminders", "hint": "Before the due date, on the day, and every few days after",
             "fields": COMMON + ["due_amount", "bill_count", "oldest_due_date", "days_overdue", "pay_link"]},
+    "membership": {"label": "Happiness Club membership", "hint": "Enrollment, renewal, payment and collection-day updates (turn each on in Membership settings)",
+                   "fields": COMMON + ["membership_event", "plan_name", "member_no", "amount", "expiry_date", "message"]},
     "report": {"label": "Prescription / lab report ready", "hint": "Document link when a doctor finalises an Rx or a lab uploads a report",
                "fields": COMMON + ["document_type", "ref_no", "provider_name", "document_link"]},
 }

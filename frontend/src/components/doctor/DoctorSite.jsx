@@ -118,7 +118,7 @@ export function DoctorSite({ d, onBook }) {
         <button type="button" onClick={() => book("clinic")} className={`${wide ? "" : "ml-auto"} h-10 px-4 rounded-xl text-white text-sm font-semibold inline-flex items-center gap-1`} style={{ background: c.button }} data-testid="site-book-cta"><CalendarCheck size={16} />Book Appointment</button>
       </header>
       <div className="max-w-6xl mx-auto px-4 py-6 space-y-4">{out}
-        <div className="text-center text-xs text-[#9CA3AF] pt-4 flex items-center justify-center gap-1.5" data-testid="site-powered"><img src="/brand/rescigo-mark-128.png" alt="" className="h-4" />Powered by Rescigo Health</div>
+        <div className="text-center text-xs text-[#9CA3AF] pt-4 flex items-center justify-center gap-1.5" data-testid="site-powered"><img src="/brand/pwa-192.png" alt="" className="h-4" />Powered by Rescigo Health</div>
       </div>
     </div>
   );

@@ -8,8 +8,10 @@ import {
   MapPin, Phone, Envelope, User, House, ArrowLeft, CheckCircle, XCircle, Clock,
   Receipt, Package, ChatsCircle, Warning, Note, Pulse, ShieldCheck, Leaf,
   Truck, IdentificationCard, PencilSimple, Plus, Trash, Coins, Handshake, ArrowSquareOut,
-  Ticket as TicketIcon,
+  Ticket as TicketIcon, Crown,
 } from "@phosphor-icons/react";
+import { CustomerHero, ActionCentre } from "../../components/customers/CustomerHero";
+import CustomerMembership from "../../components/membership/CustomerMembership";
 import CustomerForm from "./CustomerForm";
 import { EditTicketModal } from "../crm/Tickets";
 import SmartDataTab from "./SmartDataTab";
@@ -22,6 +24,7 @@ const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle }
 
 const TABS = [
   { key: "overview", label: "Overview", icon: User },
+  { key: "membership", label: "Membership", icon: Crown },
   { key: "smart", label: "Smart Data (AI)", icon: Pulse },
   { key: "ai360", label: "AI Service Analytics", icon: Pulse },
   { key: "timeline", label: "Activity Timeline", icon: Pulse },
@@ -113,109 +116,49 @@ export default function CustomerDetail() {
       actions={
         <div className="flex gap-2">
           <WaAutoToggle customerId={c.id}/>
-          <Link to={`/crm/chats?start=${c.id}`} data-testid="btn-message-customer"
-                className="h-10 px-3 rounded-md text-sm bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold inline-flex items-center gap-1.5">
-            <ChatCircleText size={14} weight="fill" />Message customer
-          </Link>
-          <button data-testid="btn-edit-customer" onClick={() => setEditOpen(true)}
-                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
-            <PencilSimple size={12} />Edit
-          </button>
-          <Link to="/customers" className="h-10 px-3 rounded-md text-sm text-[#5C5A55] inline-flex items-center gap-1 hover:bg-[#F7F6F2]">
+          <Link to="/customers" data-testid="btn-back-customers" className="h-10 px-3 rounded-md text-sm text-[#5C5A55] inline-flex items-center gap-1 hover:bg-[#F7F6F2]">
             <ArrowLeft size={12} />Back
           </Link>
         </div>
       }
     >
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Left column — identity */}
-        <div className="lg:col-span-1 bg-white border border-[#E5E2D9] rounded-md p-6">
-          <div className="flex items-center gap-3">
-            <div className="w-14 h-14 rounded-full bg-[#D4E0D1] flex items-center justify-center">
-              <User size={26} color="#2D5A27" weight="fill" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-heading text-xl truncate" data-testid="cd-name">{c.name}</div>
-              {c.customer_code && (
-                <div className="font-mono text-[11px] text-[#2D5A27] tracking-wider mt-0.5" data-testid="cd-code">
-                  {c.customer_code}
-                </div>
-              )}
-              {/* User request: show LSGD ward + LSGD name immediately after
-                  customer id so identity + jurisdiction are visible at a glance. */}
-              {(c.ward_name || c.ward_id) && (
-                <div className="text-[11px] text-[#5C5A55] mt-1" data-testid="cd-ward-line">
-                  Ward: <span className="text-[#1A1A1A] font-medium">
-                    {c.ward_name || <span className="font-mono text-[10px]">{c.ward_id}</span>}
-                  </span>
-                </div>
-              )}
-              {(c.lsgd_name || c.lsgd_id) && (
-                <div className="text-[11px] text-[#5C5A55]" data-testid="cd-lsgd-line">
-                  LSGD: <span className="text-[#1A1A1A] font-medium">
-                    {c.lsgd_name || <span className="font-mono text-[10px]">{c.lsgd_id}</span>}
-                  </span>
-                </div>
-              )}
-              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mt-1">{c.customer_type}</div>
-            </div>
+      <CustomerHero c={c} data={data} onEdit={() => setEditOpen(true)} onPay={() => setTab("payments")} />
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-6">
+        <div className="bg-white border border-[#E3E6EE] rounded-2xl min-w-0">
+          <div className="flex flex-wrap gap-1.5 p-3 border-b border-[#E5E2D9]" data-testid="cd-tabs">
+            {TABS.filter(t => !["smart", "ai360"].includes(t.key) || canSeeSmart).map(t => (
+              <button key={t.key} data-testid={`tab-${t.key}`} onClick={() => setTab(t.key)}
+                      className={`h-10 px-4 rounded-xl text-sm shrink-0 transition-colors inline-flex items-center gap-2 ${tab === t.key ? "bg-[#0B2B66] text-white font-semibold" : "text-[#3A3936] hover:bg-[#F2F4F9]"}`}>
+                <t.icon size={16} weight="duotone" /> {t.label}
+              </button>
+            ))}
           </div>
-          <div className={`mt-4 inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] uppercase tracking-[0.2em] ${
-            c.status === "approved" ? "bg-[#D4E0D1] text-[#1A3317]" :
-            c.status === "pending" ? "bg-[#F9E4B7] text-[#7A5A11]" :
-            "bg-[#F4C7B9] text-[#7A2E18]"
-          }`}>
-            <Icon size={11} weight="fill" /> {c.status}
+          <div className="p-6" data-testid={`tab-content-${tab}`}>
+            {tab === "overview" && <OverviewTab c={c} data={data} />}
+            {tab === "membership" && <CustomerMembership customerId={id} />}
+            {tab === "smart" && canSeeSmart && <SmartDataTab customerId={id} canEdit={user?.role === "superadmin"}/>}
+            {tab === "ai360" && canSeeSmart && <AiAnalyticsTab customerId={id} customerName={c.name} />}
+            {tab === "timeline" && <TimelineTab items={data.activity} />}
+            {tab === "services" && <ServicesTab services={data.services} />}
+            {tab === "waste" && <WasteTab waste={data.waste} />}
+            {tab === "payments" && <PaymentsTab payments={data.payments} customerId={c.id} />}
+            {tab === "qr" && <QrTab bags={data.qr_bags} customerId={c.id} />}
+            {tab === "complaints" && <ComplaintsTab tickets={data.complaints} onOpen={setOpenTicket} />}
+            {tab === "risk" && <RiskTab risk={data.risk} />}
+            {tab === "rewards" && <RewardsTab customerId={id} />}
+            {tab === "comms" && <CommsTab items={data.communications} />}
+            {tab === "notes" && <NotesTab customerId={id} notes={data.notes} reload={load} />}
           </div>
-
-          {/* Special Health Zone membership + upcoming special collection */}
+        </div>
+        <ActionCentre c={c} data={data} setTab={setTab}>
           {(specialZones.length > 0 || specialDates.length > 0) && (
-            <div className="mt-4 border-t border-[#E5E2D9] pt-3" data-testid="cd-special-zones">
-              {specialZones.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {specialZones.map(sz => (
-                    <span key={sz.id}
-                          data-testid={`cd-sz-${sz.id}`}
-                          className="inline-flex items-center gap-1 bg-[#F0EDF7] border border-[#3B2C7F]/25 text-[#3B2C7F] px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.1em]">
-                      <span className="text-[#3B2C7F]">◆</span> {sz.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {specialDates.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Upcoming Special Collections</div>
-                  {specialDates.slice(0, 3).map(r => (
-                    <div key={r.id} className="text-[11px] text-[#1A1A1A]" data-testid={`cd-scd-${r.id}`}>
-                      <span className="font-medium">{r.title}</span>
-                      <span className="ml-1 text-[#2D5A27] font-mono">→ {r.dates[0]}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="mt-6 space-y-3 text-sm">
-            <InfoRow icon={Phone} label="Phone" value={c.phone} />
-            {c.alternate_phone && <InfoRow icon={Phone} label="Alt phone" value={c.alternate_phone} />}
-            {c.email && <InfoRow icon={Envelope} label="Email" value={c.email} />}
-            <InfoRow icon={MapPin} label="GPS" value={`${c.latitude?.toFixed(5)}, ${c.longitude?.toFixed(5)}`} />
-            <InfoRow icon={House} label="Address"
-                      value={[c.house_no, c.house_name, c.landmark, c.address].filter(Boolean).join(", ") || "—"} />
-            {c.haritha_mithram_id && <InfoRow icon={IdentificationCard} label="Haritha ID" value={c.haritha_mithram_id} />}
-            {c.vehicle_type && <InfoRow icon={Truck} label="Vehicle"
-              value={c.vehicle_type.replace(/_/g, " ").replace("6 wheeler truck", "6-wheeler truck")} />}
-          </div>
-
-          <div className="mt-6 pt-6 border-t border-[#E5E2D9] grid grid-cols-2 gap-3 text-center">
-            <Kpi label="Services" value={data.services.counts.completed || 0} sub="completed" />
-            <Kpi label="CO₂ kg" value={data.waste.total_co2_kg || 0} sub="saved" />
-            <Kpi label="Paid" value={`₹${data.payments.total_paid}`} sub={`${data.payments.paid_count} invoices`} />
-            <Kpi label="Due" value={`₹${data.payments.total_due}`} sub={`${data.payments.unpaid_count} unpaid`}
-                  danger={data.payments.total_due > 0} />
-          </div>
-
+            <div className="rounded-2xl border border-[#E3E6EE] bg-white p-5" data-testid="cd-special-zones">
+              <div className="flex flex-wrap gap-1.5 mb-2">{specialZones.map(sz => (
+                <span key={sz.id} data-testid={`cd-sz-${sz.id}`} className="bg-[#F0EDF7] text-[#3B2C7F] px-2.5 py-1 rounded-full text-xs font-semibold">{sz.name}</span>))}</div>
+              {specialDates.slice(0, 3).map(r => (
+                <div key={r.id} className="text-sm" data-testid={`cd-scd-${r.id}`}><span className="font-medium">{r.title}</span><span className="ml-1 text-[#2D5A27] font-mono">→ {r.dates[0]}</span></div>))}
+            </div>)}
+          <div className="rounded-2xl border border-[#E3E6EE] bg-white p-5 empty:hidden" data-testid="cd-verify-panel">
           {/* Iter 86 — verification-audit strip: who approved / rejected and when.
               Uses fields already stamped by POST /customers/{id}/verify. */}
           {(c.approved_by_name || c.rejected_by_name) && (
@@ -317,34 +260,8 @@ export default function CustomerDetail() {
               </button>
             </div>
           )}
-        </div>
-
-        {/* Right — tabs */}
-        <div className="lg:col-span-3 bg-white border border-[#E5E2D9] rounded-md">
-          <div className="flex overflow-x-auto border-b border-[#E5E2D9]">
-            {TABS.filter(t => !["smart", "ai360"].includes(t.key) || canSeeSmart).map(t => (
-              <button key={t.key} data-testid={`tab-${t.key}`} onClick={() => setTab(t.key)}
-                      className={`px-4 py-3 text-xs shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 ${tab === t.key ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55] hover:text-[#1A1A1A]"}`}>
-                <t.icon size={13} weight="duotone" /> {t.label}
-              </button>
-            ))}
           </div>
-          <div className="p-6" data-testid={`tab-content-${tab}`}>
-            {tab === "overview" && <OverviewTab c={c} data={data} />}
-            {tab === "smart" && canSeeSmart && <SmartDataTab customerId={id} canEdit={user?.role === "superadmin"}/>}
-            {tab === "ai360" && canSeeSmart && <AiAnalyticsTab customerId={id} customerName={c.name} />}
-            {tab === "timeline" && <TimelineTab items={data.activity} />}
-            {tab === "services" && <ServicesTab services={data.services} />}
-            {tab === "waste" && <WasteTab waste={data.waste} />}
-            {tab === "payments" && <PaymentsTab payments={data.payments} customerId={c.id} />}
-            {tab === "qr" && <QrTab bags={data.qr_bags} customerId={c.id} />}
-            {tab === "complaints" && <ComplaintsTab tickets={data.complaints} onOpen={setOpenTicket} />}
-            {tab === "risk" && <RiskTab risk={data.risk} />}
-            {tab === "rewards" && <RewardsTab customerId={id} />}
-            {tab === "comms" && <CommsTab items={data.communications} />}
-            {tab === "notes" && <NotesTab customerId={id} notes={data.notes} reload={load} />}
-          </div>
-        </div>
+        </ActionCentre>
       </div>
 
       {editOpen && (

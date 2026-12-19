@@ -40,9 +40,9 @@ export async function openRazorpay(cfg) {
     }
     const rzp = new window.Razorpay({
       key: cfg.key_id,
-      order_id: cfg.order_id,
-      amount: cfg.amount,
-      currency: cfg.currency || "INR",
+      ...(cfg.subscription_id
+        ? { subscription_id: cfg.subscription_id, recurring: 1 }
+        : { order_id: cfg.order_id, amount: cfg.amount, currency: cfg.currency || "INR" }),
       name: cfg.name || "Rescigo",
       description: cfg.description || "",
       prefill: cfg.prefill || {},

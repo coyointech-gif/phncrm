@@ -98,7 +98,7 @@ export default function StaffLayout() {
               <ArrowLeft size={20} />
             </button>
           ) : (
-            <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-9 h-9 rounded-lg object-contain bg-white p-1"/>
+            <img src="/brand/pwa-192.png" alt="Rescigo" className="w-9 h-9 rounded-lg object-contain bg-white p-1"/>
           )}
           <div className="flex-1 min-w-0 leading-tight">
             <div className="font-heading text-[17px] tracking-tight">rescigo<span className="text-[#FF4D57]">health</span></div>

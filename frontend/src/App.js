@@ -31,6 +31,8 @@ import DropLocations from "./pages/master/DropLocations";
 import SpecialCollectionDates from "./pages/master/SpecialCollectionDates";
 import { ServiceCategoriesPage, ServicesPage, WasteTypesPage, ChargesPage, ProductsPage } from "./pages/pricing/CrudPages";
 import Packages from "./pages/pricing/Packages";
+import MembershipAdmin from "./pages/membership/MembershipAdmin";
+import MeMembership from "./pages/me/MeMembership";
 import DistancePricing from "./pages/pricing/DistancePricing";
 import Calculator from "./pages/pricing/Calculator";
 import WasteReport from "./pages/pricing/WasteReport";
@@ -452,6 +454,7 @@ function App() {
                 <Route path="certificates" element={<VerifiedCustomerOnly moduleLabel="Certificates"><MeCertificates /></VerifiedCustomerOnly>} />
                 <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="profile" element={<MeProfile />} />
+                <Route path="membership" element={<MeMembership />} />
                 <Route path="chat" element={<MeChat />} />
                 <Route path="customer-care" element={<MeCustomerCare />} />
                 <Route path="services" element={<Navigate to="/me" replace />} />
@@ -551,6 +554,7 @@ function App() {
             <Route path="/pricing/charges" element={<P roles={["superadmin","admin","manager"]}><ChargesPage /></P>} />
             <Route path="/pricing/products" element={<P roles={["superadmin","admin","manager"]}><ProductsPage /></P>} />
             <Route path="/pricing/packages" element={<P roles={["superadmin","admin","manager"]}><Packages /></P>} />
+            <Route path="/pricing/membership" element={<P roles={["superadmin","admin","manager"]}><MembershipAdmin /></P>} />
             <Route path="/pricing/distance" element={<P roles={["superadmin","admin","manager"]}><DistancePricing /></P>} />
             <Route path="/pricing/calculator" element={<P roles={["superadmin","admin","manager"]}><Calculator /></P>} />
 

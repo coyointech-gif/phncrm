@@ -175,7 +175,7 @@ export default function MeReminderAlarm() {
       if (Notification.permission === "granted") {
         const n = new Notification("Medicine time", {
           body: `${reminder.medicine_name}${reminder.dosage ? ` · ${reminder.dosage}` : ""}`,
-          icon: "/brand/rescigo-mark-128.png",
+          icon: "/brand/pwa-192.png",
           tag: `pill-${reminder.id}-${slot.h}-${slot.m}`,
           renotify: true,
         });

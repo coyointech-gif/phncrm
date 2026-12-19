@@ -9,6 +9,7 @@ import {
   CheckCircle, PencilSimple, FloppyDisk, X, Leaf, ArrowSquareOut,
   Calendar, Tag, Buildings, Heart, Plus, Trash, PencilLine,
 } from "@phosphor-icons/react";
+import { MembershipStrip } from "./MeMembership";
 
 const VEHICLE_TYPES = ["", "two_wheeler", "three_wheeler", "four_wheeler", "tempo", "truck", "other"];
 
@@ -113,6 +114,7 @@ export default function MeProfile() {
         </div>
       </div>
 
+      <MembershipStrip/>
       <SavedPlacesManager/>
 
       {/* Action bar */}

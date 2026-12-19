@@ -70,6 +70,10 @@ export default function Tickets() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [lookup, setLookup] = useState({ state: "idle", customer: null });
+  useEffect(() => {
+    const ph = new URLSearchParams(window.location.search).get("new_phone");
+    if (ph) { setForm(f => ({ ...f, phone: ph })); setOpen(true); }
+  }, []);
   const [filter, setFilter] = useState({ status: "", source: "", mood: "", tag: "", q: "", age: "" });
   const [exportPreset, setExportPreset] = useState("month");
   const [exporting, setExporting] = useState(false);

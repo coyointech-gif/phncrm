@@ -27,6 +27,7 @@ const applyMenus = (builtins, cmsRows) => {
 import { CompleteProfileBanner } from "./MeVerificationGate";
 import MeReminderAlarm from "./MeReminderAlarm";
 import PaymentDuePopup from "./PaymentDuePopup";
+import MembershipPopup from "./MembershipPopup";
 import ProfileReminderPopup from "./ProfileReminderPopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
 import LocationGate from "../../lib/LocationGate";
@@ -215,7 +216,7 @@ export default function MeLayout() {
         >
           <Link to="/me" className="flex items-center gap-2 flex-1 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-white ring-1 ring-red-100 flex items-center justify-center shrink-0 shadow-sm">
-              <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-7 h-7 object-contain"/>
+              <img src="/brand/pwa-192.png" alt="Rescigo" className="w-7 h-7 object-contain"/>
             </div>
             <div className="min-w-0">
               <div className="font-display font-black text-[19px] leading-none tracking-tight">
@@ -259,6 +260,7 @@ export default function MeLayout() {
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
         <PaymentDuePopup/>
+        <MembershipPopup/>
         {!location.pathname.startsWith("/me/care/") && <AlertPopup/>}
         <PushPromptSheet/>
         {healthOnly && <ProfileReminderPopup/>}

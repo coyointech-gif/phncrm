@@ -743,6 +743,9 @@ async def razorpay_webhook(request: Request):
 
     payload = json.loads(body_bytes)
     event = payload.get("event", "")
+    from membership_routes import handle_webhook as _membership_webhook
+    if await _membership_webhook(event, payload):
+        return {"received": True, "membership": True}
     if event in ("payment_link.expired", "payment_link.cancelled"):
         ple = (payload.get("payload", {}).get("payment_link", {}) or {}).get("entity", {}) or {}
         if ple.get("id"):

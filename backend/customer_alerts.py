@@ -38,6 +38,7 @@ EVENTS = {
     "partner_arrived":     ("partner", "Partner arrived", "Your service partner{who} has arrived at the service location for {ref}.", True, "View booking", "Please meet them at the location."),
     "service_started":     ("booking", "Service started", "Your requested service {ref} has started.", False, "View booking", "We'll let you know once it's done."),
     "wc_update":           ("collection", "Collection update", "{n}", False, "View collection", ""),
+    "membership_update":   ("account", "Happiness Club", "{n}", False, "View membership", ""),
     "service_completed":   ("booking", "Service completed", "Your service {ref} has been completed successfully.", False, "View booking", "Your invoice or receipt will follow if applicable."),
     "service_cancelled":   ("booking", "Cancelled", "{ref} has been cancelled.{why}", True, "View details", "You can book or order again any time."),
     "service_skipped":     ("booking", "Pickup missed", "We couldn't complete the visit for {ref} today.{why}", True, "View booking", "Our team will reschedule it."),

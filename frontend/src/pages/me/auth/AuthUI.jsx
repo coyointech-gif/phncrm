@@ -20,7 +20,7 @@ export function AuthShell({ title1, title2, subtitle, mascot, backTo, children, 
               </Link>
             )}
             <Link to="/" className="flex items-center gap-2.5">
-              <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-10 h-10 object-contain"/>
+              <img src="/brand/pwa-192.png" alt="Rescigo" className="w-10 h-10 object-contain"/>
               <div>
                 <div className="font-display font-black text-[20px] leading-none tracking-tight">
                   rescigo<span className="text-[#E11D2E]">health</span>
