@@ -428,7 +428,8 @@ async def dashboard(start: Optional[str] = None, end: Optional[str] = None, plan
     start = start or now.replace(day=1).strftime("%Y-%m-%d")
     end = end or now.strftime("%Y-%m-%d")
     mf = {"tenant_id": tid, **({"plan_id": plan_id} if plan_id else {}), **({"ward_id": ward_id} if ward_id else {}),
-          **({"zone_id": zone_id} if zone_id else {}), **({"payment_method": method} if method else {})}
+          **({"zone_id": zone_id} if zone_id else {}), "note": {"$ne": "replaced before payment"},
+          **({"payment_method": ({"$in": ["offline", "manual"]} if method == "offline" else method)} if method else {})}
     by_status = {r["_id"]: r["n"] async for r in db.customer_memberships.aggregate([{"$match": mf}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
     pf = {"tenant_id": tid, "created_at": {"$gte": start, "$lte": end + "T23:59:59"}, **({"plan_id": plan_id} if plan_id else {}),
           **({"method": ({"$nin": ["razorpay", "razorpay_autopay", "complimentary"]} if method == "offline" else method)} if method else {})}
@@ -813,11 +814,20 @@ async def popup(cust: dict = Depends(get_current_customer)):
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0, "primary_waste_types": 1}) or {}
     body = next((pp["by_waste"][w] for w in full.get("primary_waste_types") or [] if (pp.get("by_waste") or {}).get(w)), None) \
         or next((p.get("popup_message") for p in plans if p.get("popup_message")), None) or pp["body"]
-    await db.membership_popup_views.update_one({"tenant_id": tid, "customer_id": cust["id"]},
-                                               {"$set": {"shown_at": now_iso(), "last_plan_code": newest}, "$inc": {"count": 1}}, upsert=True)
     min_fee = min(mc.list_fee(p) for p in plans)
-    return {"show": True, "title": pp["title"], "body": body.replace("{min_fee}", f"{min_fee:g}"), "min_fee": min_fee,
+    return {"show": True, "plan_code": newest, "title": pp["title"], "body": body.replace("{min_fee}", f"{min_fee:g}"), "min_fee": min_fee,
             "plan_id": plans[0]["id"], "image_url": plans[0].get("banner_url") or plans[0].get("image_url")}
+
+
+class SeenIn(BaseModel):
+    plan_code: str = Field("", max_length=60)
+
+
+@router.post("/me/membership/popup/seen")
+async def popup_seen(body: SeenIn, cust: dict = Depends(get_current_customer)):
+    await db.membership_popup_views.update_one({"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+                                               {"$set": {"shown_at": now_iso(), "last_plan_code": body.plan_code}, "$inc": {"count": 1}}, upsert=True)
+    return {"ok": True}
 
 
 @router.post("/me/membership/popup/dismiss")

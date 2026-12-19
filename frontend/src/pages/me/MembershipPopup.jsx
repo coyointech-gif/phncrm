@@ -18,6 +18,7 @@ export default function MembershipPopup() {
     }).catch(() => {}), 2500);
     return () => { clearTimeout(t); clearInterval(iv); };
   }, []);
+  useEffect(() => { if (p) custApi.post("/me/membership/popup/seen", { plan_code: p.plan_code || "" }).catch(() => {}); }, [p]);
   if (!p) return null;
   const close = () => { custApi.post("/me/membership/popup/dismiss").catch(() => {}); setP(null); };
   return (

@@ -81,7 +81,7 @@ const Members = () => {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const load = () => api.get("/membership/members", { params: { q: q || undefined, status: status || undefined } }).then((r) => setD(r.data)).catch((e) => toast.error(formatApiError(e)));
-  useEffect(() => { load(); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(load, 300); return () => clearTimeout(t); }, [status, q]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="rounded-xl border border-[#E3EAE5] bg-white" data-testid="membership-members">
       <div className="p-3 flex gap-2 border-b">

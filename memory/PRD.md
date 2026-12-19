@@ -14130,3 +14130,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Customer relationship_manager_id is read if present (no UI to set it yet) else default RM from Notification Centre.
 - Backlog: WhatsApp/SMS channels, RM field on customer form, OS-level custom push sounds.
 - 2026-12-19: Star Ratings page — "Star rating when collection is delayed" on/off + time (default 14:00), stored in wc_notify_config (delay_rating_enabled/hour); GET/PUT /workforce/staff-ratings/settings; rating + care endpoints gated by _delay_rating_open.
+
+## Dec 2026 — Rescigo Happiness Club (Membership & Subscriptions) — DONE (iter 364/365 tested)
+- Backend: membership_core.py, membership_routes.py, membership_schedule.py (Mongo; plans w/ versioned snapshots, targeting by waste/area/type/include/exclude + override, benefits, admin actions assign/complimentary/change/renew/extend/special_price/record_payment/suspend/resume/cancel/redeem/override with audit history, dashboard + CSV/XLSX export, settings incl. popup + notifications, member collection schedules w/ idempotent SR creation, Razorpay orders + AutoPay subscriptions, webhook delegated from payment_routes.py, /me endpoints join/verify/upgrade/renew/autopay/cancel, popup + /popup/seen + dismiss).
+- Frontend: /pricing/membership (MembershipAdmin: Dashboard, Plans, Members, Payments, Schedules, Settings), Collection Schedule tab "Subscription Customers", Customer Details redesign (CustomerHero + ActionCentre + Membership tab), /me/membership, MembershipPopup, profile strip. Green/gold only on membership screens. Rescigo mark (/brand/pwa-192.png) on staff login + sidebar.
+- Tests: backend/tests/test_membership_happiness_club.py, test_membership_iter365_fixes.py (26/26).
+- NOTE: Razorpay is on LIVE keys in preview — test joins create real gateway orders (never paid).
+- Backlog: shadcn date pickers on membership dashboard, styled confirm dialog for cancel, "undo cancel / resume renewal" for customers, membership plan banner upload via object storage.
