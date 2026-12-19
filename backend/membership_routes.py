@@ -2,6 +2,7 @@
 import asyncio
 import csv
 import io
+import re
 from datetime import datetime, timedelta, timezone
 from typing import List, Literal, Optional
 
@@ -224,12 +225,13 @@ async def put_settings(body: dict, user: dict = Depends(SUPER)):
 @router.get("/membership/members")
 async def members(status: Optional[str] = None, plan_id: Optional[str] = None, q: Optional[str] = None,
                   page: int = Query(1, ge=1), user: dict = Depends(OFFICE)):
-    f = {"tenant_id": user["tenant_id"]}
+    f = {"tenant_id": user["tenant_id"], "note": {"$ne": "replaced before payment"}}
     if status:
         f["status"] = {"$in": status.split(",")}
     if plan_id:
         f["plan_id"] = plan_id
     if q:
+        q = re.escape(q.strip())
         f["$or"] = [{"customer_name": {"$regex": q, "$options": "i"}}, {"member_no": {"$regex": q, "$options": "i"}},
                     {"customer_phone": {"$regex": q}}]
     total = await db.customer_memberships.count_documents(f)
@@ -324,7 +326,8 @@ async def admin_action(cid: str, body: AdminAction, user: dict = Depends(SUPER))
         _need(p["status"] in ("active", "paused"), "Only active plans can be assigned")
         await _capacity_ok(tid, p)
         if live:
-            await db.customer_memberships.update_one({"id": live["id"]}, {"$set": {"status": "cancelled", "cancelled_at": now_iso()}})
+            await _cancel_autopay(live)
+            await db.customer_memberships.update_one({"id": live["id"]}, {"$set": {"status": "cancelled", "cancelled_at": now_iso(), "note": "replaced before payment"}})
         fee = 0.0 if a == "complimentary" else (body.fee if body.fee is not None else mc.list_fee(p))
         m = await _new_membership(tid, c, p, fee, "complimentary" if a == "complimentary" else ("offline" if body.method else "manual"), user)
         await mc.log_hist(m, a, user, note, fee=fee)
@@ -427,7 +430,8 @@ async def dashboard(start: Optional[str] = None, end: Optional[str] = None, plan
     mf = {"tenant_id": tid, **({"plan_id": plan_id} if plan_id else {}), **({"ward_id": ward_id} if ward_id else {}),
           **({"zone_id": zone_id} if zone_id else {}), **({"payment_method": method} if method else {})}
     by_status = {r["_id"]: r["n"] async for r in db.customer_memberships.aggregate([{"$match": mf}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}])}
-    pf = {"tenant_id": tid, "created_at": {"$gte": start, "$lte": end + "T23:59:59"}, **({"plan_id": plan_id} if plan_id else {})}
+    pf = {"tenant_id": tid, "created_at": {"$gte": start, "$lte": end + "T23:59:59"}, **({"plan_id": plan_id} if plan_id else {}),
+          **({"method": ({"$nin": ["razorpay", "razorpay_autopay", "complimentary"]} if method == "offline" else method)} if method else {})}
     pays = await db.membership_payments.find(pf, {"_id": 0}).to_list(20000)
     paid = [p for p in pays if p["status"] == "paid"]
     auto = [p for p in pays if p["method"] == "razorpay_autopay"]
@@ -576,6 +580,7 @@ async def schedule_customers(plan_id: Optional[str] = None, q: Optional[str] = N
     tid = user["tenant_id"]
     f = {"tenant_id": tid, "status": {"$in": list(mc.LIVE)}, **({"plan_id": plan_id} if plan_id else {})}
     if q:
+        q = re.escape(q.strip())
         f["$or"] = [{"customer_name": {"$regex": q, "$options": "i"}}, {"customer_phone": {"$regex": q}}, {"member_no": {"$regex": q, "$options": "i"}}]
     mems = await db.customer_memberships.find(f, {"_id": 0, "history": 0}).to_list(5000)
     cust = {c["id"]: c async for c in db.customers.find({"id": {"$in": [m["customer_id"] for m in mems]}},
@@ -842,7 +847,8 @@ async def join(body: JoinIn, cust: dict = Depends(get_current_customer)):
     _need(not live or live["status"] == "pending_payment", "You already have a membership — use Upgrade instead")
     _need(p.get("autopay_enabled" if body.method == "autopay" else "manual_enabled", True), "This payment option isn't available for this plan")
     await _capacity_ok(tid, p)
-    if live and (live["plan_id"] != p["id"] or live.get("payment_method") != body.method):
+    if live and (live["plan_id"] != p["id"] or live.get("payment_method") != ("razorpay_autopay" if body.method == "autopay" else "razorpay")):
+        await _cancel_autopay(live)
         await db.customer_memberships.update_one({"id": live["id"]}, {"$set": {"status": "cancelled", "cancelled_at": now_iso(), "note": "replaced before payment"}})
         live = None
     m = live or await _new_membership(tid, full, p, mc.list_fee(p), "razorpay_autopay" if body.method == "autopay" else "razorpay",
@@ -938,6 +944,7 @@ async def renew(cust: dict = Depends(get_current_customer)):
     _need(s["manual_renew_enabled"], "Manual renewal is switched off")
     live = await mc.live_membership(tid, cust["id"])
     _need(live and live["status"] in mc.ACTIVE, "No active membership to renew")
+    _need(not live.get("cancel_at_period_end"), "This membership is set to end at expiry")
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
     return {"mode": "order", "membership_id": live["id"], **await _order(live, full, float(live["fee"]), "renew")}
 
@@ -954,6 +961,7 @@ async def autopay(body: AutoPayIn, cust: dict = Depends(get_current_customer)):
         await _cancel_autopay(live)
         await mc.log_hist(live, "autopay_cancelled", {"id": cust["id"], "name": cust.get("name")})
         return {"ok": True}
+    _need(not live.get("cancel_at_period_end"), "This membership is set to end at expiry")
     _need((live.get("autopay") or {}).get("status") not in ("authenticated", "active"), "AutoPay is already on")
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
     return {"mode": "autopay", "membership_id": live["id"], **await _start_autopay(live, full, first_now=False)}

@@ -4,6 +4,7 @@ import { Plus, Trash, PencilSimple, Users, Crown } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Switch } from "../../components/ui/switch";
 import { api, formatApiError } from "../../lib/api";
+import CustomerPicker from "../../components/membership/CustomerPicker";
 import { HC, inr, inp, StatusPill, BENEFIT_KINDS, benefitText } from "../../components/membership/hc";
 
 const EMPTY = { name: "", short_desc: "", description: "", fee: 99, discounted_fee: null, duration_days: null, capacity: null, terms: "", tier: 1,
@@ -25,7 +26,6 @@ const Chips = ({ items, value, onChange, testid }) => (
 );
 
 const Sec = ({ title, children }) => <section className="rounded-xl border border-[#E3EAE5] p-4 space-y-3"><div className="font-heading text-[#0A4D31]">{title}</div>{children}</section>;
-const ids = (s) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 
 const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
   const [f, setF] = useState(() => ({ ...EMPTY, ...plan, targeting: { ...EMPTY.targeting, ...(plan?.targeting || {}) } }));
@@ -94,9 +94,9 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
                 {t.customer_kind !== "all" && <label className="text-xs">New = joined within <input type="number" value={t.new_within_days} onChange={(e) => setT("new_within_days", Number(e.target.value))} className="w-16 h-8 border rounded px-1" /> days</label>}
                 <label className="inline-flex items-center gap-2 text-xs"><Switch checked={t.only_selected} onCheckedChange={(v) => setT("only_selected", v)} data-testid="target-only-selected" />Only the selected customers</label>
               </div>
-              <input className={inp} placeholder="Selected customer IDs (comma separated)" value={t.include_customer_ids.join(", ")} onChange={(e) => setT("include_customer_ids", ids(e.target.value))} data-testid="target-include" />
+              <CustomerPicker value={t.include_customer_ids} onChange={(v) => setT("include_customer_ids", v)} placeholder="Add selected customers — search name or phone" testid="target-include" />
             </>}
-            <input className={inp} placeholder="Exclude customer IDs (comma separated)" value={t.exclude_customer_ids.join(", ")} onChange={(e) => setT("exclude_customer_ids", ids(e.target.value))} data-testid="target-exclude" />
+            <CustomerPicker value={t.exclude_customer_ids} onChange={(v) => setT("exclude_customer_ids", v)} placeholder="Exclude customers — search name or phone" testid="target-exclude" />
             <input className={inp} placeholder="Popup message for this plan (optional)" value={f.popup_message || ""} onChange={(e) => set("popup_message", e.target.value)} data-testid="plan-popup-msg" />
           </Sec>
           <Sec title="Included services & packages">
@@ -163,7 +163,7 @@ export default function PlanManager() {
               <div className="flex flex-wrap gap-1.5 pt-1">
                 <button onClick={() => setEdit(p)} className="h-8 px-3 rounded-md border text-xs inline-flex items-center gap-1" data-testid={`plan-edit-${p.id}`}><PencilSimple size={12} />Edit</button>
                 <button onClick={() => preview(p)} className="h-8 px-3 rounded-md border text-xs" data-testid={`plan-preview-${p.id}`}>Who's eligible</button>
-                {p.status !== "active" && <button onClick={() => status(p, "active")} className="h-8 px-3 rounded-md text-xs text-white" style={{ background: HC.green }} data-testid={`plan-publish-${p.id}`}>Publish</button>}
+                {!["active", "archived"].includes(p.status) && <button onClick={() => status(p, "active")} className="h-8 px-3 rounded-md text-xs text-white" style={{ background: HC.green }} data-testid={`plan-publish-${p.id}`}>Publish</button>}
                 {p.status === "active" && <button onClick={() => status(p, "paused")} className="h-8 px-3 rounded-md border text-xs" data-testid={`plan-pause-${p.id}`}>Pause</button>}
                 {p.status !== "archived" && <button onClick={() => status(p, "archived")} className="h-8 px-3 rounded-md border text-xs text-[#8A8780]" data-testid={`plan-archive-${p.id}`}>Archive</button>}
               </div>

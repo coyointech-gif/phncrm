@@ -9,8 +9,14 @@ export default function MembershipPopup() {
   const [p, setP] = useState(null);
   const nav = useNavigate();
   useEffect(() => {
-    const t = setTimeout(() => custApi.get("/me/membership/popup").then((r) => r.data?.show && setP(r.data)).catch(() => {}), 2500);
-    return () => clearTimeout(t);
+    let iv;
+    const busy = () => document.querySelector('[data-testid="me-loc-prompt"],[data-testid="me-payment-popup"],[role="dialog"]');
+    const t = setTimeout(() => custApi.get("/me/membership/popup").then((r) => {
+      if (!r.data?.show) return;
+      if (!busy()) return setP(r.data);
+      iv = setInterval(() => { if (!busy()) { clearInterval(iv); setP(r.data); } }, 1500);
+    }).catch(() => {}), 2500);
+    return () => { clearTimeout(t); clearInterval(iv); };
   }, []);
   if (!p) return null;
   const close = () => { custApi.post("/me/membership/popup/dismiss").catch(() => {}); setP(null); };

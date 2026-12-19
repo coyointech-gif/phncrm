@@ -88,8 +88,8 @@ const MyMembership = ({ m, d, reload }) => {
       </div>
       {m.status === "pending_payment" && <div className="rounded-2xl p-3 text-sm" style={{ background: HC.goldSoft, color: "#6B5200" }} data-testid="hc-pending">Your membership is waiting for payment. Choose a plan below to complete it.</div>}
       <div className="flex flex-wrap gap-2">
-        {d.policy.manual_renew_enabled && m.status !== "pending_payment" && !apOn && <button onClick={renew} disabled={!!busy} className="h-11 px-4 rounded-full font-bold text-white inline-flex items-center gap-1.5" style={{ background: HC.green }} data-testid="hc-renew"><ArrowsClockwise size={16} />{busy === "renew" ? "…" : "Renew now"}</button>}
-        {d.policy.auto_renew_enabled && m.status !== "pending_payment" && (apOn
+        {d.policy.manual_renew_enabled && m.status !== "pending_payment" && !apOn && !m.cancel_at_period_end && <button onClick={renew} disabled={!!busy} className="h-11 px-4 rounded-full font-bold text-white inline-flex items-center gap-1.5" style={{ background: HC.green }} data-testid="hc-renew"><ArrowsClockwise size={16} />{busy === "renew" ? "…" : "Renew now"}</button>}
+        {d.policy.auto_renew_enabled && m.status !== "pending_payment" && (apOn || !m.cancel_at_period_end) && (apOn
           ? <button onClick={() => autopay("cancel")} disabled={!!busy} className="h-11 px-4 rounded-full border font-semibold" data-testid="hc-autopay-off">Turn off AutoPay</button>
           : <button onClick={() => autopay("setup")} disabled={!!busy} className="h-11 px-4 rounded-full font-bold" style={{ background: HC.gold, color: HC.deep }} data-testid="hc-autopay-on">Turn on AutoPay</button>)}
         {!m.cancel_at_period_end && <button onClick={cancel} disabled={!!busy} className="h-11 px-4 rounded-full border border-[#F3C7C7] text-[#B4141F] font-semibold" data-testid="hc-cancel">Cancel membership</button>}

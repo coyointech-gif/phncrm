@@ -158,11 +158,11 @@ export default function CustomerDetail() {
               {specialDates.slice(0, 3).map(r => (
                 <div key={r.id} className="text-sm" data-testid={`cd-scd-${r.id}`}><span className="font-medium">{r.title}</span><span className="ml-1 text-[#2D5A27] font-mono">→ {r.dates[0]}</span></div>))}
             </div>)}
-          <div className="rounded-2xl border border-[#E3E6EE] bg-white p-5 empty:hidden" data-testid="cd-verify-panel">
+          <div className="rounded-2xl border border-[#E3E6EE] bg-white p-5 space-y-4 empty:hidden" data-testid="cd-verify-panel">
           {/* Iter 86 — verification-audit strip: who approved / rejected and when.
               Uses fields already stamped by POST /customers/{id}/verify. */}
           {(c.approved_by_name || c.rejected_by_name) && (
-            <div className="mt-6 pt-6 border-t border-[#E5E2D9]" data-testid="verify-audit-strip">
+            <div className="space-y-2" data-testid="verify-audit-strip">
               {c.approved_by_name && (
                 <div className="rounded-md bg-[#F0F7EE] border border-[#D4E0D1] px-3 py-2 text-xs text-[#1A3317] flex items-start gap-2">
                   <CheckCircle size={14} weight="fill" className="mt-0.5 shrink-0 text-[#2D5A27]"/>
@@ -207,7 +207,7 @@ export default function CustomerDetail() {
           )}
 
           {(c.status === "pending" || c.status === "pending_verification") && (
-            <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2">
+            <div className="space-y-2">
               <button data-testid="detail-approve" onClick={() => verify("approved")}
                       className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <CheckCircle size={14} weight="bold"/>Approve
@@ -224,7 +224,7 @@ export default function CustomerDetail() {
               staff already rejected — needed when the rejection was a
               mistake or the underlying issue has been fixed. */}
           {c.status === "rejected" && user?.role === "superadmin" && (
-            <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2"
+            <div className="space-y-2"
                  data-testid="detail-override-block">
               <div className="text-[11px] uppercase tracking-[0.14em] text-[#7A2E18] font-semibold">
                 Superadmin override

@@ -237,9 +237,9 @@ async def notify(tid: str, m_or_cust: dict, key: str, **v):
     if not ev or not ev["enabled"] or not cid:
         return
     snap = m_or_cust.get("plan_snapshot") or {}
-    vals = _Safe(plan=snap.get("name") or v.get("plan", "Happiness Club"), member_no=m_or_cust.get("member_no", ""),
-                 expiry=_d(m_or_cust.get("expiry_at")), renewal=_d(m_or_cust.get("next_renewal_at")),
-                 amount=v.get("amount", m_or_cust.get("fee", "")), **v)
+    vals = _Safe(**{**v, "plan": snap.get("name") or v.get("plan", "Happiness Club"), "member_no": m_or_cust.get("member_no", ""),
+                    "expiry": _d(m_or_cust.get("expiry_at")), "renewal": _d(m_or_cust.get("next_renewal_at")),
+                    "amount": v.get("amount", m_or_cust.get("fee", ""))})
     title, body = ev["title"].format_map(vals), ev["body"].format_map(vals)
     try:
         await notify_customer(tenant_id=tid, customer_id=cid, event="membership_update",

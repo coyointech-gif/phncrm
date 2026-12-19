@@ -359,18 +359,18 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
               <MapPin size={12} /> GPS Location (click map to pick)
             </div>
             <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
-              <MapContainer center={[form.latitude, form.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
+              <MapContainer center={[Number(form.latitude) || 10.0, Number(form.longitude) || 76.3]} zoom={12} style={{ height: "100%", width: "100%" }}>
                 <TileLayer url={LIGHT_TILES} attribution='&copy; OSM' />
                 <Click onPick={(lat, lng) => setForm(f => ({ ...f, latitude: lat, longitude: lng }))} />
                 <Recenter lat={form.latitude} lng={form.longitude} />
-                <Marker position={[form.latitude, form.longitude]} />
+                {Number(form.latitude) && Number(form.longitude) ? <Marker position={[Number(form.latitude), Number(form.longitude)]} /> : null}
               </MapContainer>
             </div>
             <div className="flex items-center gap-2 mt-2">
-              <input type="number" step="any" required value={form.latitude}
+              <input type="number" step="any" required value={form.latitude ?? ""}
                      onChange={(e) => setForm(f => ({ ...f, latitude: e.target.value }))}
                      className="h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm flex-1" />
-              <input type="number" step="any" required value={form.longitude}
+              <input type="number" step="any" required value={form.longitude ?? ""}
                      onChange={(e) => setForm(f => ({ ...f, longitude: e.target.value }))}
                      className="h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm flex-1" />
               <button type="button" onClick={useGps} disabled={gpsBusy}

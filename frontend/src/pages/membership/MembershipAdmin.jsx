@@ -4,10 +4,12 @@ import { toast } from "sonner";
 import { Crown, UsersThree, CurrencyInr, ArrowsClockwise, Warning, ChartPieSlice, DownloadSimple, Gift, Truck } from "@phosphor-icons/react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
-import { HC, inr, dmy, inp, StatusPill } from "../../components/membership/hc";
+import { HC, inr, dmy, StatusPill } from "../../components/membership/hc";
 import PlanManager from "./PlanManager";
 import MembershipSettings from "./MembershipSettings";
 import MemberSchedules from "./MemberSchedules";
+
+const inp = "h-10 px-3 rounded-lg border border-[#DCE3DE] text-sm bg-white focus:outline-none focus:border-[#0E6B43]";
 
 const download = async (kind, fmt) => {
   try {
@@ -27,7 +29,7 @@ const Dashboard = () => {
   const [d, setD] = useState(null);
   const [f, setF] = useState({ start: "", end: "", plan_id: "", method: "" });
   const [plans, setPlans] = useState([]);
-  useEffect(() => { api.get("/membership/plans").then((r) => setPlans(r.data)).catch(() => {}); }, []);
+  useEffect(() => { api.get("/membership/plans").then((r) => setPlans(r.data.filter((p) => p.status !== "archived"))).catch(() => {}); }, []);
   useEffect(() => {
     api.get("/membership/dashboard", { params: Object.fromEntries(Object.entries(f).filter(([, v]) => v)) }).then((r) => setD(r.data)).catch((e) => toast.error(formatApiError(e)));
   }, [f]);

@@ -103,7 +103,11 @@ const Alert = ({ icon: I, tone, title, sub, onClick, testid }) => (
 /** Right-rail action centre: what needs attention for this customer right now. */
 export const ActionCentre = ({ c, data, setTab, children }) => {
   const [mem, setMem] = useState(null);
-  useEffect(() => { api.get(`/membership/customers/${c.id}`).then((r) => setMem(r.data.live)).catch(() => {}); }, [c.id]);
+  useEffect(() => {
+    const f = () => api.get(`/membership/customers/${c.id}`).then((r) => setMem(r.data.live)).catch(() => {});
+    f(); window.addEventListener("hc-membership-changed", f);
+    return () => window.removeEventListener("hc-membership-changed", f);
+  }, [c.id]);
   const due = data.payments?.total_due || 0;
   const pend = data.services?.counts?.pending || 0;
   const openT = (data.complaints || []).filter((t) => !["closed", "resolved"].includes((t.status || "").toLowerCase())).length;

@@ -27,10 +27,10 @@ export default function CustomerMembership({ customerId }) {
     const body = { action: act, ...f };
     ["fee", "amount", "days"].forEach((k) => { if (body[k] === "" || body[k] == null) delete body[k]; else body[k] = Number(body[k]); });
     if (act === "override") body.allow = f.allow === "" || f.allow == null ? null : f.allow === "yes";
-    try { await api.post(`/membership/customers/${customerId}/action`, body); toast.success(`${ACTIONS[act]} — done`); setAct(""); setF({}); load(); }
+    try { await api.post(`/membership/customers/${customerId}/action`, body); toast.success(`${ACTIONS[act]} — done`); setAct(""); setF({}); load(); window.dispatchEvent(new Event("hc-membership-changed")); }
     catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
-  const plansFor = act === "override" ? d.plans : d.plans.filter((p) => p.eligible && p.status === "active");
+  const plansFor = act === "override" ? d.plans : d.plans.filter((p) => p.status === "active");
   const needPlan = ["assign", "complimentary", "change", "override"].includes(act);
   return (
     <section className="rounded-2xl border border-[#D9E9DF] bg-white p-5" data-testid="customer-membership">
