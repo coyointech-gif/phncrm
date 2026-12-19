@@ -9,6 +9,7 @@ export default function MembershipPopup() {
   const [p, setP] = useState(null);
   const nav = useNavigate();
   useEffect(() => {
+    if (window.location.pathname.startsWith("/me/membership")) return undefined;
     let iv;
     const busy = () => document.querySelector('[data-testid="me-loc-prompt"],[data-testid="me-payment-popup"],[role="dialog"]');
     const t = setTimeout(() => custApi.get("/me/membership/popup").then((r) => {

@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Trash, PencilSimple, Users, Crown } from "@phosphor-icons/react";
+import { Plus, Trash, PencilSimple, Users, Eye, EyeSlash, Power } from "@phosphor-icons/react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Switch } from "../../components/ui/switch";
 import { api, formatApiError } from "../../lib/api";
 import CustomerPicker from "../../components/membership/CustomerPicker";
-import { HC, inr, inp, StatusPill, BENEFIT_KINDS, benefitText } from "../../components/membership/hc";
+import { AreaPicker } from "../../components/booking/AreaPicker";
+import { locationsRes } from "../../lib/locations";
+import { HC, inr, inp, BENEFIT_KINDS, BENEFIT_ICONS, benefitIcon, PlanArt } from "../../components/membership/hc";
 
 const EMPTY = { name: "", short_desc: "", description: "", fee: 99, discounted_fee: null, duration_days: null, capacity: null, terms: "", tier: 1,
   image_url: "", banner_url: "", autopay_enabled: true, manual_enabled: true, popup_message: "",
-  targeting: { mode: "all", waste_type_ids: [], waste_match: "any", ward_ids: [], zone_ids: [], lsgd_ids: [], district_ids: [], customer_types: [],
+  tagline: "", card_label: "", coverage: "", badge: "", theme: "green", transferable: false, highlights: [],
+  targeting: { mode: "all", waste_type_ids: [], waste_match: "any", ward_ids: [], zone_ids: [], lsgd_ids: [], district_ids: [], state_ids: [], customer_types: [],
     package_ids: [], customer_kind: "all", new_within_days: 30, include_customer_ids: [], exclude_customer_ids: [], only_selected: false },
   services: [], benefits: [] };
 
@@ -27,7 +30,36 @@ const Chips = ({ items, value, onChange, testid }) => (
 
 const Sec = ({ title, children }) => <section className="rounded-xl border border-[#E3EAE5] p-4 space-y-3"><div className="font-heading text-[#0A4D31]">{title}</div>{children}</section>;
 
-const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
+const BenefitRow = ({ b, i, services, onChange, onRemove }) => {
+  const up = (k, v) => onChange({ ...b, [k]: v });
+  const Icon = benefitIcon(b);
+  const needsValue = ["percent", "fixed", "member_price"].includes(b.kind);
+  return (
+    <div className="rounded-xl border border-[#E3EAE5] p-3 space-y-2" data-testid={`benefit-row-${i}`}>
+      <div className="grid grid-cols-[44px_170px_1fr_32px] gap-2 items-center">
+        <span className="w-11 h-10 rounded-lg grid place-items-center" style={{ background: HC.soft, color: HC.deep }}><Icon size={20} /></span>
+        <select value={b.kind} onChange={(e) => up("kind", e.target.value)} className={inp} data-testid={`benefit-kind-${i}`}>
+          {Object.entries(BENEFIT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <input className={inp} placeholder={b.kind === "custom" ? "Benefit title, e.g. Birthday Celebration Privileges" : "Label shown to customers"} value={b.label}
+          onChange={(e) => up("label", e.target.value)} data-testid={`benefit-label-${i}`} />
+        <button type="button" onClick={onRemove} className="text-[#B4141F]" data-testid={`benefit-remove-${i}`}><Trash size={16} /></button>
+      </div>
+      <textarea rows={2} className={`${inp} h-auto py-2 ${b.kind === "custom" && !(b.description || "").trim() ? "border-[#C9A227]" : ""}`}
+        placeholder={b.kind === "custom" ? "Describe this benefit (required), e.g. Access to celebration equipment, karaoke & party setup" : "Short description shown on the plan details (optional)"}
+        value={b.description || ""} onChange={(e) => up("description", e.target.value)} data-testid={`benefit-desc-${i}`} />
+      <div className="flex flex-wrap gap-2 items-center">
+        <select value={b.icon || ""} onChange={(e) => up("icon", e.target.value || null)} className={`${inp} w-36`} data-testid={`benefit-icon-${i}`}>
+          <option value="">Auto icon</option>{Object.keys(BENEFIT_ICONS).map((k) => <option key={k} value={k}>{k}</option>)}</select>
+        {needsValue && <input className={`${inp} w-28`} type="number" placeholder="Value" value={b.value ?? ""} onChange={(e) => up("value", e.target.value)} data-testid={`benefit-value-${i}`} />}
+        <input className={`${inp} w-28`} type="number" placeholder="Uses / month" value={b.monthly_limit ?? ""} onChange={(e) => up("monthly_limit", e.target.value)} data-testid={`benefit-limit-${i}`} />
+        {b.kind !== "custom" && <select value={b.item_ref || ""} onChange={(e) => up("item_ref", e.target.value || null)} className={`${inp} w-56`} data-testid={`benefit-item-${i}`}>
+          <option value="">Any included service</option>{services.map((s) => <option key={s.ref_id} value={s.ref_id}>{s.name}</option>)}</select>}
+      </div>
+    </div>
+  );
+};
+
+const PlanDialog = ({ plan, cat, area, onClose, onSaved }) => {
   const [f, setF] = useState(() => ({ ...EMPTY, ...plan, targeting: { ...EMPTY.targeting, ...(plan?.targeting || {}) } }));
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -41,9 +73,10 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
   const save = async () => {
     setBusy(true);
     const body = { ...f, fee: Number(f.fee), discounted_fee: f.discounted_fee === "" || f.discounted_fee == null ? null : Number(f.discounted_fee),
+      highlights: (f.highlights || []).map((x) => x.trim()).filter(Boolean),
       duration_days: f.duration_days ? Number(f.duration_days) : null, capacity: f.capacity ? Number(f.capacity) : null, tier: Number(f.tier) || 1,
       benefits: f.benefits.map((b) => ({ ...b, value: b.value === "" || b.value == null ? null : Number(b.value), monthly_limit: b.monthly_limit ? Number(b.monthly_limit) : null })) };
-    ["id", "tenant_id", "code", "status", "created_at", "created_by", "updated_at", "updated_by", "version", "active_members", "published_at"].forEach((k) => delete body[k]);
+    ["id", "tenant_id", "code", "status", "published", "created_at", "created_by", "updated_at", "updated_by", "version", "active_members", "published_at"].forEach((k) => delete body[k]);
     try { const r = plan?.id ? await api.put(`/membership/plans/${plan.id}`, body) : await api.post("/membership/plans", body); toast.success("Plan saved"); onSaved(r.data); }
     catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
@@ -64,6 +97,22 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
               <input className={inp} placeholder="Logo / image URL" value={f.image_url || ""} onChange={(e) => set("image_url", e.target.value)} data-testid="plan-image" />
               <input className={`${inp} sm:col-span-2`} placeholder="Banner URL" value={f.banner_url || ""} onChange={(e) => set("banner_url", e.target.value)} data-testid="plan-banner" />
             </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <input className={inp} placeholder='Tagline, e.g. "For your entire family"' value={f.tagline || ""} onChange={(e) => set("tagline", e.target.value)} data-testid="plan-tagline" />
+              <input className={inp} placeholder='Card label, e.g. "FAMILY"' maxLength={20} value={f.card_label || ""} onChange={(e) => set("card_label", e.target.value)} data-testid="plan-card-label" />
+              <input className={inp} placeholder='Coverage, e.g. "2 Adults + 2 Children"' value={f.coverage || ""} onChange={(e) => set("coverage", e.target.value)} data-testid="plan-coverage" />
+              <input className={inp} placeholder='Badge, e.g. "Most Popular" (optional)' value={f.badge || ""} onChange={(e) => set("badge", e.target.value)} data-testid="plan-badge" />
+              <input className={`${inp} sm:col-span-2`} placeholder="Plan highlights, comma separated (max 6), e.g. For the entire family, Exclusive member offers" value={(f.highlights || []).join(", ")}
+                onChange={(e) => set("highlights", e.target.value.split(",").map((x) => x.trimStart()).slice(0, 6))} data-testid="plan-highlights" />
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <span className="text-xs text-[#5C5A55]">Card style</span>
+              {[["green", "Emerald"], ["gold", "Gold"]].map(([k, l]) => (
+                <button type="button" key={k} onClick={() => set("theme", k)} data-testid={`plan-theme-${k}`}
+                  className={`h-9 px-4 rounded-full text-sm font-semibold border-2 ${f.theme === k ? "border-[#0E6B43]" : "border-transparent"}`}
+                  style={{ background: k === "gold" ? HC.goldSoft : "#E8F5EE", color: HC.deep }}>{l}</button>))}
+              <label className="inline-flex items-center gap-2"><Switch checked={!!f.transferable} onCheckedChange={(v) => set("transferable", v)} data-testid="plan-transferable" />Transferable</label>
+            </div>
             <textarea rows={3} className={`${inp} h-auto py-2`} placeholder="Detailed description" value={f.description || ""} onChange={(e) => set("description", e.target.value)} data-testid="plan-desc" />
             <textarea rows={3} className={`${inp} h-auto py-2`} placeholder="Terms and conditions" value={f.terms || ""} onChange={(e) => set("terms", e.target.value)} data-testid="plan-terms" />
             <div className="flex flex-wrap gap-5 text-sm">
@@ -82,9 +131,8 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
                 <select value={t.waste_match} onChange={(e) => setT("waste_match", e.target.value)} className="ml-2 h-7 border rounded text-xs" data-testid="target-waste-match">
                   <option value="any">matches any</option><option value="all">has all</option></select></div>
               <Chips items={cat.waste_types} value={t.waste_type_ids} onChange={(v) => setT("waste_type_ids", v)} testid="target-waste" />
+              <AreaPicker value={t} onChange={(v) => setF((x) => ({ ...x, targeting: { ...x.targeting, ...v } }))} locations={area.locations} zones={area.zones} />
               <div className="grid sm:grid-cols-2 gap-3 text-xs font-semibold text-[#5C5A55]">
-                <div>Wards<Chips items={cat.wards} value={t.ward_ids} onChange={(v) => setT("ward_ids", v)} testid="target-wards" /></div>
-                <div>Health zones<Chips items={cat.zones} value={t.zone_ids} onChange={(v) => setT("zone_ids", v)} testid="target-zones" /></div>
                 <div>Existing package<Chips items={cat.packages} value={t.package_ids} onChange={(v) => setT("package_ids", v)} testid="target-packages" /></div>
                 <div>Customer type<Chips items={["residential", "commercial", "institution", "clinic"].map((x) => ({ id: x, name: x }))} value={t.customer_types} onChange={(v) => setT("customer_types", v)} testid="target-types" /></div>
               </div>
@@ -109,17 +157,8 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
           </Sec>
           <Sec title="Membership benefits">
             <p className="text-xs text-[#6B6A66]">Optional — a plan can go live with membership access only. Nothing is free unless you add it here.</p>
-            {f.benefits.map((b, i) => (
-              <div key={b.id || i} className="grid grid-cols-[150px_1fr_90px_90px_150px_32px] gap-2 items-center" data-testid={`benefit-row-${i}`}>
-                <select value={b.kind} onChange={(e) => set("benefits", f.benefits.map((x, j) => j === i ? { ...x, kind: e.target.value } : x))} className={inp}>
-                  {Object.entries(BENEFIT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-                <input className={inp} placeholder="Label shown to customers" value={b.label} onChange={(e) => set("benefits", f.benefits.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} data-testid={`benefit-label-${i}`} />
-                <input className={inp} type="number" placeholder="Value" value={b.value ?? ""} onChange={(e) => set("benefits", f.benefits.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} data-testid={`benefit-value-${i}`} />
-                <input className={inp} type="number" placeholder="/month" value={b.monthly_limit ?? ""} onChange={(e) => set("benefits", f.benefits.map((x, j) => j === i ? { ...x, monthly_limit: e.target.value } : x))} />
-                <select value={b.item_ref || ""} onChange={(e) => set("benefits", f.benefits.map((x, j) => j === i ? { ...x, item_ref: e.target.value || null } : x))} className={inp}>
-                  <option value="">Any included service</option>{f.services.map((s) => <option key={s.ref_id} value={s.ref_id}>{s.name}</option>)}</select>
-                <button type="button" onClick={() => set("benefits", f.benefits.filter((_, j) => j !== i))} className="text-[#B4141F]"><Trash size={16} /></button>
-              </div>))}
+            {f.benefits.map((b, i) => <BenefitRow key={b.id || i} b={b} i={i} services={f.services}
+              onChange={(nb) => set("benefits", f.benefits.map((x, j) => (j === i ? nb : x)))} onRemove={() => set("benefits", f.benefits.filter((_, j) => j !== i))} />)}
             <button type="button" onClick={() => set("benefits", [...f.benefits, { kind: "percent", label: "", value: 10 }])} data-testid="benefit-add"
               className="h-9 px-3 rounded-lg border border-dashed border-[#0E6B43] text-[#0E6B43] text-sm inline-flex items-center gap-1"><Plus size={14} />Add benefit</button>
           </Sec>
@@ -133,44 +172,69 @@ const PlanDialog = ({ plan, cat, onClose, onSaved }) => {
   );
 };
 
+const PILL = {
+  live: ["Published", "bg-[#E8F5EE] text-[#0E6B43]"], hidden: ["Active · not published", "bg-[#FEF4DC] text-[#7A5A11]"],
+  paused: ["Inactive", "bg-[#EEF0F4] text-[#5C5A55]"], draft: ["Draft", "bg-[#EEF0F4] text-[#5C5A55]"], archived: ["Archived", "bg-[#F4F4F4] text-[#8A8780]"],
+};
+const stateOf = (p) => (p.status === "active" ? (p.published === false ? "hidden" : "live") : p.status);
+
+const PlanRow = ({ p, elig, onEdit, onPreview, onStatus }) => {
+  const st = stateOf(p);
+  const btn = "h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5";
+  return (
+    <div className="rounded-2xl border border-[#E3EAE5] bg-white p-4 flex flex-col md:flex-row gap-4" data-testid={`plan-card-${p.id}`}>
+      <PlanArt label={p.card_label || p.name} className="w-full md:w-56 shrink-0" />
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="font-heading text-xl text-[#0A4D31]">{p.name}</div>
+          <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${PILL[st][1]}`} data-testid={`plan-status-${p.id}`}>{PILL[st][0]}</span>
+          {p.badge && <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full" style={{ background: HC.goldSoft, color: "#6B5200" }}>{p.badge}</span>}
+          <span className="text-xs text-[#6B6A66] ml-auto">{p.code} · tier {p.tier} · v{p.version}</span>
+        </div>
+        <div className="text-sm text-[#3A3936]">{p.tagline || p.short_desc}</div>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <b className="text-lg" style={{ color: HC.green }}>{p.discounted_fee ? <><s className="text-[#8A8780] text-sm mr-1">{inr(p.fee)}</s>{inr(p.discounted_fee)}</> : inr(p.fee)}</b>
+          <span className="text-xs text-[#6B6A66] inline-flex items-center gap-1"><Users size={13} />{p.active_members} active members</span>
+          <span className="text-xs text-[#6B6A66]">{p.targeting?.mode === "all" ? "All customers" : "Targeted customers"} · {(p.benefits || []).length} benefits</span>
+        </div>
+        {elig && <div className="text-xs bg-[#E8F5EE] rounded p-2" data-testid={`plan-eligible-${p.id}`}>≈ {elig.approx_total} matching customers · e.g. {elig.sample.slice(0, 3).map((c) => c.name).join(", ") || "none"}</div>}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <button onClick={onEdit} className={btn} data-testid={`plan-edit-${p.id}`}><PencilSimple size={13} />Edit</button>
+          <button onClick={onPreview} className={btn} data-testid={`plan-preview-${p.id}`}><Users size={13} />Who's eligible</button>
+          {p.status !== "archived" && (p.status === "active"
+            ? <button onClick={() => onStatus({ status: "paused" })} className={btn} data-testid={`plan-inactive-${p.id}`}><Power size={13} />Make inactive</button>
+            : <button onClick={() => onStatus({ status: "active" })} className={btn} data-testid={`plan-active-${p.id}`}><Power size={13} />Make active</button>)}
+          {p.status !== "archived" && (st === "live"
+            ? <button onClick={() => onStatus({ published: false })} className={btn} data-testid={`plan-unpublish-${p.id}`}><EyeSlash size={13} />Unpublish</button>
+            : <button onClick={() => onStatus({ published: true })} className={`${btn} text-white border-transparent`} style={{ background: HC.green }} data-testid={`plan-publish-${p.id}`}><Eye size={13} />Publish</button>)}
+          {p.status !== "archived" && <button onClick={() => onStatus({ status: "archived" })} className={`${btn} text-[#8A8780]`} data-testid={`plan-archive-${p.id}`}>Archive</button>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export default function PlanManager() {
   const [plans, setPlans] = useState(null);
   const [cat, setCat] = useState(null);
   const [edit, setEdit] = useState(null);
   const [elig, setElig] = useState({});
+  const [area, setArea] = useState({ locations: [], zones: [] });
   const load = () => api.get("/membership/plans").then((r) => setPlans(r.data)).catch((e) => toast.error(formatApiError(e)));
-  useEffect(() => { load(); api.get("/membership/catalogue").then((r) => setCat(r.data)).catch(() => {}); }, []);
-  const status = (p, s) => api.post(`/membership/plans/${p.id}/status`, { status: s }).then(() => { toast.success(`Plan ${s}`); load(); }).catch((e) => toast.error(formatApiError(e)));
+  useEffect(() => { load(); api.get("/membership/catalogue").then((r) => setCat(r.data)).catch(() => {});
+    Promise.all([locationsRes(), api.get("/zones").catch(() => ({ data: [] }))]).then(([l, z]) => setArea({ locations: l.data, zones: z.data })); }, []);
+  const status = (p, body) => api.post(`/membership/plans/${p.id}/status`, body).then((r) => { toast.success(r.data.published ? "Plan is live for customers" : `Plan ${r.data.status === "paused" ? "inactive" : r.data.status}`); load(); }).catch((e) => toast.error(formatApiError(e)));
   const preview = (p) => api.get(`/membership/plans/${p.id}/eligible`).then((r) => setElig((x) => ({ ...x, [p.id]: r.data }))).catch((e) => toast.error(formatApiError(e)));
   if (!plans || !cat) return <div className="p-10 text-center text-[#8A8780]">Loading…</div>;
   return (
     <div className="space-y-4" data-testid="plan-manager">
       <div className="flex justify-end"><button onClick={() => setEdit({})} className="h-10 px-4 rounded-lg text-white font-semibold inline-flex items-center gap-2" style={{ background: HC.green }} data-testid="plan-new"><Plus size={16} />New plan</button></div>
       {plans.length === 0 && <div className="rounded-xl border border-dashed p-10 text-center text-[#8A8780]">No membership plans yet.</div>}
-      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {plans.map((p) => (
-          <div key={p.id} className="rounded-2xl border border-[#E3EAE5] bg-white overflow-hidden" data-testid={`plan-card-${p.id}`}>
-            <div className="p-4 text-white" style={{ background: `linear-gradient(135deg, ${HC.deep}, ${HC.green})` }}>
-              <div className="flex items-center gap-2 text-[11px] text-[#F4DE97] uppercase tracking-[0.18em]"><Crown size={14} weight="fill" />{p.code} · tier {p.tier}</div>
-              <div className="font-heading text-xl mt-1">{p.name}</div>
-              <div className="mt-1 text-lg">{p.discounted_fee ? <><s className="text-white/60 text-sm mr-1">{inr(p.fee)}</s>{inr(p.discounted_fee)}</> : inr(p.fee)}<span className="text-white/60 text-sm"> / month</span></div>
-            </div>
-            <div className="p-4 space-y-2 text-sm">
-              <div className="flex items-center gap-2"><StatusPill s={p.status} testid={`plan-status-${p.id}`} /><span className="text-xs text-[#6B6A66] inline-flex items-center gap-1"><Users size={13} />{p.active_members} active</span>
-                <span className="text-xs text-[#6B6A66] ml-auto">{p.targeting?.mode === "all" ? "All customers" : "Targeted"} · v{p.version}</span></div>
-              {(p.benefits || []).slice(0, 3).map((b) => <div key={b.id} className="text-xs text-[#0A4D31]">• {benefitText(b)}</div>)}
-              {elig[p.id] && <div className="text-xs bg-[#E8F5EE] rounded p-2" data-testid={`plan-eligible-${p.id}`}>≈ {elig[p.id].approx_total} matching customers · e.g. {elig[p.id].sample.slice(0, 3).map((c) => c.name).join(", ") || "none"}</div>}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <button onClick={() => setEdit(p)} className="h-8 px-3 rounded-md border text-xs inline-flex items-center gap-1" data-testid={`plan-edit-${p.id}`}><PencilSimple size={12} />Edit</button>
-                <button onClick={() => preview(p)} className="h-8 px-3 rounded-md border text-xs" data-testid={`plan-preview-${p.id}`}>Who's eligible</button>
-                {!["active", "archived"].includes(p.status) && <button onClick={() => status(p, "active")} className="h-8 px-3 rounded-md text-xs text-white" style={{ background: HC.green }} data-testid={`plan-publish-${p.id}`}>Publish</button>}
-                {p.status === "active" && <button onClick={() => status(p, "paused")} className="h-8 px-3 rounded-md border text-xs" data-testid={`plan-pause-${p.id}`}>Pause</button>}
-                {p.status !== "archived" && <button onClick={() => status(p, "archived")} className="h-8 px-3 rounded-md border text-xs text-[#8A8780]" data-testid={`plan-archive-${p.id}`}>Archive</button>}
-              </div>
-            </div>
-          </div>))}
+      <p className="text-xs text-[#6B6A66]">Active plans can be assigned by staff. Only <b>published</b> plans appear in the customer app. Inactive plans stop new joins; existing members keep their benefits.</p>
+      <div className="space-y-3">
+        {plans.map((p) => <PlanRow key={p.id} p={p} elig={elig[p.id]} onEdit={() => setEdit(p)} onPreview={() => preview(p)} onStatus={(b) => status(p, b)} />)}
       </div>
-      {edit && <PlanDialog plan={edit.id ? edit : null} cat={cat} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
+      {edit && <PlanDialog plan={edit.id ? edit : null} cat={cat} area={area} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
     </div>
   );
 }

@@ -28,6 +28,7 @@ class Targeting(BaseModel):
     zone_ids: List[str] = []
     lsgd_ids: List[str] = []
     district_ids: List[str] = []
+    state_ids: List[str] = []
     customer_types: List[str] = []
     package_ids: List[str] = []
     customer_kind: Literal["all", "new", "existing"] = "all"
@@ -51,6 +52,8 @@ class Benefit(BaseModel):
     item_ref: Optional[str] = None
     value: Optional[float] = Field(None, ge=0)
     monthly_limit: Optional[int] = Field(None, ge=1, le=1000)
+    description: Optional[str] = Field(None, max_length=400)
+    icon: Optional[str] = Field(None, max_length=30)
 
 
 class PlanIn(BaseModel):
@@ -72,6 +75,13 @@ class PlanIn(BaseModel):
     services: List[ServiceItem] = []
     benefits: List[Benefit] = []
     popup_message: Optional[str] = Field(None, max_length=300)
+    tagline: Optional[str] = Field(None, max_length=60)
+    card_label: Optional[str] = Field(None, max_length=20)
+    coverage: Optional[str] = Field(None, max_length=60)
+    badge: Optional[str] = Field(None, max_length=30)
+    theme: Literal["green", "gold"] = "green"
+    transferable: bool = False
+    highlights: List[str] = Field([], max_length=6)
 
 
 async def _plan(tid: str, pid: str) -> dict:
@@ -90,6 +100,8 @@ def _clean(body: PlanIn, prev: Optional[dict]) -> dict:
     for b in d["benefits"]:
         if b["kind"] in ("percent",) and (b["value"] is None or b["value"] > 100):
             raise HTTPException(400, f"'{b['label']}': percentage must be 0–100")
+        if b["kind"] == "custom" and not (b.get("description") or "").strip():
+            raise HTTPException(400, f"'{b['label']}': write the benefit description")
         if b["kind"] in ("fixed", "member_price") and b["value"] is None:
             raise HTTPException(400, f"'{b['label']}': enter an amount")
         if not b.get("id") or b["id"] not in old_ids:
@@ -118,7 +130,7 @@ async def list_plans(user: dict = Depends(OFFICE)):
 async def create_plan(body: PlanIn, user: dict = Depends(SUPER)):
     tid = user["tenant_id"]
     d = _clean(body, None)
-    doc = {"id": new_id(), "tenant_id": tid, "code": await mc.next_seq(tid, "membership_plan", "HC-", 3), **d, "status": "draft",
+    doc = {"id": new_id(), "tenant_id": tid, "code": await mc.next_seq(tid, "membership_plan", "HC-", 3), **d, "status": "draft", "published": False,
            "created_at": now_iso(), "created_by": user["id"], "updated_at": now_iso()}
     await db.membership_plans.insert_one(dict(doc))
     await db.membership_plan_versions.insert_one({"id": new_id(), "tenant_id": tid, "plan_id": doc["id"], "version": 1,
@@ -149,20 +161,28 @@ async def update_plan(pid: str, body: PlanIn, user: dict = Depends(SUPER)):
 
 
 class StatusIn(BaseModel):
-    status: Literal["draft", "active", "paused", "archived"]
+    status: Optional[Literal["draft", "active", "paused", "archived"]] = None
+    published: Optional[bool] = None
 
 
 @router.post("/membership/plans/{pid}/status")
 async def set_status(pid: str, body: StatusIn, user: dict = Depends(SUPER)):
+    """status = Active/Inactive(paused)/Archived; published = visible in the customer app. Publishing also activates."""
     tid = user["tenant_id"]
     p = await _plan(tid, pid)
-    await db.membership_plans.update_one({"id": pid}, {"$set": {"status": body.status, "updated_at": now_iso(),
-                                                               **({"published_at": now_iso()} if body.status == "active" else {})}})
-    await mc.audit(tid, user["id"], f"membership.plan.{body.status}", pid)
-    if body.status == "active" and p["status"] != "active":
-        p["status"] = "active"
-        asyncio.create_task(_announce_plan(tid, p))
-    return {"ok": True}
+    _need(body.status or body.published is not None, "Nothing to change")
+    status = body.status or ("active" if body.published else p["status"])
+    _need(not (p["status"] == "archived" and body.published), "Archived plans can't be published")
+    published = (body.published if body.published is not None else mc.is_published(p)) and status not in ("archived", "draft")
+    patch = {"status": status, "published": published, "updated_at": now_iso()}
+    was_live = p["status"] == "active" and mc.is_published(p)
+    if published and status == "active" and not was_live:
+        patch["published_at"] = now_iso()
+    await db.membership_plans.update_one({"id": pid}, {"$set": patch})
+    await mc.audit(tid, user["id"], f"membership.plan.{'publish' if body.published else 'unpublish' if body.published is False else status}", pid)
+    if published and status == "active" and not was_live:
+        asyncio.create_task(_announce_plan(tid, {**p, **patch}))
+    return {"ok": True, "status": status, "published": published}
 
 
 async def _announce_plan(tid: str, p: dict):
@@ -754,11 +774,12 @@ async def _visible_plans(cust: dict) -> list:
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0}) or cust
     ov = await mc.overrides_for(tid, cust["id"])
     out = []
-    for p in await db.membership_plans.find({"tenant_id": tid, "status": "active", "is_deleted": {"$ne": True}}, {"_id": 0}).sort("tier", 1).to_list(50):
+    for p in await db.membership_plans.find({"tenant_id": tid, "status": "active", "published": {"$ne": False}, "is_deleted": {"$ne": True}}, {"_id": 0}).sort("tier", 1).to_list(50):
         ok, _ = await mc.eligible(p, full, ov.get(p["id"]))
         if ok:
             out.append({k: p.get(k) for k in ("id", "code", "name", "image_url", "banner_url", "short_desc", "description", "fee", "discounted_fee",
-                                              "duration_days", "terms", "tier", "color", "services", "benefits", "autopay_enabled", "manual_enabled")})
+                                              "duration_days", "terms", "tier", "color", "services", "benefits", "autopay_enabled", "manual_enabled",
+                                              "tagline", "card_label", "coverage", "badge", "theme", "transferable", "highlights")})
     return out
 
 
@@ -848,7 +869,7 @@ async def join(body: JoinIn, cust: dict = Depends(get_current_customer)):
     tid = cust["tenant_id"]
     _need(body.accept_terms, "Please accept the membership terms")
     p = await _plan(tid, body.plan_id)
-    _need(p["status"] == "active", "This plan isn't open for joining")
+    _need(p["status"] == "active" and mc.is_published(p), "This plan isn't open for joining")
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
     ok, why = await mc.eligible(p, full, (await mc.overrides_for(tid, cust["id"])).get(p["id"]))
     if not ok:
@@ -927,7 +948,7 @@ async def upgrade(body: PlanPick, cust: dict = Depends(get_current_customer)):
     live = await mc.live_membership(tid, cust["id"])
     _need(live and live["status"] in mc.ACTIVE, "You need an active membership to upgrade")
     p = await _plan(tid, body.plan_id)
-    _need(p["status"] == "active" and p["id"] != live["plan_id"], "Pick a different active plan")
+    _need(p["status"] == "active" and mc.is_published(p) and p["id"] != live["plan_id"], "Pick a different active plan")
     full = await db.customers.find_one({"id": cust["id"]}, {"_id": 0})
     ok, why = await mc.eligible(p, full, (await mc.overrides_for(tid, cust["id"])).get(p["id"]))
     if not ok:

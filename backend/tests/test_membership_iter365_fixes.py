@@ -49,7 +49,7 @@ def _plan(name, fee):
     assert r.status_code in (200, 201), r.text
     pid = r.json()["id"]
     C["plans"].append(pid)
-    assert requests.post(f"{API}/membership/plans/{pid}/status", json={"status": "active"}, headers=S["h"], timeout=30).status_code == 200
+    assert requests.post(f"{API}/membership/plans/{pid}/status", json={"published": True}, headers=S["h"], timeout=30).status_code == 200
     return pid
 
 

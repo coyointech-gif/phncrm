@@ -127,7 +127,7 @@ def test_plan_create_validate_and_activate():
     me = requests.get(f"{API}/me/membership", headers=S["ca"], timeout=30).json()
     assert S["p1"]["id"] not in [x["id"] for x in me["plans"]]
     for pid in (S["p1"]["id"], S["p2"]["id"]):
-        r = requests.post(f"{API}/membership/plans/{pid}/status", json={"status": "active"}, headers=S["admin"], timeout=30)
+        r = requests.post(f"{API}/membership/plans/{pid}/status", json={"published": True}, headers=S["admin"], timeout=30)
         assert r.status_code == 200
     plans = {x["id"]: x for x in requests.get(f"{API}/membership/plans", headers=S["admin"], timeout=30).json()}
     assert plans[S["p1"]["id"]]["status"] == "active"

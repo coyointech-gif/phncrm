@@ -103,7 +103,7 @@ async def eligible(plan: dict, cust: dict, override: Optional[bool] = None) -> t
         hit = mine.issuperset(wt) if t.get("waste_match") == "all" else bool(mine & set(wt))
         if not hit:
             return (False, "Primary waste category not included")
-    for key, field in (("ward_ids", "ward_id"), ("lsgd_ids", "lsgd_id"), ("district_ids", "district_id"), ("package_ids", "package_id")):
+    for key, field in (("ward_ids", "ward_id"), ("lsgd_ids", "lsgd_id"), ("district_ids", "district_id"), ("state_ids", "state_id"), ("package_ids", "package_id")):
         if t.get(key) and cust.get(field) not in t[key]:
             return (False, f"{key.split('_')[0].title()} not included")
     if t.get("zone_ids"):
@@ -137,7 +137,7 @@ def eligibility_query(plan: dict) -> dict:
         return q
     if t.get("waste_type_ids"):
         q["primary_waste_types"] = {"$all" if t.get("waste_match") == "all" else "$in": t["waste_type_ids"]}
-    for key, field in (("ward_ids", "ward_id"), ("lsgd_ids", "lsgd_id"), ("district_ids", "district_id"), ("package_ids", "package_id")):
+    for key, field in (("ward_ids", "ward_id"), ("lsgd_ids", "lsgd_id"), ("district_ids", "district_id"), ("state_ids", "state_id"), ("package_ids", "package_id")):
         if t.get(key):
             q[field] = {"$in": t[key]}
     if t.get("exclude_customer_ids"):
@@ -148,7 +148,12 @@ def eligibility_query(plan: dict) -> dict:
 # ─── lifecycle ───
 def snapshot(plan: dict) -> dict:
     return {k: plan.get(k) for k in ("id", "code", "name", "fee", "discounted_fee", "duration_days", "benefits", "services", "terms",
-                                     "tier", "image_url", "color", "short_desc", "version")}
+                                     "tier", "image_url", "color", "short_desc", "version", "tagline", "card_label", "coverage",
+                                     "badge", "theme", "transferable", "highlights")}
+
+
+def is_published(plan: dict) -> bool:
+    return plan.get("published", True) is not False
 
 
 def list_fee(plan: dict) -> float:
