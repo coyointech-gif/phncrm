@@ -51,20 +51,64 @@ export function fmtTime(d) {
 const _origDateStr = Date.prototype.toLocaleDateString;
 const _origFullStr = Date.prototype.toLocaleString;
 
+const _parts = (dt, tz, withTime) => {
+  const o = { day: "2-digit", month: "2-digit", year: "numeric", ...(tz ? { timeZone: tz } : {}),
+    ...(withTime ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}) };
+  const p = {};
+  new Intl.DateTimeFormat("en-GB", o).formatToParts(dt).forEach((x) => { p[x.type] = x.value; });
+  const d = `${p.day}-${p.month}-${p.year}`;
+  return withTime ? `${d} ${p.hour === "24" ? "00" : p.hour}:${p.minute}` : d;
+};
+const _hasDay = (o) => !o || !Object.keys(o).length || "day" in o || "dateStyle" in o;
+const _hasTime = (o) => !o || !Object.keys(o).length || "hour" in o || "timeStyle" in o;
+
+// Any display that includes the day is forced to DD-MM-YYYY (time appended when asked for).
+// Month-only ("Dec 2026") or time-only formats keep the caller's options.
 Date.prototype.toLocaleDateString = function patchedToLocaleDateString(locale, opts) {
-  // Explicit locale-with-options → respect caller's intent.
-  if (opts && Object.keys(opts).length > 0) {
-    return _origDateStr.call(this, locale, opts);
-  }
-  return fmtDate(this);
+  if (isNaN(this)) return _origDateStr.call(this, locale, opts);
+  if (!_hasDay(opts)) return _origDateStr.call(this, locale, opts);
+  return _parts(this, opts?.timeZone, false);
 };
 
 Date.prototype.toLocaleString = function patchedToLocaleString(locale, opts) {
-  if (opts && Object.keys(opts).length > 0) {
-    return _origFullStr.call(this, locale, opts);
-  }
-  return fmtDateTime(this);
+  if (isNaN(this)) return _origFullStr.call(this, locale, opts);
+  if (opts && Object.keys(opts).length && !("day" in opts) && !("dateStyle" in opts)) return _origFullStr.call(this, locale, opts);
+  return _parts(this, opts?.timeZone, _hasTime(opts));
 };
+
+// Raw API dates rendered straight into the page ("2026-12-24", ISO timestamps) → DD-MM-YYYY.
+const _ISO = /\b(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
+const _SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "CODE", "PRE", "OPTION"]);
+const _fixText = (node) => {
+  const v = node.nodeValue;
+  if (!v || v.length > 400 || !/\d{4}-\d{2}-\d{2}/.test(v)) return;
+  const el = node.parentElement;
+  if (!el || _SKIP.has(el.tagName) || el.closest("[contenteditable='true'],[data-raw-date],code,pre")) return;
+  const nv = v.replace(_ISO, (m, y, mo, d, t) => {
+    if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31) return m;
+    if (t && /Z|[+-]\d{2}:?\d{2}$/.test(t)) { const dt = new Date(m); return isNaN(dt) ? m : fmtDateTime(dt); }
+    return t ? `${d}-${mo}-${y} ${t.slice(1, 6)}` : `${d}-${mo}-${y}`;
+  });
+  if (nv !== v) node.nodeValue = nv;
+};
+const _walk = (root) => {
+  if (root.nodeType === 3) return _fixText(root);
+  if (root.nodeType !== 1 || _SKIP.has(root.tagName)) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) _fixText(n);
+};
+if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
+  const start = () => {
+    _walk(document.body);
+    new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === "characterData") _fixText(m.target);
+        else m.addedNodes.forEach(_walk);
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+}
 
 // String-safe DD-MM-YYYY for API date strings ("2026-11-11" or ISO timestamps).
 export function dmy(s) {

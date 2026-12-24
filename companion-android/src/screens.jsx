@@ -291,7 +291,7 @@ export function Profile({ ctx, perms, status, onSync, onGrant, onSignOut, versio
       <div className="h2">Permissions</div>
       <div className="card" style={{ padding: "4px 14px" }} data-testid="perms">{P.map(([k, n, t, d]) => (
         <div key={k} className="perm"><span className="ic"><Ic n={n} /></span><div className="grow"><div className="b">{t}</div><div className="small muted">{d}</div></div>
-          {perms[k] ? <span className="pill g" data-testid={`perm-${k}-ok`}>On</span> : <button className="btn pri sm" onClick={() => onGrant(k)} data-testid={`perm-${k}`}>Allow</button>}</div>))}</div>
+          {perms[k] ? <span className="pill g" data-testid={`perm-${k}-ok`}>On</span> : <button className="btn pri sm" onClick={() => onGrant(k)} data-testid={`perm-${k}`}>{perms[k] === null ? "Settings" : "Allow"}</button>}</div>))}</div>
       <div className="h2">Sync</div>
       <div className="card">
         <div className="small muted">Call history syncs every 2 minutes. Live calls sync instantly.</div>

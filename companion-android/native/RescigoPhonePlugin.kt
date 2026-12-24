@@ -20,6 +20,8 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import com.getcapacitor.annotation.ActivityCallback
+import androidx.activity.result.ActivityResult
 
 /**
  * Iter 146 · Rescigo Phone native bridge.
@@ -90,17 +92,49 @@ class RescigoPhonePlugin : Plugin() {
     @PluginMethod
     fun requestDialerRole(call: PluginCall) {
         try {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_DIALER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val rm = context.getSystemService(RoleManager::class.java)
+                if (rm == null || !rm.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                    call.resolve(JSObject().put("supported", false).put("reason", "role_unavailable")); return
+                }
+                if (rm.isRoleHeld(RoleManager.ROLE_DIALER)) { call.resolve(JSObject().put("granted", true)); return }
+                // The role prompt only works when started *for result* (it needs the calling package).
+                startActivityForResult(call, rm.createRequestRoleIntent(RoleManager.ROLE_DIALER), "dialerRoleResult")
             } else {
-                Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                val i = Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
                     .putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
+                startActivityForResult(call, i, "dialerRoleResult")
             }
-            activity.startActivity(intent)
-            call.resolve(JSObject().put("prompted", true))
         } catch (t: Throwable) {
             call.reject("Cannot request default phone app: ${t.message}")
         }
+    }
+
+    @ActivityCallback
+    private fun dialerRoleResult(call: PluginCall?, result: ActivityResult) {
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+        call?.resolve(JSObject().put("granted", tm.defaultDialerPackage == context.packageName).put("resultCode", result.resultCode))
+    }
+
+    @PluginMethod
+    fun openDefaultAppsSettings(call: PluginCall) {
+        val i = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(i) }.onFailure { openAppSettingsInternal() }
+        call.resolve(JSObject().put("prompted", true))
+    }
+
+    @PluginMethod
+    fun openAppSettings(call: PluginCall) { openAppSettingsInternal(); call.resolve(JSObject().put("prompted", true)) }
+
+    private fun openAppSettingsInternal() {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    @PluginMethod
+    fun callLogPermission(call: PluginCall) {
+        val g = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+        call.resolve(JSObject().put("granted", g).put("native_v", 2))
     }
 
     @PluginMethod

@@ -54,6 +54,17 @@ async function nativeCall(fn, args, fallback = null) {
   }
 }
 
+/** Like nativeCall but reports why it failed ("missing" = this APK doesn't have the method). */
+async function nativeTry(fn, args) {
+  try {
+    if (typeof RescigoPhone[fn] !== "function") return { ok: false, missing: true };
+    return { ok: true, data: await RescigoPhone[fn](args || {}) };
+  } catch (e) {
+    const m = String(e?.message || e || "");
+    return { ok: false, missing: /not implemented|is not a function|UNIMPLEMENTED/i.test(m), error: m };
+  }
+}
+
 async function saveAuthNative(token) {
   return nativeCall("saveAuth", { base_url: SERVER_URL, token });
 }
@@ -219,6 +230,7 @@ function App() {
   const [staff, setStaff] = useState([]);
   const [pending, setPending] = useState(0);
   const [perms, setPerms] = useState({});
+  const [oldApk, setOldApk] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [update, setUpdate] = useState(null);
   const [toast, setToast] = useState("");
@@ -271,10 +283,19 @@ function App() {
 
   const loadDash = useCallback(() => ctx.token && A("/api/crm/phone/dashboard", { params: { mine: true } }).then(setDash).catch(() => {}), [A, ctx.token]);
   const loadPerms = useCallback(async () => {
-    const [d, ov, nt, cl] = await Promise.all([nativeCall("isDefaultDialer"), nativeCall("hasOverlayPermission"), nativeCall("notificationsEnabled"),
-      nativeCall("list", { since: String(Date.now()), limit: 1 })]);
-    setPerms({ dialer: !!d?.granted, overlay: !!ov?.granted, notifications: !!nt?.granted, callLog: !!cl });
+    const [d, ov, nt, cl] = await Promise.all([nativeTry("isDefaultDialer"), nativeTry("hasOverlayPermission"), nativeTry("notificationsEnabled"), nativeTry("callLogPermission")]);
+    const old = cl.missing || d.missing;
+    setOldApk(old);
+    let callLog = !!cl.data?.granted;
+    if (cl.missing) { const l = await nativeTry("list", { since: String(Date.now()), limit: 1 }); callLog = l.ok; }
+    setPerms({ dialer: !!d.data?.granted, overlay: !!ov.data?.granted, notifications: nt.missing ? null : !!nt.data?.granted, callLog });
   }, []);
+  useEffect(() => {
+    const re = () => { if (document.visibilityState === "visible") loadPerms(); };
+    document.addEventListener("visibilitychange", re);
+    window.addEventListener("focus", re);
+    return () => { document.removeEventListener("visibilitychange", re); window.removeEventListener("focus", re); };
+  }, [loadPerms]);
 
   // ── offline queues: call events + call logs ────────────────────
   const flush = useCallback(async () => {
@@ -353,9 +374,12 @@ function App() {
     if (!r?.ok) flash(r?.error || "Make Rescigo Phone your default phone app to control calls");
   };
   const dial = async (number) => {
-    if (!number) return;
-    const r = await nativeCall("placeCall", { number });
-    if (!r) await nativeCall("openDialer", { number });
+    const n = String(number || "").replace(/[^\d+*#]/g, "");
+    if (n.length < 3) return flash("Enter a phone number");
+    const a = await nativeTry("placeCall", { number: n });
+    if (a.ok) return;
+    const b = await nativeTry("openDialer", { number: n });
+    if (!b.ok) window.location.href = `tel:${n}`;
   };
   const saveLog = async (body) => {
     const item = { ...body, client_ref: uid() };
@@ -368,10 +392,33 @@ function App() {
     if (call && ["ended", "missed", "rejected"].includes(call.state)) { setCall(null); setRow(null); setShowCall(false); }
   };
   const grant = async (k) => {
-    if (k === "dialer") await nativeCall("requestDialerRole");
-    if (k === "overlay") { const r = await nativeCall("requestOverlay"); if (r?.granted) await nativeCall("startOverlay"); }
-    if (k === "notifications") await nativeCall("openNotificationSettings");
-    if (k === "callLog") await nativeCall("list", { since: String(Date.now()), limit: 1 });
+    if (k === "dialer") {
+      if (oldApk) {
+        flash("This phone has the older Rescigo Phone app. Install the new version to use it as your phone app.");
+        await nativeTry("requestTelHandlerDefault");
+      } else {
+        const r = await nativeTry("requestDialerRole");
+        if (r.data?.supported === false) { flash("This phone doesn't allow changing the phone app — opening Default apps settings"); await nativeTry("openDefaultAppsSettings"); }
+        else if (!r.ok) { flash(r.error || "Couldn't open the prompt — opening Default apps settings"); await nativeTry("openDefaultAppsSettings"); }
+        else if (r.data && r.data.granted === false) { flash("Not changed. Pick 'Rescigo Phone' under Default apps → Phone app"); await nativeTry("openDefaultAppsSettings"); }
+      }
+    }
+    if (k === "callLog") {
+      const r = await nativeTry("list", { since: String(Date.now()), limit: 1 });
+      if (!r.ok) {
+        flash("Call log access is blocked. Turn on 'Call logs' in App info → Permissions.");
+        const s2 = await nativeTry("openAppSettings");
+        if (!s2.ok) await nativeTry("requestTelHandlerDefault");
+      } else doSync();
+    }
+    if (k === "overlay") {
+      const r = await nativeTry("requestOverlay");
+      if (r.data?.granted) await nativeTry("startOverlay"); else if (!r.ok) flash(r.error || "Couldn't open overlay settings");
+    }
+    if (k === "notifications") {
+      const r = await nativeTry("openNotificationSettings");
+      if (!r.ok) flash("Open Android Settings → Apps → Rescigo Phone → Notifications and turn them on.");
+    }
     setTimeout(loadPerms, 1500);
   };
   const onAction = (k) => {
@@ -402,12 +449,15 @@ function App() {
       </div>
       {update && <div className="banner info"><Ic n="sync" /><span className="grow small">Update {update.version_name} available</span>
         <button className="btn pri sm" onClick={() => nativeCall("installApk", { url: update.apk_url })} data-testid="update-install">Install</button></div>}
-      {!perms.dialer && screen === "app" && tab === "home" && <button className="banner warn" style={{ width: "100%", textAlign: "left" }} onClick={() => grant("dialer")} data-testid="banner-dialer">
+      {!perms.dialer && !oldApk && screen === "app" && tab === "home" && <button className="banner warn" style={{ width: "100%", textAlign: "left" }} onClick={() => grant("dialer")} data-testid="banner-dialer">
         <Ic n="phone" /><span className="grow small"><b>Make Rescigo Phone your phone app</b> to see incoming calls here and answer, mute, hold or end them.</span></button>}
       {tab === "home" && <Home dash={dash} live={live} pending={pending} onAction={onAction} />}
       {tab === "calls" && <History api={A} tab0={histTab} refresh={refresh} onOpen={setDetail} />}
       {tab === "customers" && <Customers api={A} onDial={dial} />}
       {tab === "callbacks" && <Callbacks api={A} refresh={refresh} onDial={dial} onDone={loadDash} />}
+      {oldApk && (tab === "profile" || tab === "home") && <div className="banner warn" data-testid="banner-old-apk"><Ic n="sync" /><span className="grow small">
+        <b>Update Rescigo Phone.</b> This phone has the older app, so "Default phone app", live call screen and call controls are not available yet. Install the latest APK{update ? " below" : " from your admin"}.</span>
+        {update && <button className="btn pri sm" onClick={() => nativeCall("installApk", { url: update.apk_url })} data-testid="old-apk-install">Install</button>}</div>}
       {tab === "profile" && <Profile ctx={ctx} perms={perms} status={status} onSync={doSync} onGrant={grant} onSignOut={signOut} version={version} />}
       <nav className="nav">{NAV.map(([k, l, n]) => (
         <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} data-testid={`nav-${k}`}><Ic n={n} s={22} />{l}

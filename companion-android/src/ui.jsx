@@ -59,8 +59,9 @@ export const dur = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return (h ? String(h).padStart(2, "0") + ":" : "") + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0");
 };
-export const dt = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
-export const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const _p = (n) => String(n).padStart(2, "0");
+export const day = (iso) => { const d = iso ? new Date(String(iso).length <= 10 ? `${iso}T00:00:00` : iso) : null; return d && !isNaN(d) ? `${_p(d.getDate())}-${_p(d.getMonth() + 1)}-${d.getFullYear()}` : "—"; };
+export const dt = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? `${day(iso)} ${_p(d.getHours())}:${_p(d.getMinutes())}` : "—"; };
 export const initials = (n) => (n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 export const fmtPhone = (p) => {
   const d = String(p || "").replace(/\D/g, "").slice(-10);
