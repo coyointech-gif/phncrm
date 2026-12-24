@@ -15,7 +15,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -86,7 +85,7 @@ class RescigoInCallService : InCallService() {
             .put("number", number(call))
             .put("direction", direction(call))
             .put("state", state)
-            .put("at", Instant.now().toString())
+            .put("at", isoNow())
             .put("controls", JSONArray(controls(call)))
         listeners.forEach { runCatching { it(ev) } }
         post(applicationContext, ev)
@@ -119,6 +118,8 @@ class RescigoInCallService : InCallService() {
     private fun launchUi(call: Call) { runCatching { startActivity(uiIntent(call)) } }
 
     companion object {
+        private fun isoNow(): String = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
         private const val CHANNEL = "rescigo_calls"
         private const val NOTIF_ID = 4711
         @Volatile var instance: RescigoInCallService? = null

@@ -52,6 +52,7 @@ from ai_assist_routes import router as ai_assist_router  # noqa: E402
 from smart_profile_routes import router as smart_profile_router  # noqa: E402
 from phone_crm_routes import router as phone_crm_router  # noqa: E402
 from phone_live_routes import router as phone_live_router  # noqa: E402
+from android_signing_routes import router as android_signing_router  # noqa: E402
 from eagleeye_routes import router as eagleeye_router  # noqa: E402
 from chat_helpers_routes import router as chat_helpers_router
 from sr_inbox_routes import router as sr_inbox_router
@@ -322,6 +323,7 @@ api_router.include_router(ai_assist_router)
 api_router.include_router(smart_profile_router)
 api_router.include_router(phone_crm_router)
 api_router.include_router(phone_live_router)
+api_router.include_router(android_signing_router)
 api_router.include_router(eagleeye_router)
 api_router.include_router(chat_helpers_router)
 api_router.include_router(sr_inbox_router)

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning, Image as ImageIcon } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import DangerZoneModal from "../../components/DangerZoneModal";
+import AndroidSigningTab from "./AndroidSigningTab";
 
 // Iter 209 — `data-reset` tab removed from Settings per superadmin
 // request. The bulk-wipe surface was retired to protect tenant data;
@@ -14,7 +15,7 @@ const TABS = ["tenant", "branding", "invoice-pdf", "features", "security", "api-
 export default function SystemSettings() {
   const [tab, setTab] = useState("tenant");
   const { user } = useAuth();
-  const visibleTabs = TABS;
+  const visibleTabs = user?.role === "superadmin" ? [...TABS, "android-app"] : TABS;
   return (
     <AppShell title="System Settings" subtitle="Module 15">
       <div className="flex gap-1 mb-6 border-b border-[#E5E2D9] overflow-x-auto">
@@ -33,6 +34,7 @@ export default function SystemSettings() {
       {tab === "api-keys" && <ApiKeysTab/>}
       {tab === "roles" && <RolesTab/>}
       {tab === "backup" && <BackupTab/>}
+      {tab === "android-app" && user?.role === "superadmin" && <AndroidSigningTab/>}
     </AppShell>
   );
 }

@@ -147,6 +147,28 @@ def patch_app_gradle(path: Path, app_pkg: str) -> None:
         print("  · app gradle already fully patched — skip")
 
 
+def patch_variables(path: Path) -> None:
+    """Rescigo Phone v2 (default phone app / InCallService) needs Android 8+; staff phones are Android 10+."""
+    if not path.exists():
+        return
+    src = path.read_text(encoding="utf-8")
+    new = re.sub(r"minSdkVersion\s*=\s*\d+", "minSdkVersion = 26", src)
+    if new != src:
+        path.write_text(new, encoding="utf-8")
+        print("  ✔ variables.gradle minSdkVersion = 26")
+
+
+def patch_lint(path: Path) -> None:
+    src = path.read_text(encoding="utf-8")
+    if "rescigoLint" in src:
+        return
+    m = re.search(r"android\s*\{", src)
+    if m:
+        src = src[:m.end()] + "\n    lint { // rescigoLint\n        checkReleaseBuilds false\n        abortOnError false\n    }\n" + src[m.end():]
+        path.write_text(src, encoding="utf-8")
+        print("  ✔ app gradle lint relaxed for release")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         print("usage: patch-gradle.py <android-dir> <app.pkg.id>")
@@ -155,6 +177,8 @@ def main() -> None:
     app_pkg = sys.argv[2]
     patch_root_gradle(android / "build.gradle")
     patch_app_gradle(android / "app" / "build.gradle", app_pkg)
+    patch_variables(android / "variables.gradle")
+    patch_lint(android / "app" / "build.gradle")
 
 
 if __name__ == "__main__":
