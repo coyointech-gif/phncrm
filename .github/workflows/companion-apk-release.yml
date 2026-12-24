@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v5
 
       # Derive versionName + versionCode from tag or manual input.
-      # versionCode = YYMMDDNN  → guaranteed monotonically increasing,
+      # versionCode = minutes since 2020-01-01 UTC → always increasing,
       # rolls once per build in a day (NN = seconds-since-midnight / 900).
       - name: Compute version
         id: v
@@ -54,7 +54,7 @@ jobs:
           fi
           NOW=$(date -u +%y%m%d)
           SEC=$(date -u +%H%M)
-          VERSION_CODE=$((10#$NOW * 10000 + 10#$SEC))
+          VERSION_CODE=$(( ($(date -u +%s) - 1577836800) / 60 ))  # minutes since 2020 — stays far below Android max 2100000000
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Building phone-crm-v$VERSION_NAME  (code=$VERSION_CODE)"
