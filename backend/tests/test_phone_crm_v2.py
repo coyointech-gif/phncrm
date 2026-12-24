@@ -306,3 +306,50 @@ def test_sync_resync_keeps_outcome_on_plain_row():
     requests.post(f"{API}/crm/phone/sync", json=payload, headers=h, timeout=30)
     assert mdb.phone_calls.find_one({"id": row["id"]})["outcome"] == "spoke"
     assert mdb.phone_calls.count_documents({"tenant_id": TID, "phone_normalized": n}) == 1
+
+
+# ── iter 368 retest: fixes from iter 367 ──
+def test_save_started_at_offset_normalised():
+    h = S["admin"]
+    n = _num()
+    r = _save(h, number=n, call_type="general", outcome="resolved", notes="TEST_off", started_at="2026-12-01T15:30:00+05:30")
+    assert r.status_code == 200, r.text
+    st = mdb.phone_calls.find_one({"id": r.json()["call"]["id"]})["started_at"]
+    assert st.startswith("2026-12-01T10:00:00") and st.endswith("+00:00"), st
+
+
+def test_callback_autocomplete_sets_callback_done_at():
+    h = S["admin"]
+    n = _num()
+    r = _save(h, number=n, call_type="support", outcome="callback", notes="TEST_cb")
+    orig = r.json()["call"]["id"]
+    due = requests.get(f"{API}/crm/phone/history", params={"tab": "callback", "days": 1, "q": n}, headers=h, timeout=30).json()["rows"]
+    assert any(x["id"] == orig for x in due)
+    r = _save(h, number=n, direction="callback", call_type="support", outcome="resolved", notes="TEST_cb done")
+    assert r.status_code == 200
+    assert mdb.phone_calls.find_one({"id": orig}).get("callback_done_at")
+    due = requests.get(f"{API}/crm/phone/history", params={"tab": "callback", "days": 1, "q": n}, headers=h, timeout=30).json()["rows"]
+    assert not any(x["id"] == orig for x in due)
+
+
+def test_resync_keeps_manual_link():
+    h = S["admin"]
+    n = _num()  # unmatched number
+    st = (datetime.now(timezone.utc) - timedelta(minutes=50)).replace(microsecond=0).isoformat()
+    payload = {"device_id": "TEST_dev", "calls": [{"number": n, "type": "incoming", "started_at": st, "duration_sec": 5, "external_id": "TEST_l" + n}]}
+    assert requests.post(f"{API}/crm/phone/sync", json=payload, headers=h, timeout=30).json()["inserted"] == 1
+    row = mdb.phone_calls.find_one({"tenant_id": TID, "phone_normalized": n})
+    CREATED["calls"].append(row["id"])
+    assert row.get("customer_id") is None
+    assert requests.post(f"{API}/crm/phone/calls/{row['id']}/link", json={"customer_id": S["c1"]}, headers=h, timeout=30).status_code == 200
+    requests.post(f"{API}/crm/phone/sync", json=payload, headers=h, timeout=30)
+    assert mdb.phone_calls.find_one({"id": row["id"]})["customer_id"] == S["c1"]
+
+
+def test_verify_otp_user_payload_sanitised():
+    r = requests.post(f"{API}/auth/login", json={"email": "hello.reactdm@gmail.com", "password": "Devalokam@1"}, timeout=30).json()
+    mdb.login_otps.update_one({"id": r["challenge_id"]}, {"$set": {"otp_hash": bcrypt.hashpw(b"12345678", bcrypt.gensalt()).decode(), "attempts": 0, "consumed": False}})
+    u = requests.post(f"{API}/auth/login/verify-otp", json={"challenge_id": r["challenge_id"], "otp": "12345678"}, timeout=30).json()["user"]
+    for k in ("password_hash", "phone_crm_passcode_hash", "phone_crm_passcode_failed_attempts", "last_location", "_id"):
+        assert k not in u, k
+    assert u["email"] == "hello.reactdm@gmail.com"

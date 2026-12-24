@@ -18,12 +18,12 @@ const Act = ({ to, href, icon: I, label, testid }) => {
 };
 
 /** Customer 360 quick profile for the call being handled. */
-export default function QuickProfile({ customerId }) {
+export default function QuickProfile({ customerId, refreshKey }) {
   const [p, setP] = useState(null);
   useEffect(() => {
     setP(null);
     if (customerId) api.get(`/crm/phone/customer/${customerId}/quick`).then((r) => setP(r.data)).catch(() => setP(false));
-  }, [customerId]);
+  }, [customerId, refreshKey]);
   if (!customerId) return (
     <Card title="Customer 360 – Quick Profile" testid="pc-quick" className="min-h-[420px]">
       <div className="p-10 text-center text-[#6B6A66]" data-testid="pc-quick-empty">Pick a customer on the left to see their profile.</div></Card>);

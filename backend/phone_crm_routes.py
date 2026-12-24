@@ -214,6 +214,11 @@ async def phone_sync(body: PhoneCallSyncIn,
         cust = await _match_customer(tid, c.number)
         if cust:
             matched += 1
+        try:
+            _st = datetime.fromisoformat(c.started_at.replace("Z", "+00:00"))
+            c.started_at = (_st if _st.tzinfo else _st.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+        except ValueError:
+            pass
         dedup = _dedup_key(uid, c)
         doc = {
             "tenant_id": tid,

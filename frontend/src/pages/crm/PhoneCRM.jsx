@@ -90,7 +90,7 @@ export default function PhoneCRM() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] gap-5 items-start">
         <CustomerFinder number={number} selected={customer} onSelect={(c) => { setCustomer(c?.id || null); setCustName(c?.name || ""); setUnmatched(false); }}
           onCreate={() => setNewCust(true)} onUnmatched={() => { setUnmatched(true); setCustomer(null); toast("Will be saved as an unmatched call"); }} />
-        <QuickProfile customerId={customer} />
+        <QuickProfile customerId={customer} refreshKey={rk} />
         <CallLogForm call={current} number={number} setNumber={(n) => { setNumber(n); setCustomer(null); setCustName(""); setUnmatched(false); }}
           customer={customer} customerName={custName} unmatched={unmatched}
           onSaved={(c) => { setCurrent(c.live ? c : null); if (!c.live) { setCustomer(null); setCustName(""); setNumber(""); setUnmatched(false); } setRk((k) => k + 1); loadDash(); }} />

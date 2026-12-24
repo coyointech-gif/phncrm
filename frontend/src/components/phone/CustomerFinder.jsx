@@ -10,15 +10,19 @@ export default function CustomerFinder({ number, selected, onSelect, onCreate, o
   const [rows, setRows] = useState([]);
   const [auto, setAuto] = useState(true);
   const [more, setMore] = useState(false);
+  const [looking, setLooking] = useState(false);
   useEffect(() => {
     setAuto(true); setQ(""); setMore(false);
-    if ((number || "").replace(/\D/g, "").length < 6) { setRows([]); return undefined; }
+    setRows([]);
+    if ((number || "").replace(/\D/g, "").length < 6) { setLooking(false); return undefined; }
     let stale = false;
+    setLooking(true);
     const t = setTimeout(() => api.get("/crm/phone/identify", { params: { number } }).then((r) => {
       if (stale) return;
+      setLooking(false);
       setRows(r.data.matches);
       if (r.data.matches.length === 1 && !selected) onSelect(r.data.matches[0]);
-    }).catch(() => !stale && setRows([])), 300);
+    }).catch(() => { if (!stale) { setRows([]); setLooking(false); } }), 300);
     return () => { stale = true; clearTimeout(t); };
   }, [number]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -33,7 +37,8 @@ export default function CustomerFinder({ number, selected, onSelect, onCreate, o
         <input className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#DCE3DE] text-sm focus:outline-none focus:border-[#146C3C]" placeholder="Search by mobile, name, customer ID, address…"
           value={q} onChange={(e) => setQ(e.target.value)} data-testid="pc-finder-search" /></div></div>
       <div className="px-3 space-y-2 flex-1">
-        {number && auto && rows.length === 0 && (
+        {looking && <div className="text-sm text-[#6B6A66] px-1 py-2" data-testid="pc-looking">Looking up {fmtPhone(number)}…</div>}
+        {number && auto && !looking && rows.length === 0 && (
           <div className="rounded-xl border border-dashed border-[#F3C7C7] bg-[#FFF7F7] p-4 text-center" data-testid="pc-unknown">
             <div className="font-semibold text-[#B4141F]">Unknown Caller</div>
             <div className="text-sm text-[#5C5A55]">{fmtPhone(number)} isn't linked to any customer.</div>

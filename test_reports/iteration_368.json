@@ -1,0 +1,34 @@
+{
+  "summary": "Retest of iteration-367 Phone CRM v2 fixes: all verified fixed. Backend test_phone_crm_v2.py now 16/16 (12 original + 4 new: calls/save started_at '+05:30' stored as UTC '...T10:00:00+00:00'; direction=callback auto-complete sets callback_done_at on the original call and it leaves history tab=callback; re-sync keeps a customer linked via /calls/{id}/link; verify-otp user has no password_hash/phone_crm_passcode_hash/phone_crm_passcode_failed_attempts/last_location/_id). UI at 1920px: pc-toolbar is one row (all 5 buttons y=185, h=40) above pc-kpis (y=241); 'Save & Follow-up' is one line (h=44). Stale selection fixed: matched number -> Quick Profile + 'TEST_PCUI_Customer' in pc-log-customer; switching to an unknown number -> pc-log-customer '—', pc-quick-empty and pc-unknown shown; the save payload has no customer_id and the DB row has customer_id null. Typing 10 digits fires exactly 1 identify request (debounce works; there is a stale guard in the code). pc-log-customer shows the customer's name; after saving, direction resets to Incoming, number and customer clear, and the 'unmatched' flag resets (the next number shows '—'). Unmatched save sends unmatched:true; matched save sends the right customer_id. pc-search-all goes to /customers without a full reload (window marker kept). Regression: the live bar appears after a ringing event with label 'Incoming Call' and the right number, and disappears after ended. Recent Interactions shows 'Incoming call' instead of raw lowercase type.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/crm/phone/sync", "issue": "Sync still stores c.started_at raw (phone_crm_routes.py line 228), so the companion's '...Z' or any '+05:30' offset is kept, while live and manual rows store '+00:00'. Mixed formats break the ISO string range comparisons. Normalise like _parse in phone_live_routes."},
+      {"endpoint": "POST /api/crm/phone/callbacks/{id}", "issue": "update_one is still filtered by {'id': cbid} without tenant_id (low risk, carried over from iteration 367)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerFinder", "issue": "During the 300ms debounce plus network wait, 'Unknown Caller' and 'Save as unmatched call' flash for every new number, even matched ones (seen in a screenshot right after a ringing event for a known customer, while Quick Profile already showed that customer). When the number changes, the old match cards also stay visible until the response arrives. Clear rows and show a 'Looking up…' state while the lookup is pending.", "selector": "[data-testid='pc-unknown']", "priority": "LOW"},
+      {"component": "QuickProfile", "issue": "Quick Profile is not reloaded when a live call ends. A ringing→ended call (stored as type 'missed') still shows as 'Incoming call' in Recent Interactions until the page reloads.", "selector": "[data-testid='pc-quick-recent']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_phone_crm_v2.py", "/app/backend/tests/_pc_ui_helper.py", "/app/test_reports/pytest/pytest_phone_crm_v2.xml"],
+  "action_items": [
+    "(LOW) CustomerFinder: show a loading state instead of 'Unknown Caller' or stale match cards while the identify lookup is pending",
+    "(LOW) Refresh Quick Profile after a live call ends or is saved",
+    "(LOW) Normalise started_at to UTC in /crm/phone/sync and add tenant_id to the callbacks update_one filter"
+  ],
+  "critical_code_review_comments": [
+    "phone_crm_routes.py is 948 lines; consider splitting it",
+    "sync started_at is not normalised (see backend minor issues)"
+  ],
+  "updated_files": ["/app/backend/tests/test_phone_crm_v2.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested fixes verified"},
+  "seed_data_creation": "TEST_PCUI_Customer and 4 phone_calls were created and then deleted by id via _pc_ui_helper cleanup. The pytest module cleans up its own data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Same setup as iteration 367: run cd /app/backend, export MONGO_URL/DB_NAME and REACT_APP_BACKEND_URL, then pytest tests/test_phone_crm_v2.py -p no:xdist -o addopts=''. For the UI, run `python3 tests/_pc_ui_helper.py setup`, write {token,user} from /tmp/pc_ctx.json into localStorage rescigo_token and rescigo_user, post live events with fetch('/api/crm/phone/events'), then run `_pc_ui_helper.py cleanup <extra numbers>`."
+}
