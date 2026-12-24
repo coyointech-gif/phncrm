@@ -20,11 +20,30 @@ class MainActivity : BridgeActivity() {
         registerPlugin(RescigoPhonePlugin::class.java)
         super.onCreate(savedInstanceState)
         handleTelIntent(intent)
+        handleCallIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         handleTelIntent(intent)
+        handleCallIntent(intent)
+    }
+
+    /** Opened by RescigoInCallService for a live call: show over the lock screen + tell JS. */
+    private fun handleCallIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra("rescigo_call", false) != true) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true); setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        val key = (intent.getStringExtra("rescigo_call_key") ?: "").replace("'", "")
+        bridge?.webView?.post {
+            bridge.webView.evaluateJavascript(
+                "window.__RESCIGO_CALL__ = '$key'; window.dispatchEvent(new CustomEvent('rescigo:call-ui', { detail: { call_key: '$key' } }));", null)
+        }
     }
 
     private fun handleTelIntent(intent: Intent?) {

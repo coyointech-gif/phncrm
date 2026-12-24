@@ -232,12 +232,29 @@ async def phone_sync(body: PhoneCallSyncIn,
             "customer_name": (cust or {}).get("name"),
             "customer_code": (cust or {}).get("customer_code"),
             "source": "companion",
-            "outcome": None,
             "updated_at": now_iso(),
         }
+        # One record per call: if the Rescigo Phone app already reported this call live,
+        # enrich that row instead of inserting a duplicate from the call log.
+        live = await db.phone_calls.find_one({"tenant_id": tid, "alt_keys": dedup}, {"_id": 0, "id": 1})
+        if not live and not await db.phone_calls.find_one({"tenant_id": tid, "dedup_key": dedup}, {"_id": 0, "id": 1}):
+            norm = _normalize_phone(c.number)
+            try:
+                st = datetime.fromisoformat(c.started_at.replace("Z", "+00:00"))
+                st = st if st.tzinfo else st.replace(tzinfo=timezone.utc)
+                lo, hi = (st - timedelta(seconds=120)).isoformat(), (st + timedelta(seconds=120)).isoformat()
+                live = await db.phone_calls.find_one({"tenant_id": tid, "staff_id": uid, "source": "app_live", "phone_normalized": norm,
+                                                      "started_at": {"$gte": lo, "$lte": hi}}, {"_id": 0, "id": 1})
+            except ValueError:
+                live = None
+        if live:
+            await db.phone_calls.update_one({"id": live["id"]}, {"$addToSet": {"alt_keys": dedup},
+                                                                  "$set": {"external_id": c.external_id, "calllog_duration_sec": int(c.duration_sec or 0)}})
+            updated += 1
+            continue
         result = await db.phone_calls.update_one(
             {"tenant_id": tid, "dedup_key": dedup},
-            {"$set": doc, "$setOnInsert": {"created_at": now_iso()}},
+            {"$set": doc, "$setOnInsert": {"created_at": now_iso(), "outcome": None, "id": __import__("uuid").uuid4().hex}},
             upsert=True,
         )
         if result.upserted_id:

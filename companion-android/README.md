@@ -234,3 +234,17 @@ Everything the companion syncs shows up in the `Phone CRM` page under
 the CRM section (`/crm/phone` on the web app). Staff can log manual
 calls from there, mark outcomes, and call customers back via the
 `tel:` action.
+
+## Default phone app mode (Phone CRM v2)
+
+`native/RescigoInCallService.kt` lets Rescigo Phone become the phone's **default calling app**
+(Profile → Permissions → "Default phone app"). When it is:
+
+- every incoming/outgoing call opens the in-app call screen (over the lock screen) with live timer,
+  caller identification and Answer / Mute / Hold / Speaker / End;
+- each state change is posted to `POST /api/crm/phone/events` (unique `event_id`, retried, de-duplicated)
+  so the web Phone CRM shows the same call live and the call-log sync merges into the same record;
+- the web Phone CRM can send Mute / Hold / End, which the app polls from `/api/crm/phone/commands`.
+
+Call logs saved without internet are queued on the phone and synced later (`client_ref` prevents duplicates).
+Rescigo Phone never records call audio. This mode needs a **new APK** (native code changed).

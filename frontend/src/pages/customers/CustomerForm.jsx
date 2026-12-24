@@ -52,7 +52,7 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
   const [packages, setPackages] = useState([]);
   // Iter 78 — D-BMW waste-type options for the "Primary waste" chips.
   const [wasteTypeOptions, setWasteTypeOptions] = useState([]);
-  const [form, setForm] = useState(initial ? {
+  const [form, setForm] = useState(initial?.id ? {
     ...initial,
     // Coerce absent legacy fields to sensible editable defaults.
     primary_waste_types: initial.primary_waste_types || [],
@@ -74,6 +74,7 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     auto_schedule_frequency: "on_demand",
     primary_waste_types: [],
     preferred_service_category: "", package_id: "", service_status: "active",
+    ...(initial || {}),
   });
 
   useEffect(() => {

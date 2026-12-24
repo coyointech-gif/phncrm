@@ -40,6 +40,7 @@ log "Copying Kotlin sources into $JAVA_DIR"
 cp -f "$NATIVE/RescigoPhonePlugin.kt"           "$JAVA_DIR/"
 cp -f "$NATIVE/IncomingCallOverlayService.kt"   "$JAVA_DIR/"
 cp -f "$NATIVE/RescigoCallScreeningService.kt"  "$JAVA_DIR/"
+cp -f "$NATIVE/RescigoInCallService.kt"         "$JAVA_DIR/"
 cp -f "$NATIVE/MainActivity.kt"                 "$JAVA_DIR/MainActivity.kt"
 
 # Delete Capacitor's default template MainActivity(.java|.kt) if it

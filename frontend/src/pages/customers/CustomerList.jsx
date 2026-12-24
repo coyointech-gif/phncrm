@@ -70,7 +70,10 @@ function downloadCustomerCsv(rows) {
 export default function CustomerList({ filterStatus }) {
   const [items, setItems] = useState([]);
   const [q, setQ] = useState("");
-  const [openForm, setOpenForm] = useState(false);
+  const [openForm, setOpenForm] = useState(() => {
+    const ph = new URLSearchParams(window.location.search).get("new_phone");
+    return ph ? { phone: ph.replace(/\D/g, "").slice(-10) } : false;
+  });
   const [dupReview, setDupReview] = useState(null);  // customer object being reviewed
   const [csvOpen, setCsvOpen] = useState(false);
   const [selected, setSelected] = useState(new Set());
@@ -726,7 +729,7 @@ export default function CustomerList({ filterStatus }) {
         </div>
       </div>
 
-      {openForm && <CustomerForm onClose={() => setOpenForm(false)} onSaved={load} />}
+      {openForm && <CustomerForm initial={typeof openForm === "object" ? openForm : undefined} onClose={() => setOpenForm(false)} onSaved={load} />}
       {scheduleFor && <ScheduleServiceDialog customer={scheduleFor} packages={packages} onClose={() => setScheduleFor(null)}/>}
       {payFor && <PayLinkDialog client={api} path={`/customers/${payFor.id}/due-pay-link`} onClose={() => setPayFor(null)}/>}
       {dupReview && (

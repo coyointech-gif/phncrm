@@ -45,9 +45,105 @@ import com.getcapacitor.annotation.PermissionCallback
             alias = "phoneState",
             strings = [Manifest.permission.READ_PHONE_STATE],
         ),
+        Permission(
+            alias = "callPhone",
+            strings = [Manifest.permission.CALL_PHONE],
+        ),
     ],
 )
 class RescigoPhonePlugin : Plugin() {
+
+    // ── Default phone app (ROLE_DIALER) + live call bridge ────────
+    private val callListener: (org.json.JSONObject) -> Unit = { ev ->
+        notifyListeners("callState", JSObject.fromJSONObject(ev), true)
+    }
+
+    override fun load() {
+        RescigoInCallService.listeners.add(callListener)
+    }
+
+    override fun handleOnDestroy() {
+        RescigoInCallService.listeners.remove(callListener)
+        super.handleOnDestroy()
+    }
+
+    @PluginMethod
+    fun notificationsEnabled(call: PluginCall) {
+        call.resolve(JSObject().put("granted", androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()))
+    }
+
+    @PluginMethod
+    fun openNotificationSettings(call: PluginCall) {
+        val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(i)
+        call.resolve(JSObject().put("prompted", true))
+    }
+
+    @PluginMethod
+    fun isDefaultDialer(call: PluginCall) {
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+        call.resolve(JSObject().put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+            .put("granted", tm.defaultDialerPackage == context.packageName))
+    }
+
+    @PluginMethod
+    fun requestDialerRole(call: PluginCall) {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_DIALER)
+            } else {
+                Intent(android.telecom.TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                    .putExtra(android.telecom.TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
+            }
+            activity.startActivity(intent)
+            call.resolve(JSObject().put("prompted", true))
+        } catch (t: Throwable) {
+            call.reject("Cannot request default phone app: ${t.message}")
+        }
+    }
+
+    @PluginMethod
+    fun callControl(call: PluginCall) {
+        val action = call.getString("action") ?: run { call.reject("action required"); return }
+        val err = RescigoInCallService.control(action, call.getString("call_key"))
+        if (err == null) call.resolve(JSObject().put("ok", true)) else call.resolve(JSObject().put("ok", false).put("error", err))
+    }
+
+    @PluginMethod
+    fun activeCall(call: PluginCall) {
+        val snap = RescigoInCallService.snapshot()
+        call.resolve(JSObject().put("call", if (snap == null) null else JSObject.fromJSONObject(snap)))
+    }
+
+    @PluginMethod
+    fun placeCall(call: PluginCall) {
+        val number = call.getString("number") ?: run { call.reject("number required"); return }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissionForAlias("callPhone", call, "placeCallAfterPerm"); return
+        }
+        doPlaceCall(call, number)
+    }
+
+    @PermissionCallback
+    private fun placeCallAfterPerm(call: PluginCall) {
+        if (getPermissionState("callPhone") != com.getcapacitor.PermissionState.GRANTED) { call.reject("Phone permission denied"); return }
+        doPlaceCall(call, call.getString("number") ?: "")
+    }
+
+    private fun doPlaceCall(call: PluginCall, number: String) {
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager
+        try {
+            tm.placeCall(Uri.fromParts("tel", number, null), android.os.Bundle())
+            call.resolve(JSObject().put("ok", true))
+        } catch (t: SecurityException) {
+            openDialerFallback(number); call.resolve(JSObject().put("ok", true).put("fallback", "dialer"))
+        }
+    }
+
+    private fun openDialerFallback(number: String) {
+        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
     // ── list() ────────────────────────────────────────────────────
     @PluginMethod

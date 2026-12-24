@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Preferences } from "@capacitor/preferences";
 import { registerPlugin } from "@capacitor/core";
+import { Ic, Avatar, CALL_TYPES, OUTCOMES, label, dur, dt, fmtPhone } from "./ui.jsx";
+import { Home, CallScreen, LogSheet, History, Callbacks, Customers, Profile } from "./screens.jsx";
 
 // Native bridge — see companion-android/native/RescigoPhonePlugin.kt.
 // On non-Android web (dev previews) this returns a stub whose calls
@@ -186,756 +188,268 @@ async function loadRecentCalls() {
   const lastSyncedMs = Number(await P.get("last_synced_ms", "0")) || 0;
   return rows.map(r => ({ ...r, synced: r.date_ms <= lastSyncedMs }));
 }
+// ═══════════════════════════════════════════════════════════════════
+// UI — Rescigo Phone CRM (forest-green redesign)
+// ═══════════════════════════════════════════════════════════════════
+const api = (token) => (path, opts = {}) => backend(path, { ...opts, token });
+const uid = () => (crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
+const LOGO = `${SERVER_URL}/brand/pwa-192.png`;
 
-// ═══════════════════════════════════════════════════════════════════
-// UI
-// ═══════════════════════════════════════════════════════════════════
+async function queuePush(key, item) {
+  const q = JSON.parse((await P.get(key, "[]")) || "[]");
+  q.push(item);
+  await P.set(key, JSON.stringify(q.slice(-200)));
+  return q.length;
+}
+
 function App() {
   const [screen, setScreen] = useState("loading");
-  const [tab, setTab]       = useState("home");
-  const [ctx, setCtx]       = useState({});
-  const [err, setErr]       = useState(null);
-  const [busy, setBusy]     = useState(false);
+  const [tab, setTab] = useState("home");
+  const [histTab, setHistTab] = useState("all");
+  const [ctx, setCtx] = useState({});
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
-  const [overlayGranted, setOverlayGranted] = useState(null);
-  const [update, setUpdate] = useState(null);       // {version_name, apk_url, notes}
-  const [updateBusy, setUpdateBusy] = useState(false);
-  // Iter 211 — Home tab visibility state
-  const [sims, setSims]                 = useState([]);
-  const [recentCalls, setRecentCalls]   = useState([]);
-  const [recentLoading, setRecentLoading] = useState(false);
-  // Iter 212 — role state + inbound tel-intent handling
-  const [screeningRole, setScreeningRole] = useState({ supported: false, granted: false });
-  const [telIntent, setTelIntent]         = useState(null);
+  const [dash, setDash] = useState(null);
+  const [call, setCall] = useState(null);        // native live call
+  const [row, setRow] = useState(null);          // backend phone_calls row for it
+  const [showCall, setShowCall] = useState(false);
+  const [log, setLog] = useState(null);          // {row, customer, number}
+  const [detail, setDetail] = useState(null);
+  const [staff, setStaff] = useState([]);
+  const [pending, setPending] = useState(0);
+  const [perms, setPerms] = useState({});
+  const [refresh, setRefresh] = useState(0);
+  const [update, setUpdate] = useState(null);
+  const [toast, setToast] = useState("");
+  const [version, setVersion] = useState("");
   const bootRef = useRef(false);
+  const callRef = useRef(null);
+  callRef.current = call;
+  const A = useCallback((p, o) => api(ctx.token)(p, o), [ctx.token]);
+  const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 
-  // Auto-updater — checks GitHub Releases on boot + every 30 min.
+  // updater (unchanged behaviour)
   useEffect(() => {
-    let cancelled = false;
-    const check = async () => {
+    (async () => {
       try {
-        const [remote, local] = await Promise.all([
-          fetchLatestRelease(),
-          currentNativeVersion(),
-        ]);
-        if (cancelled || !remote?.version_name || !remote?.apk_url) return;
-        if (semverGt(remote.version_name, local.versionName || "0.0.0")) {
-          setUpdate({ ...remote, current: local.versionName });
-        }
-      } catch (e) {
-        // Silent — updater is best-effort.
-        console.warn("[updater]", e?.message || e);
-      }
-    };
-    check();
-    const iv = setInterval(check, UPDATE_CHECK_MS);
-    return () => { cancelled = true; clearInterval(iv); };
+        const [remote, local] = await Promise.all([fetchLatestRelease(), currentNativeVersion()]);
+        setVersion(local.versionName || "");
+        if (remote?.version_name && remote?.apk_url && semverGt(remote.version_name, local.versionName || "0.0.0")) setUpdate(remote);
+      } catch { /* best effort */ }
+    })();
   }, []);
 
-  const installUpdate = async () => {
-    if (!update?.apk_url) return;
-    setUpdateBusy(true);
-    try {
-      await nativeCall("installApk", { url: update.apk_url });
-      // Native handoff succeeded — the OS installer takes over.
-    } catch (e) {
-      setErr(`Update failed: ${e?.message || e}`);
-    } finally { setUpdateBusy(false); }
-  };
-
-  // Boot
   useEffect(() => {
     if (bootRef.current) return;
     bootRef.current = true;
     (async () => {
-      const deviceId  = await getDeviceId();
-      const token     = await P.get("token");
-      const identifier = await P.get("identifier");
-      const name      = await P.get("name");
-      const role      = await P.get("role");
-      setCtx({ deviceId, token, identifier, name, role });
-      if (token) {
-        await saveAuthNative(token);
-        const ov = await nativeCall("hasOverlayPermission");
-        setOverlayGranted(ov?.granted ?? null);
-      }
-      setScreen(token ? "app" : "login");
+      const deviceId = await getDeviceId();
+      const c = { deviceId, token: await P.get("token"), identifier: await P.get("identifier"), name: await P.get("name"), role: await P.get("role") };
+      setCtx(c);
+      if (c.token) await saveAuthNative(c.token);
+      setScreen(c.token ? "app" : "login");
     })();
   }, []);
+
+  const signOut = async () => { await P.del("token"); await saveAuthNative(""); setCtx((c) => ({ ...c, token: null })); setScreen("login"); };
+  const guard = async (fn) => {
+    try { return await fn(); } catch (e) { if (e.status === 401) { await signOut(); setErr("Signed out — please sign in again."); } throw e; }
+  };
 
   const doLogin = async (identifier, passcode) => {
     setErr(null); setBusy(true);
     try {
       const r = await passcodeLogin(identifier, passcode, ctx.deviceId);
-      await P.set("token", r.token);
-      await P.set("identifier", identifier);
-      await P.set("name", r.user?.name || "");
-      await P.set("role", r.user?.role || "");
+      await P.set("token", r.token); await P.set("identifier", identifier); await P.set("name", r.user?.name || ""); await P.set("role", r.user?.role || "");
       await saveAuthNative(r.token);
-      setCtx((c) => ({
-        ...c,
-        token: r.token,
-        identifier,
-        name: r.user?.name || "",
-        role: r.user?.role || "",
-      }));
-      const ov = await nativeCall("hasOverlayPermission");
-      setOverlayGranted(ov?.granted ?? null);
+      setCtx((c) => ({ ...c, token: r.token, identifier, name: r.user?.name || "", role: r.user?.role || "" }));
       setScreen("app");
     } catch (e) { setErr(String(e.message || e)); }
     setBusy(false);
   };
 
+  const loadDash = useCallback(() => ctx.token && A("/api/crm/phone/dashboard", { params: { mine: true } }).then(setDash).catch(() => {}), [A, ctx.token]);
+  const loadPerms = useCallback(async () => {
+    const [d, ov, nt, cl] = await Promise.all([nativeCall("isDefaultDialer"), nativeCall("hasOverlayPermission"), nativeCall("notificationsEnabled"),
+      nativeCall("list", { since: String(Date.now()), limit: 1 })]);
+    setPerms({ dialer: !!d?.granted, overlay: !!ov?.granted, notifications: !!nt?.granted, callLog: !!cl });
+  }, []);
+
+  // ── offline queues: call events + call logs ────────────────────
+  const flush = useCallback(async () => {
+    if (!ctx.token) return;
+    for (const key of ["pending_events", "pending_logs"]) {
+      const q = JSON.parse((await P.get(key, "[]")) || "[]");
+      const left = [];
+      for (const item of q) {
+        try { await A(key === "pending_events" ? "/api/crm/phone/events" : "/api/crm/phone/calls/save", { method: "POST", body: item }); }
+        catch (e) { if (!e.status || e.status >= 500) left.push(item); }
+      }
+      await P.set(key, JSON.stringify(left));
+    }
+    setPending(JSON.parse((await P.get("pending_logs", "[]")) || "[]").length);
+  }, [A, ctx.token]);
+
   const doSync = useCallback(async () => {
     if (!ctx.token) return;
     setStatus({ running: true });
-    try {
-      const r = await syncNow({ token: ctx.token, deviceId: ctx.deviceId });
-      setStatus({ running: false, ok: true, result: r });
-    } catch (e) {
-      if (e.status === 401) {
-        await P.del("token");
-        setCtx((c) => ({ ...c, token: null }));
-        setErr("Signed out — please sign in again.");
-        setScreen("login");
-        return;
-      }
-      setStatus({ running: false, ok: false, error: String(e.message || e) });
-    }
-    // Iter 211 — refresh the visible call history right after any sync
-    // attempt so the user immediately sees the "synced" badges flip
-    // regardless of whether new rows were pushed.
-    try { setRecentCalls(await loadRecentCalls()); } catch { /* noop */ }
-  }, [ctx]);
-
-  // Iter 211 — Load SIMs + recent calls on entering the Home tab.
-  // Both degrade to empty arrays when the plugin methods aren't
-  // present (dev preview / older APK), so the UI never white-screens.
-  const loadHomeData = useCallback(async () => {
-    setRecentLoading(true);
-    try {
-      const [sList, calls, role] = await Promise.all([
-        listNativeSims(),
-        loadRecentCalls(),
-        nativeCall("hasCallScreeningRole").catch(() => ({ supported: false, granted: false })),
-      ]);
-      setSims(sList);
-      setRecentCalls(calls);
-      setScreeningRole(role || { supported: false, granted: false });
-    } catch (e) {
-      console.warn("[home] load failed", e);
-    } finally { setRecentLoading(false); }
-  }, []);
-
-  // Iter 212 — request the ROLE_CALL_SCREENING system prompt.
-  const requestScreeningRole = useCallback(async () => {
-    try {
-      const r = await nativeCall("requestCallScreeningRole");
-      // After the user picks Yes/No the OS returns us here; re-probe
-      // in ~1.5 s so the button label updates.
-      setTimeout(async () => {
-        const now = await nativeCall("hasCallScreeningRole").catch(() => null);
-        if (now) setScreeningRole(now);
-      }, 1500);
-      return r;
-    } catch (e) {
-      setErr(String(e.message || e));
-    }
-  }, []);
-
-  // Iter 212 — open Android's default-apps screen so the operator can
-  // pick Rescigo Phone as the default handler for tel: links.
-  const openTelHandlerSettings = useCallback(async () => {
-    try { await nativeCall("requestTelHandlerDefault"); }
-    catch (e) { setErr(String(e.message || e)); }
-  }, []);
-
-  // Iter 212 — listen for tel: intents pushed by MainActivity when the
-  // user picks Rescigo Phone from Android's "Open with" chooser.
-  useEffect(() => {
-    const initial = typeof window !== "undefined" && window.__RESCIGO_TEL_INTENT__;
-    if (initial) setTelIntent({ number: initial, ts: Date.now() });
-    const onTel = (ev) => {
-      const num = ev?.detail?.number || window.__RESCIGO_TEL_INTENT__ || "";
-      if (num) setTelIntent({ number: num, ts: Date.now() });
-    };
-    window.addEventListener("rescigo:tel-intent", onTel);
-    return () => window.removeEventListener("rescigo:tel-intent", onTel);
-  }, []);
+    try { setStatus({ running: false, ok: true, result: await guard(() => syncNow({ token: ctx.token, deviceId: ctx.deviceId })) }); }
+    catch (e) { setStatus({ running: false, ok: false, error: String(e.message || e) }); }
+    loadDash();
+  }, [ctx, loadDash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (screen !== "app" || tab !== "home") return;
-    loadHomeData();
-    doSync();
-    const iv = setInterval(doSync, SYNC_MS);
-    return () => clearInterval(iv);
-  }, [screen, tab, doSync, loadHomeData]);
+    if (screen !== "app") return undefined;
+    loadDash(); loadPerms(); flush(); doSync();
+    A("/api/crm/phone/assignees").then(setStaff).catch(() => {});
+    const t1 = setInterval(loadDash, 30000), t2 = setInterval(doSync, SYNC_MS), t3 = setInterval(flush, 30000);
+    const on = () => flush();
+    window.addEventListener("online", on);
+    return () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); window.removeEventListener("online", on); };
+  }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const enableOverlay = async () => {
-    const r = await nativeCall("requestOverlay");
-    if (r?.granted) {
-      setOverlayGranted(true);
-      await nativeCall("startOverlay");
-    } else {
-      // The system Settings screen will now be open — user grants and returns.
-      setOverlayGranted(false);
-    }
-  };
-  const startOverlay = async () => {
-    const r = await nativeCall("startOverlay");
-    if (r?.started) setOverlayGranted(true);
-    else if (r?.reason === "overlay_permission_missing") enableOverlay();
-  };
-
-  const signOut = async () => {
-    await P.del("token"); await saveAuthNative("");
-    setCtx((c) => ({ ...c, token: null }));
-    setScreen("login");
-  };
-
-  const forgetDevice = async () => {
-    await P.del("token"); await P.del("identifier");
-    await P.del("name");  await P.del("role");
-    await saveAuthNative("");
-    setCtx({ deviceId: ctx.deviceId });
-    setScreen("login");
-  };
-
-  // ── render ───────────────────────────────────────────────────
-  if (screen === "loading") return <Splash/>;
-
-  if (screen === "login") return (
-    <Screen>
-      <Header/>
-      <div className="card">
-        <div className="card-title">Sign in</div>
-        <div className="muted small mb-3">
-          Enter your <b>phone or email</b> and the <b>6-digit passcode</b> your admin gave you.
-        </div>
-        <LoginForm busy={busy} initial={ctx.identifier} onSubmit={doLogin}/>
-        {err && <div className="err">{err}</div>}
-      </div>
-      <div className="footer"><a href="https://rescigo.in" className="footer-link">rescigo.in</a></div>
-    </Screen>
-  );
-
-  return (
-    <Screen>
-      <Header user={ctx.name} role={ctx.role}/>
-
-      {update && (
-        <UpdateBanner
-          update={update}
-          busy={updateBusy}
-          onInstall={installUpdate}
-          onDismiss={() => setUpdate(null)}
-        />
-      )}
-
-      {tab === "home" && (
-        <HomeTab
-          status={status}
-          onSync={doSync}
-          overlayGranted={overlayGranted}
-          onEnableOverlay={enableOverlay}
-          onStartOverlay={startOverlay}
-          sims={sims}
-          recentCalls={recentCalls}
-          recentLoading={recentLoading}
-          onReload={loadHomeData}
-          screeningRole={screeningRole}
-          onRequestScreening={requestScreeningRole}
-          onOpenTelSettings={openTelHandlerSettings}
-          telIntent={telIntent}
-          onDismissTelIntent={() => setTelIntent(null)}
-          onDial={(num) => nativeCall("openDialer", { number: num })}
-          err={err}
-        />
-      )}
-      {tab === "dial"  && <DialTab token={ctx.token}/>}
-      {tab === "me"    && <MeTab ctx={ctx} onSignOut={signOut} onForget={forgetDevice}/>}
-
-      <TabBar tab={tab} setTab={setTab}/>
-    </Screen>
-  );
-}
-
-// ── Home tab ─────────────────────────────────────────────────────
-// Iter 211 — surfaces device SIMs, last-24h call history, and the
-// sync control together so the operator can see exactly what will be
-// pushed to Rescigo before hitting "Sync now".
-function HomeTab({ status, onSync, overlayGranted: ov,
-                    onEnableOverlay, onStartOverlay,
-                    sims = [], recentCalls = [],
-                    recentLoading, onReload,
-                    screeningRole = { supported: false, granted: false },
-                    onRequestScreening,
-                    onOpenTelSettings,
-                    telIntent, onDismissTelIntent, onDial,
-                    err }) {
-  return (
-    <>
-      {/* Iter 212 — tel: intent banner (fires when the user tapped a
-          phone number anywhere in Android and chose Rescigo Phone). */}
-      {telIntent && (
-        <div className="card tel-banner" data-testid="home-tel-banner">
-          <div className="tel-icon">📞</div>
-          <div className="tel-body">
-            <div className="tel-title">Dial {telIntent.number}?</div>
-            <div className="muted small">
-              Tap the button to hand the number to Android&apos;s dialer.
-              Your CRM will log the call on the next sync.
-            </div>
-          </div>
-          <div className="tel-actions">
-            <button className="primary" data-testid="tel-dial"
-                    onClick={() => { onDial?.(telIntent.number); onDismissTelIntent?.(); }}>
-              Dial
-            </button>
-            <button className="link small" data-testid="tel-dismiss"
-                    onClick={onDismissTelIntent}>Dismiss</button>
-          </div>
-        </div>
-      )}
-
-      {/* Device / SIM card */}
-      <div className="card" data-testid="home-sims-card">
-        <div className="card-title">This device</div>
-        {sims.length === 0 && (
-          <div className="muted small">
-            SIM information not available on this build. Calls are still
-            synced using the phone&apos;s call log.
-          </div>
-        )}
-        {sims.length > 0 && (
-          <div className="sim-list" data-testid="home-sim-list">
-            {sims.map(s => (
-              <div key={s.subscription_id || s.slot}
-                    className="sim-chip"
-                    data-testid={`sim-${s.slot ?? s.subscription_id}`}>
-                <div className="sim-slot">SIM {(s.slot ?? 0) + 1}</div>
-                <div className="sim-body">
-                  <div className="sim-num">
-                    {s.phone_number || s.display_name || s.carrier_name || "Unknown"}
-                  </div>
-                  <div className="sim-carrier small muted">
-                    {s.carrier_name || "—"}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Sync card */}
-      <div className="card" data-testid="home-sync-card">
-        <div className="card-title-row">
-          <div className="card-title">Call log sync</div>
-          <button className="link small" onClick={onReload}
-                   data-testid="home-reload"
-                   disabled={recentLoading || status?.running}>
-            {recentLoading ? "…" : "Refresh"}
-          </button>
-        </div>
-        <div className="muted small mb-3">
-          Incoming, outgoing and missed calls sync to your Rescigo CRM
-          every 2 minutes. Tap Sync now to push immediately.
-        </div>
-        <button className="primary" onClick={onSync} disabled={status?.running}
-                 data-testid="sync-now">
-          {status?.running ? "Syncing…" : "Sync now"}
-        </button>
-        {status?.skipped && <div className="muted small mt-2">No new calls to sync.</div>}
-        {status?.result && !status.result.skipped && (
-          <div className="stats">
-            <Stat label="Added"   value={status.result.inserted ?? 0} tone="ok"/>
-            <Stat label="Updated" value={status.result.updated  ?? 0}/>
-            <Stat label="Matched" value={status.result.matched  ?? 0} tone="accent"/>
-          </div>
-        )}
-        {status?.error && <div className="err">{status.error}</div>}
-        {err && <div className="err">{err}</div>}
-      </div>
-
-      {/* Recent calls */}
-      <div className="card" data-testid="home-recent-card">
-        <div className="card-title-row">
-          <div className="card-title">Recent calls · last 24 h</div>
-          <div className="muted small">
-            {recentLoading ? "Loading…" : `${recentCalls.length} rows`}
-          </div>
-        </div>
-        {!recentLoading && recentCalls.length === 0 && (
-          <div className="muted small">
-            No calls in the last 24 hours. Once your phone rings, calls
-            will appear here.
-          </div>
-        )}
-        <div className="call-list" data-testid="home-call-list">
-          {recentCalls.slice(0, 30).map(c => (
-            <CallRow key={c.external_id} c={c}/>
-          ))}
-        </div>
-      </div>
-
-      {/* Iter 212 — Call-screening role (Android 10+) */}
-      <div className="card" data-testid="home-screening-card">
-        <div className="card-title">Set as Caller-ID app</div>
-        <div className="muted small mb-3">
-          Rescigo Phone sees every incoming call the moment it arrives — before
-          your dialer even rings — so the CRM overlay and call log stay
-          rock-solid. Your stock Phone app stays intact; we never block
-          or silence calls.
-        </div>
-        {!screeningRole.supported && (
-          <div className="muted small">
-            Not supported on this Android version. Available on Android 10 and later.
-          </div>
-        )}
-        {screeningRole.supported && screeningRole.granted && (
-          <div className="ok small" data-testid="screening-granted">
-            ✓ Rescigo Phone is your Caller-ID &amp; spam app.
-          </div>
-        )}
-        {screeningRole.supported && !screeningRole.granted && (
-          <button className="primary" onClick={onRequestScreening}
-                   data-testid="request-screening-role">
-            Set Rescigo as Caller-ID app
-          </button>
-        )}
-      </div>
-
-      {/* Iter 212 — Default handler for tel: links */}
-      <div className="card" data-testid="home-tel-handler-card">
-        <div className="card-title">Handle phone-number links</div>
-        <div className="muted small mb-3">
-          Pick Rescigo Phone whenever you tap a phone number in Android
-          — WhatsApp, email, browser, contacts — so calls launch straight
-          from CRM instead of the generic dialer chooser.
-        </div>
-        <button className="primary secondary" onClick={onOpenTelSettings}
-                 data-testid="request-tel-handler">
-          Open default-apps settings
-        </button>
-      </div>
-
-      {/* Caller-ID overlay */}
-      <div className="card">
-        <div className="card-title">Caller ID overlay</div>
-        <div className="muted small mb-3">
-          Shows the caller&apos;s Rescigo profile floating on top of the dialer
-          when the phone rings.
-        </div>
-        {ov === true && (
-          <button className="primary secondary" onClick={onStartOverlay}
-                   data-testid="start-overlay">
-            Start caller-ID service
-          </button>
-        )}
-        {ov === false && (
-          <>
-            <div className="warn small">
-              Permission needed — tap below and enable
-              &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
-            </div>
-            <button className="primary" onClick={onEnableOverlay}
-                     data-testid="enable-overlay">
-              Enable overlay permission
-            </button>
-          </>
-        )}
-        {ov === null && (
-          <div className="muted small">
-            Caller-ID overlay is available on the full-native build.
-            You&apos;re on the lightweight build for now — everything
-            else works.
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
-// ── Call row atom ────────────────────────────────────────────────
-function CallRow({ c }) {
-  const meta = CALL_TYPE_META[c.type] || CALL_TYPE_META.default;
-  const t = new Date(c.date_ms || c.started_at);
-  const timeLabel = t.toLocaleString(undefined, {
-    hour: "2-digit", minute: "2-digit",
-    day: "2-digit", month: "short",
-  });
-  return (
-    <div className="call-row" data-testid={`call-row-${c.external_id}`}>
-      <div className={`call-dot ${meta.tone}`} title={meta.label}>{meta.icon}</div>
-      <div className="call-body">
-        <div className="call-name">{c.display_name || c.number || "Unknown"}</div>
-        <div className="call-sub">
-          <span>{meta.label}</span>
-          {c.number && <span className="dot">·</span>}
-          <span>{c.number}</span>
-          {c.duration_sec > 0 && <>
-            <span className="dot">·</span>
-            <span>{formatDuration(c.duration_sec)}</span>
-          </>}
-        </div>
-      </div>
-      <div className="call-right">
-        <div className="call-time muted small">{timeLabel}</div>
-        <div className={`call-badge ${c.synced ? "ok" : "pending"}`}
-              data-testid={`call-badge-${c.external_id}`}>
-          {c.synced ? "synced" : "pending"}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const CALL_TYPE_META = {
-  "1":       { label: "Incoming", icon: "↙", tone: "ok"     },
-  "incoming":{ label: "Incoming", icon: "↙", tone: "ok"     },
-  "2":       { label: "Outgoing", icon: "↗", tone: "accent" },
-  "outgoing":{ label: "Outgoing", icon: "↗", tone: "accent" },
-  "3":       { label: "Missed",   icon: "✕", tone: "warn"   },
-  "missed":  { label: "Missed",   icon: "✕", tone: "warn"   },
-  "5":       { label: "Rejected", icon: "⤫", tone: "warn"   },
-  "rejected":{ label: "Rejected", icon: "⤫", tone: "warn"   },
-  "default": { label: "Call",     icon: "•", tone: ""       },
-};
-
-function formatDuration(sec) {
-  if (sec < 60) return `${sec}s`;
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return s ? `${m}m ${s}s` : `${m}m`;
-}
-
-// ── Dial tab (customer search + tap-to-dial) ─────────────────────
-function DialTab({ token }) {
-  const [q, setQ]           = useState("");
-  const [results, setRes]   = useState([]);
-  const [busy, setBusy]     = useState(false);
-  const [dialing, setDial]  = useState("");
-  const tRef = useRef(null);
+  // ── live call bridge (native → JS → backend) ───────────────────
+  const onEvent = useCallback(async (ev) => {
+    setCall((c) => ({ ...(c && c.call_key === ev.call_key ? c : {}), ...ev, answeredAt: ev.state === "active" && !(c && c.answeredAt) ? Date.now() : c?.answeredAt,
+      muted: ev.state === "muted" ? true : ev.state === "unmuted" ? false : c?.muted, state: ["muted", "unmuted"].includes(ev.state) ? (c?.state || "active") : ev.state }));
+    if (["ringing", "dialing"].includes(ev.state)) { setShowCall(true); setRow(null); }
+    try { const r = await A("/api/crm/phone/events", { method: "POST", body: { ...ev, device_id: ctx.deviceId } }); if (r?.call) setRow(r.call); }
+    catch (e) { if (!e.status || e.status >= 500) await queuePush("pending_events", { ...ev, device_id: ctx.deviceId }); }
+    if (["ended", "missed", "rejected"].includes(ev.state)) { loadDash(); setRefresh((x) => x + 1); }
+  }, [A, ctx.deviceId, loadDash]);
 
   useEffect(() => {
-    if (tRef.current) clearTimeout(tRef.current);
-    if (q.trim().length < 2) { setRes([]); return; }
-    setBusy(true);
-    tRef.current = setTimeout(async () => {
+    if (screen !== "app") return undefined;
+    let h;
+    (async () => {
+      try { h = await RescigoPhone.addListener("callState", onEvent); } catch { /* old APK */ }
+      const a = await nativeCall("activeCall");
+      if (a?.call) { setCall({ ...a.call, state: a.call.state === 4 ? "active" : a.call.state === 2 ? "ringing" : a.call.state === 3 ? "holding" : "dialing" }); setShowCall(true); }
+    })();
+    const ui = () => setShowCall(true);
+    window.addEventListener("rescigo:call-ui", ui);
+    if (window.__RESCIGO_CALL__) setShowCall(true);
+    return () => { h?.remove?.(); window.removeEventListener("rescigo:call-ui", ui); };
+  }, [screen, onEvent]);
+
+  // web CRM → phone commands while a call is live
+  useEffect(() => {
+    if (!call || ["ended", "missed", "rejected"].includes(call.state)) return undefined;
+    const t = setInterval(async () => {
       try {
-        const r = await doSearch(q.trim(), token);
-        setRes(r.results || []);
-      } catch (e) { console.warn(e); setRes([]); }
-      finally { setBusy(false); }
-    }, 300);
-    return () => tRef.current && clearTimeout(tRef.current);
-  }, [q, token]);
+        const r = await A("/api/crm/phone/commands");
+        for (const c of r.commands || []) {
+          const res = await nativeCall("callControl", { action: c.action, call_key: callRef.current?.call_key });
+          await A(`/api/crm/phone/commands/${c.id}/ack`, { method: "POST", body: { ok: !!res?.ok, error: res?.error } });
+        }
+      } catch { /* retry next tick */ }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [call?.call_key, call?.state, A]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dial = async (num) => {
-    setDial(num);
-    // Try native plugin first (works in a full-native APK); otherwise
-    // fall back to the `tel:` URL which Android will hand off to the
-    // system dialer even from a plain thin-shell WebView.
-    const r = await nativeCall("openDialer", { number: num });
-    if (!r) {
-      try { window.location.href = `tel:${num}`; } catch { /* ignore */ }
+  const control = async (action) => {
+    const r = await nativeCall("callControl", { action, call_key: call?.call_key });
+    if (!r?.ok) flash(r?.error || "Make Rescigo Phone your default phone app to control calls");
+  };
+  const dial = async (number) => {
+    if (!number) return;
+    const r = await nativeCall("placeCall", { number });
+    if (!r) await nativeCall("openDialer", { number });
+  };
+  const saveLog = async (body) => {
+    const item = { ...body, client_ref: uid() };
+    try { await guard(() => A("/api/crm/phone/calls/save", { method: "POST", body: item })); flash("Call log saved"); }
+    catch (e) {
+      if (e.status && e.status < 500) throw e;
+      setPending(await queuePush("pending_logs", item)); flash("Saved offline — will sync when you're back online");
     }
-    setTimeout(() => setDial(""), 800);
+    setLog(null); setDetail(null); loadDash(); setRefresh((x) => x + 1);
+    if (call && ["ended", "missed", "rejected"].includes(call.state)) { setCall(null); setRow(null); setShowCall(false); }
+  };
+  const grant = async (k) => {
+    if (k === "dialer") await nativeCall("requestDialerRole");
+    if (k === "overlay") { const r = await nativeCall("requestOverlay"); if (r?.granted) await nativeCall("startOverlay"); }
+    if (k === "notifications") await nativeCall("openNotificationSettings");
+    if (k === "callLog") await nativeCall("list", { since: String(Date.now()), limit: 1 });
+    setTimeout(loadPerms, 1500);
+  };
+  const onAction = (k) => {
+    if (k === "active") { if (call) setShowCall(true); else flash("No active call right now"); }
+    if (k === "search") setTab("customers");
+    if (k === "log") setLog({ row: null, customer: null, number: "" });
+    if (k === "missed" || k === "recent") { setHistTab(k === "missed" ? "missed" : "all"); setTab("calls"); }
+    if (k === "callbacks") setTab("callbacks");
   };
 
+  if (screen === "loading") return <div className="splash"><img src={LOGO} alt="" width="72" height="72" style={{ borderRadius: 18 }} /></div>;
+  if (screen === "login") return (
+    <div className="screen">
+      <div className="top"><img src={LOGO} alt="" /><div><div className="t1">Rescigo Health</div><div className="t2">Phone CRM</div></div></div>
+      <div className="card"><div className="b" style={{ fontSize: 20 }}>Sign in</div>
+        <div className="small muted" style={{ margin: "6px 0 10px" }}>Use your phone or email and the 6-digit passcode your admin gave you.</div>
+        <LoginForm busy={busy} initial={ctx.identifier} onSubmit={doLogin} />
+        {err && <div className="err">{err}</div>}</div>
+    </div>);
+  const live = call && !["ended", "missed", "rejected"].includes(call.state) ? { ...call, customer_name: row?.customer_name } : null;
+  const NAV = [["home", "Home", "home"], ["calls", "Calls", "phone"], ["customers", "Customers", "users"], ["callbacks", "Callbacks", "clock"], ["profile", "Profile", "user"]];
   return (
-    <div className="card">
-      <div className="card-title">Find customer</div>
-      <div className="muted small mb-3">
-        Search by name, phone, or customer code. Tap to dial.
+    <div className="screen">
+      <div className="top">
+        <img src={LOGO} alt="" /><div><div className="t1">Rescigo Health</div><div className="t2">Phone CRM · {ctx.name || "Staff"}</div></div><div className="sp" />
+        <button className="iconbtn" onClick={() => setTab("callbacks")} data-testid="top-bell"><Ic n="bell" />{dash?.callback_due > 0 && <span className="dot">{dash.callback_due}</span>}</button>
+        <button onClick={() => setTab("profile")} data-testid="top-profile"><Avatar name={ctx.name} /></button>
       </div>
-      <input
-        value={q} onChange={(e) => setQ(e.target.value)} autoFocus
-        placeholder="e.g. 9447… or Anitha or TH26G…"
-        data-testid="search-input"
-        className="search-box"
-      />
-      {busy && <div className="muted small mt-2">Searching…</div>}
-      {!busy && q.trim().length >= 2 && results.length === 0 && (
-        <div className="muted small mt-2">No customers match.</div>
-      )}
-      <div className="results" data-testid="search-results">
-        {results.map((r) => (
-          <button key={r.id} className="result" data-testid={`result-${r.id}`}
-                   onClick={() => r.phone && dial(r.phone)}
-                   disabled={!r.phone}>
-            <div className="result-body">
-              <div className="result-title">{r.name || "—"}</div>
-              <div className="result-sub">
-                {r.phone || "no phone"}
-                {r.customer_code && <span className="dot">·</span>}
-                {r.customer_code}
-              </div>
-              {r.address && (
-                <div className="result-addr">{r.address}</div>
-              )}
-            </div>
-            <div className={`result-dial ${dialing === r.phone ? "on" : ""}`}>
-              ☎
-            </div>
-          </button>
-        ))}
-      </div>
+      {update && <div className="banner info"><Ic n="sync" /><span className="grow small">Update {update.version_name} available</span>
+        <button className="btn pri sm" onClick={() => nativeCall("installApk", { url: update.apk_url })} data-testid="update-install">Install</button></div>}
+      {!perms.dialer && screen === "app" && tab === "home" && <button className="banner warn" style={{ width: "100%", textAlign: "left" }} onClick={() => grant("dialer")} data-testid="banner-dialer">
+        <Ic n="phone" /><span className="grow small"><b>Make Rescigo Phone your phone app</b> to see incoming calls here and answer, mute, hold or end them.</span></button>}
+      {tab === "home" && <Home dash={dash} live={live} pending={pending} onAction={onAction} />}
+      {tab === "calls" && <History api={A} tab0={histTab} refresh={refresh} onOpen={setDetail} />}
+      {tab === "customers" && <Customers api={A} onDial={dial} />}
+      {tab === "callbacks" && <Callbacks api={A} refresh={refresh} onDial={dial} onDone={loadDash} />}
+      {tab === "profile" && <Profile ctx={ctx} perms={perms} status={status} onSync={doSync} onGrant={grant} onSignOut={signOut} version={version} />}
+      <nav className="nav">{NAV.map(([k, l, n]) => (
+        <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)} data-testid={`nav-${k}`}><Ic n={n} s={22} />{l}
+          {k === "callbacks" && dash?.callback_due > 0 && <span className="dot">{dash.callback_due}</span>}</button>))}</nav>
+      {showCall && call && <CallScreen call={call} row={row} api={A} onControl={control} onClose={() => setShowCall(false)}
+        onLog={(customer) => setLog({ row, customer, number: call.number })} />}
+      {detail && <CallDetail c={detail} onClose={() => setDetail(null)} onLog={() => setLog({ row: detail, customer: detail.customer_id ? { id: detail.customer_id } : null })} onDial={dial} />}
+      {log && <LogSheet row={log.row} number={log.number} customer={log.customer} staff={staff} onSave={saveLog} onClose={() => setLog(null)} />}
+      {toast && <div style={{ position: "fixed", left: 16, right: 16, bottom: 90, zIndex: 90, background: "#13241B", color: "#fff", padding: "12px 14px", borderRadius: 14, textAlign: "center" }} data-testid="toast">{toast}</div>}
     </div>
   );
 }
 
-// ── Me tab ───────────────────────────────────────────────────────
-function MeTab({ ctx, onSignOut, onForget }) {
+function CallDetail({ c, onClose, onLog, onDial }) {
+  const rows = [["Call ID", c.call_no || "—"], ["Customer", c.customer_name || "Unknown Caller"], ["Mobile", fmtPhone(c.phone_raw)], ["Direction", c.type],
+    ["Started", dt(c.started_at)], ["Answered", dt(c.answered_at)], ["Ended", dt(c.ended_at)], ["Duration", dur(c.duration_sec)],
+    ["Call type", label(CALL_TYPES, c.call_type)], ["Outcome", label(OUTCOMES, c.outcome)], ["Staff", c.staff_name || "—"], ["Follow-up", c.callback_due_at ? dt(c.callback_due_at) : "—"]];
   return (
-    <>
-      <div className="card">
-        <div className="card-title">Signed in</div>
-        <div className="prof">
-          <div className="prof-avatar">
-            {(ctx.name || ctx.identifier || "?").slice(0, 1).toUpperCase()}
-          </div>
-          <div className="prof-txt">
-            <div className="prof-name">{ctx.name || ctx.identifier}</div>
-            <div className="prof-role">{roleLabel(ctx.role)}</div>
-            <div className="prof-id small muted">{ctx.identifier}</div>
-          </div>
-        </div>
+    <div className="sheet-bg" onClick={onClose}><div className="sheet" onClick={(e) => e.stopPropagation()} data-testid="call-detail">
+      <div className="row"><div className="b grow" style={{ fontSize: 18 }}>Call details</div><button onClick={onClose} data-testid="detail-close"><Ic n="x" /></button></div>
+      <div style={{ marginTop: 10 }}>{rows.map(([k, v]) => <div key={k} className="row small" style={{ padding: "6px 0", borderBottom: "1px solid #EEF1EF" }}><span className="muted" style={{ width: 100 }}>{k}</span><span className="b grow">{v}</span></div>)}</div>
+      {c.notes && <div className="kpi small" style={{ marginTop: 10, whiteSpace: "pre-line" }}>{c.notes}</div>}
+      <div className="grid2" style={{ marginTop: 14 }}>
+        <button className="btn sec" onClick={() => onDial(c.phone_raw)} data-testid="detail-call"><Ic n="phone" />Call back</button>
+        <button className="btn pri" onClick={onLog} data-testid="detail-log"><Ic n="note" />{c.logged_at ? "Update log" : "Log call"}</button>
       </div>
-      <div className="card">
-        <div className="card-title">Account</div>
-        <button className="primary secondary mt-2" onClick={onSignOut}
-                 data-testid="sign-out">Sign out</button>
-        <button className="link mt-2" onClick={onForget}
-                 data-testid="forget-device">Switch account</button>
-      </div>
-    </>
-  );
-}
-
-// ── atoms ────────────────────────────────────────────────────────
-function UpdateBanner({ update, busy, onInstall, onDismiss }) {
-  return (
-    <div className="update-banner" data-testid="update-banner">
-      <div className="update-body">
-        <div className="update-title">Update available</div>
-        <div className="update-sub">
-          Rescigo Phone <b>v{update.version_name}</b> — tap Install to
-          get the latest sync fixes.
-          {update.current && (
-            <span className="update-current"> · you have v{update.current}</span>
-          )}
-        </div>
-      </div>
-      <div className="update-actions">
-        <button className="update-btn primary" disabled={busy}
-                 onClick={onInstall}
-                 data-testid="update-install">
-          {busy ? "Downloading…" : "Install"}
-        </button>
-        <button className="update-btn ghost" onClick={onDismiss}
-                 disabled={busy}
-                 data-testid="update-dismiss">
-          Later
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Screen({ children }) { return <div className="screen">{children}</div>; }
-
-function Splash() {
-  return (
-    <div className="splash">
-      <div className="logo-ring"/>
-      <div className="brand">Rescigo Phone</div>
-      <div className="muted small">Loading…</div>
-    </div>
-  );
-}
-
-function Header({ user, role }) {
-  return (
-    <div className="hdr">
-      <div className="hdr-mark">R</div>
-      <div className="hdr-txt">
-        <div className="hdr-eyebrow">Rescigo · Phone CRM</div>
-        <div className="hdr-title">
-          {user ? `Hi, ${user.split(" ")[0]}` : "Companion app"}
-        </div>
-        {role && <div className="hdr-role">{roleLabel(role)}</div>}
-      </div>
-    </div>
+    </div></div>
   );
 }
 
 function LoginForm({ busy, initial, onSubmit }) {
   const [id, setId] = useState(initial || "");
   const [pc, setPc] = useState("");
-  const ok = id.trim().length >= 3 && /^\d{6}$/.test(pc);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (ok) onSubmit(id.trim(), pc); }}
-           data-testid="login-form">
-      <label>Phone or email</label>
-      <input value={id} required autoFocus autoComplete="username"
-              data-testid="input-identifier"
-              onChange={(e) => setId(e.target.value)}
-              placeholder="9447700000 or you@rescigo.in"/>
-      <label>6-digit passcode</label>
-      <input value={pc} required type="password" inputMode="numeric"
-              maxLength={6} autoComplete="one-time-code"
-              data-testid="input-passcode"
-              className="passcode-input"
-              onChange={(e) => setPc(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="••••••"/>
-      <button type="submit" className="primary" disabled={!ok || busy}
-               data-testid="btn-login">
-        {busy ? "Signing in…" : "Sign in"}
-      </button>
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit(id.trim(), pc.trim()); }}>
+      <label className="lbl">Phone or email</label>
+      <input className="input" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" data-testid="login-id" />
+      <label className="lbl">6-digit passcode</label>
+      <input className="input" value={pc} onChange={(e) => setPc(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" type="password" data-testid="login-passcode" />
+      <button className="btn pri" style={{ marginTop: 16 }} disabled={busy || !id || pc.length < 4} data-testid="login-submit">{busy ? "Signing in…" : "Sign in"}</button>
     </form>
   );
 }
 
-function Stat({ label, value, tone }) {
-  return (
-    <div className={`stat ${tone || ""}`}>
-      <div className="stat-value">{value}</div>
-      <div className="stat-label">{label}</div>
-    </div>
-  );
-}
-
-function TabBar({ tab, setTab }) {
-  const items = [
-    { k: "home", l: "Home",   i: "◉" },
-    { k: "dial", l: "Dial",   i: "☎" },
-    { k: "me",   l: "Me",     i: "◔" },
-  ];
-  return (
-    <div className="tabbar" data-testid="tabbar">
-      {items.map((it) => (
-        <button key={it.k}
-                 className={`tab ${tab === it.k ? "active" : ""}`}
-                 onClick={() => setTab(it.k)}
-                 data-testid={`tab-${it.k}`}>
-          <span className="tab-icon">{it.i}</span>
-          <span>{it.l}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function roleLabel(r) {
-  const m = {
-    superadmin: "Super Admin", admin: "Admin", manager: "Manager",
-    office: "Office", office_staff: "Office Staff",
-    service_coordinator: "Coordinator", coordinator: "Coordinator",
-    hr: "HR",
-  };
-  return m[r] || r || "";
-}
-
-createRoot(document.getElementById("root")).render(<App/>);
+createRoot(document.getElementById("root")).render(<App />);
