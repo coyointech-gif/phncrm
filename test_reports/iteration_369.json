@@ -1,0 +1,25 @@
+{
+  "summary": "Tested the Android app signing feature (Super Admin, System Settings → Android App tab) on the backend and in the UI, plus a quick check of DD-MM-YYYY dates. The key was created ONCE in the preview DB, through the UI. Backend: 13 of 13 pytest pass. The keystore also opens in the real JDK 17 keytool: PKCS12, alias rescigo, PrivateKeyEntry, SHA256withRSA, 2048-bit RSA, valid 23-12-2026 to 11-05-2054. UI: all requested checks pass. Dates on /crm/phone, /pricing/membership (payments, members, schedules) and the customer detail page are DD-MM-YYYY, with no raw ISO dates shown.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Android App tab", "issues": ["The 'Create signing key' confirmation uses the browser's built-in window.confirm instead of a shadcn AlertDialog. It works but does not match the app's style."]}]
+  },
+  "test_report_links": ["/app/backend/tests/test_android_signing.py", "/app/test_reports/pytest/pytest_android_signing.xml"],
+  "action_items": [
+    "Optional: give the 'Copy name' button (sign-copy-name-*) the same try/textarea fallback that 'Copy value' has. Today navigator.clipboard.writeText(name).then(...) has no catch, so if clipboard access is refused it fails silently with an unhandled promise rejection.",
+    "Optional: swap window.confirm for the shadcn AlertDialog."
+  ],
+  "critical_code_review_comments": [
+    "The store password and keystore are saved in plain text in Mongo (android_signing collection), so every DB backup holds the signing key. Consider encrypting them at rest with a key kept in an env variable.",
+    "audit() calls for android_signing.viewed / backup_downloaded / created do not pass the request IP (ip=''). For a sensitive secret, record the IP and user-agent.",
+    "Creating twice is handled by find_one plus a unique index on id, and the insert exception maps to 409. This is fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_android_signing.py"],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100%"},
+  "seed_data_creation": "Created the single Android signing key in the PREVIEW DB through the UI (android_signing doc id 'rescigo-phone-release', SHA-256 FE:32:04:26:...:17:0E). It was left in place on purpose because it can only be created once. No other test data was created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The android signing key now exists in the preview DB, so GET returns exists:true and POST returns 409. Do not delete it. Tokens are minted with core.create_access_token (/app/memory/mktoks.py writes /root/sa_tok.txt). The manager user a0c632c2 is active in preview. No active admin-role user exists in preview, so the admin-role 403 check used manager, no auth and a customer token instead. UI login works by putting rescigo_token and rescigo_user in localStorage. A manager visiting /settings sees no tabs, including android-app. Verified UI: sign-empty → confirm → sign-created (date '24-12-2026 13:28'), sign-private, 4 sign-row-* rows in order, sign-copy-* shows 'Copied' for 2 s and the clipboard gets the value, sign-copy-name-* copies the name, after reload sign-reveal 'Show the 4 values' brings the values back, sign-backup downloads rescigo-phone-release.jks (2534 bytes), sign-step-1..9 present. Audit logs contain android_signing.created, .viewed and .backup_downloaded."
+}

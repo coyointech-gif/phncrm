@@ -45,8 +45,8 @@ cp -f "$NATIVE/MainActivity.kt"                 "$JAVA_DIR/MainActivity.kt"
 
 # Delete Capacitor's default template MainActivity(.java|.kt) if it
 # sits in a different sub-package (we're replacing it with ours).
-find "$ANDROID/app/src/main/java" -name "MainActivity.java" \
-     -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
+# Our MainActivity is Kotlin, so any Java template MainActivity (same or other package) must go.
+find "$ANDROID/app/src/main/java" -name "MainActivity.java" -delete 2>/dev/null || true
 find "$ANDROID/app/src/main/java" -name "MainActivity.kt" \
      -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
 

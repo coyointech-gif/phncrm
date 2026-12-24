@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AndroidLogo, Copy, Check, DownloadSimple, LockKey, ShieldCheck, Warning, Key } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../../components/ui/alert-dialog";
 
 const CopyRow = ({ name, value }) => {
   const [done, setDone] = useState(false);
@@ -45,10 +46,11 @@ const STEPS = [
 export default function AndroidSigningTab() {
   const [d, setD] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
   const load = () => api.get("/admin/android-signing").then((r) => setD(r.data)).catch((e) => toast.error(formatApiError(e)));
   useEffect(() => { load(); }, []);
   const create = async () => {
-    if (!window.confirm("Create the Android signing key now? This is done only once and can't be replaced from here.")) return;
+    setAsk(false);
     setBusy(true);
     try { const r = await api.post("/admin/android-signing"); setD(r.data); toast.success("Signing key created"); }
     catch (e) { toast.error(formatApiError(e)); load(); } finally { setBusy(false); }
@@ -80,7 +82,7 @@ export default function AndroidSigningTab() {
           <div className="mt-5 rounded-xl border border-dashed border-[#B9D7C5] p-5 flex flex-wrap items-center gap-4" data-testid="sign-empty">
             <Key size={26} className="text-[#0E6B43]" />
             <div className="flex-1 text-sm text-[#3A3936]">No signing key yet. Create it once — it is kept here safely and never changes.</div>
-            <button onClick={create} disabled={busy} className="h-11 px-5 rounded-lg bg-[#0E6B43] text-white font-semibold disabled:opacity-50" data-testid="sign-create">{busy ? "Creating…" : "Create signing key"}</button>
+            <button onClick={() => setAsk(true)} disabled={busy} className="h-11 px-5 rounded-lg bg-[#0E6B43] text-white font-semibold disabled:opacity-50" data-testid="sign-create">{busy ? "Creating…" : "Create signing key"}</button>
           </div>
         ) : (
           <div className="mt-5 space-y-4">
@@ -98,6 +100,14 @@ export default function AndroidSigningTab() {
           </div>
         )}
       </section>
+      <AlertDialog open={ask} onOpenChange={setAsk}>
+        <AlertDialogContent data-testid="sign-confirm">
+          <AlertDialogHeader><AlertDialogTitle>Create the Android signing key?</AlertDialogTitle>
+            <AlertDialogDescription>This is done only once. The key can't be replaced from here, so every future Rescigo Phone update installs over the old app.</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter><AlertDialogCancel data-testid="sign-confirm-cancel">Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={create} className="bg-[#0E6B43] hover:bg-[#0B5A38]" data-testid="sign-confirm-create">Create signing key</AlertDialogAction></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <section className="bg-white border border-[#E5E2D9] rounded-2xl p-6" data-testid="sign-steps">
         <h3 className="font-heading text-xl text-[#1A1A1A] mb-4">Step by step</h3>
         <ol className="space-y-4">{STEPS.map(([t, b], i) => (
