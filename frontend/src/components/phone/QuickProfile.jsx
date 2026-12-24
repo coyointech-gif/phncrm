@@ -72,7 +72,7 @@ export default function QuickProfile({ customerId }) {
         <div>
           <div className="font-semibold text-sm mb-1">Recent Interactions</div>
           <div className="divide-y text-sm" data-testid="pc-quick-recent">
-            {[...p.recent_calls.map((x) => ({ k: `c${x.id}`, t: "Call", tx: x.notes || x.call_type || x.type, at: x.started_at })),
+            {[...p.recent_calls.map((x) => ({ k: `c${x.id}`, t: "Call", tx: x.notes || (x.call_type ? `Call – ${x.call_type.replace(/_/g, " ")}` : `${x.type === "outgoing" ? "Outgoing" : ["missed", "rejected"].includes(x.type) ? "Missed" : "Incoming"} call`), at: x.started_at })),
               ...p.pending_tickets.map((x) => ({ k: `t${x.id}`, t: "Ticket", tx: `${x.ticket_no || ""} – ${x.subject || ""}`, at: x.created_at })),
               ...p.recent_requests.map((x) => ({ k: `s${x.id}`, t: "Service", tx: `${x.request_no} – ${x.service_type || ""} (${(x.status || "").toLowerCase()})`, at: x.scheduled_date }))]
               .sort((a, b) => ((a.at || "") < (b.at || "") ? 1 : -1)).slice(0, 4).map((x) => (

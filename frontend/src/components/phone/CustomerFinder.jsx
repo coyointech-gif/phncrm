@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { MagnifyingGlass, MapPin, Plus, UserCircleMinus } from "@phosphor-icons/react";
 import { api } from "../../lib/api";
 import { Card, Avatar, MemberBadge, G, fmtPhone } from "./pc";
@@ -11,11 +12,14 @@ export default function CustomerFinder({ number, selected, onSelect, onCreate, o
   const [more, setMore] = useState(false);
   useEffect(() => {
     setAuto(true); setQ(""); setMore(false);
-    if (!number) { setRows([]); return; }
-    api.get("/crm/phone/identify", { params: { number } }).then((r) => {
+    if ((number || "").replace(/\D/g, "").length < 6) { setRows([]); return undefined; }
+    let stale = false;
+    const t = setTimeout(() => api.get("/crm/phone/identify", { params: { number } }).then((r) => {
+      if (stale) return;
       setRows(r.data.matches);
-      if (r.data.matches.length === 1 && !selected) onSelect(r.data.matches[0].id);
-    }).catch(() => setRows([]));
+      if (r.data.matches.length === 1 && !selected) onSelect(r.data.matches[0]);
+    }).catch(() => !stale && setRows([])), 300);
+    return () => { stale = true; clearTimeout(t); };
   }, [number]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (q.trim().length < 2) return undefined;
@@ -38,7 +42,7 @@ export default function CustomerFinder({ number, selected, onSelect, onCreate, o
         {shown.map((c) => {
           const on = selected === c.id;
           return (
-            <button key={c.id} onClick={() => onSelect(c.id)} className="w-full text-left rounded-xl border p-3 flex gap-3 transition-colors"
+            <button key={c.id} onClick={() => onSelect(c)} className="w-full text-left rounded-xl border p-3 flex gap-3 transition-colors"
               style={{ borderColor: on ? "#9FD3B3" : G.line, background: on ? "#EEF8F1" : "#fff" }} data-testid={`pc-match-${c.id}`}>
               <Avatar name={c.name} />
               <span className="flex-1 min-w-0">
@@ -55,7 +59,7 @@ export default function CustomerFinder({ number, selected, onSelect, onCreate, o
       </div>
       <div className="p-3 space-y-2">
         <button onClick={onCreate} className="w-full h-10 rounded-lg border font-semibold text-sm inline-flex items-center justify-center gap-2" style={{ borderColor: G.green, color: G.green }} data-testid="pc-create-customer"><Plus size={15} />Create New Customer</button>
-        <a href="/customers" className="w-full h-10 rounded-lg border font-semibold text-sm inline-flex items-center justify-center gap-2" style={{ borderColor: G.green, color: G.green }} data-testid="pc-search-all"><MagnifyingGlass size={15} />Search All Customers</a>
+        <Link to="/customers" className="w-full h-10 rounded-lg border font-semibold text-sm inline-flex items-center justify-center gap-2" style={{ borderColor: G.green, color: G.green }} data-testid="pc-search-all"><MagnifyingGlass size={15} />Search All Customers</Link>
       </div>
     </Card>
   );

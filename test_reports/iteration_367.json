@@ -1,0 +1,49 @@
+{
+  "summary": "Phone CRM v2 tested end-to-end. Backend: new pytest suite /app/backend/tests/test_phone_crm_v2.py (12 tests, 11 pass; 1 deliberate robustness test fails – event timestamps with a non-UTC offset are stored as-is). Covered events lifecycle (ringing→active→ended duration=60s, idempotent event_id, missed/rejected, single vs multi match, CALL-YYYYMMDD-NNNNN), /live own vs ?all=true (manager sees, office doesn't), identify (matched/unknown/multi, membership+ward_name), quick profile (+404), calls/save validation (422 bad type/outcome, 400 no number, 404 bad call_id), client_ref de-dup, follow_up + outcome=callback callbacks, unmatched, direction=callback auto-complete, save on live row, link (+404s), detail, callbacks reschedule/assign/complete (+400/404), assignees, history tabs+counts+search, dashboard, commands (send/pending/ack, 400 unsupported control, 403 office, 404 after end, manager allowed), sync merge into live row (inserted 0/updated 1, no dup, outcome kept) and re-sync keeps outcome on plain rows. Frontend /crm/phone: all KPIs/buttons/columns render; manual Log a Call → save → row in table; live bar appears <1s after posting ringing event, label/timer/number correct, Answer/Mute/Hold/End toast 'Sent to the phone', bar disappears after ended and call + typed notes remain in the form, save works; unknown caller card, save-as-unmatched, create-customer prefilled phone, follow-up fields, Save & Create Follow-up (callback KPI increments), table tabs/range/search, View → detail modal → Update log loads into form, Save & Create Ticket navigates to /crm/tickets?new_phone=… with New ticket prefilled; /customers?new_phone=9876543210 prefills. Companion /api/companion/ at 390px renders login (login-id/passcode/submit), forest-green light theme, no JS errors. One real UI bug found: stale customer selection when the number changes.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/crm/phone/events (and calls/save started_at)", "issue": "`(_parse(body.at) or _now()).isoformat()` keeps the client's offset (e.g. '+05:30'). All range filters (history since, dashboard today, sync ±120s merge, /live) are ISO *string* comparisons, so non-UTC timestamps sort/compare wrongly. Native app sends Instant.toString() (UTC 'Z') so OK today, but normalise with .astimezone(timezone.utc) in _parse."},
+      {"endpoint": "POST /api/crm/phone/calls/save (direction=callback)", "issue": "Auto-completed callbacks via update_many don't set phone_calls.callback_done_at on the original calls, so those calls keep showing in the history 'Callback Due' tab while the callback itself is done (only the explicit /callbacks/{id} complete sets it)."},
+      {"endpoint": "POST /api/crm/phone/callbacks/{id}", "issue": "update_one filter is {'id': cbid} without tenant_id (find_one is tenant-scoped so low risk, but inconsistent)."},
+      {"endpoint": "POST /api/auth/login/verify-otp", "issue": "Response `user` object includes phone_crm_passcode_hash, phone_crm_passcode_failed_attempts and last_location – strip sensitive fields from the user payload (pre-existing, not Phone CRM v2 specific)."},
+      {"endpoint": "POST /api/crm/phone/sync", "issue": "On re-sync of an existing (non-live) row the $set doc re-writes customer_id/name from auto-match, which can overwrite a customer manually linked via /calls/{id}/link or wipe it (set None) for unmatched numbers. Outcome is preserved correctly now."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerFinder / PhoneCRM manual log", "issue": "Stale customer: type a matched number (customer auto-selected, Quick Profile shown) then change the number to an unknown one → finder shows 'Unknown Caller' but `customer` state stays the old id, Customer field says 'Selected customer' and Quick Profile still shows the old customer; Save would link the new number's call to the wrong customer. Reset selection (onSelect(null)) whenever `number` changes and has no match / different match.", "selector": "[data-testid='pc-log-number'], [data-testid='pc-log-customer']", "priority": "HIGH"},
+      {"component": "CustomerFinder", "issue": "/crm/phone/identify fires on every keystroke (10 requests for a 10-digit number) with no debounce or stale-response guard – out-of-order responses can select a wrong match. Debounce ~300ms and ignore stale responses.", "selector": "[data-testid='pc-log-number']", "priority": "MEDIUM"},
+      {"component": "CallLogForm", "issue": "Customer field shows generic 'Selected customer' instead of the chosen customer's name for manual logs; `unmatched` flag and direction are not reset after save.", "selector": "[data-testid='pc-log-customer']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/crm/phone header (1920px)", "issues": ["Action buttons (Auto-ticket / Analytics / Passcodes / Refresh / Log a Call) stack vertically in a narrow column and 'Auto-ticket: ON' wraps to two lines – should be a single horizontal row as in the reference layout.", "Save & Create Follow-up button text wraps to two lines in the 3-column button grid."]},
+      {"screen": "Log This Call follow-up", "issues": ["pc-fu-date / pc-fu-time use native browser date/time pickers instead of the shadcn calendar component."]},
+      {"screen": "Quick Profile Recent Interactions", "issues": ["Calls without notes/call_type show raw lowercase type ('incoming')."]},
+      {"screen": "CustomerFinder", "issues": ["pc-search-all is a plain <a href='/customers'> (full page reload) – use react-router Link."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_phone_crm_v2.py", "/app/backend/tests/_pc_ui_helper.py", "/app/test_reports/pytest/pytest_phone_crm_v2.xml"],
+  "action_items": [
+    "Fix stale customer selection in CustomerFinder/PhoneCRM when the number changes (clear customer + quick profile when identify returns 0 or different matches).",
+    "Debounce identify lookups and guard against stale responses.",
+    "Normalise event/manual timestamps to UTC in _parse (phone_live_routes.py).",
+    "Set callback_done_at on calls whose callbacks are auto-completed by a direction=callback log.",
+    "Lay out header action buttons horizontally; stop 'Auto-ticket: ON' wrapping.",
+    "Strip passcode hash / last_location from the login verify-otp user payload."
+  ],
+  "critical_code_review_comments": [
+    "phone_live_routes.py: ISO-string range comparisons rely on all timestamps sharing '+00:00' format; sync rows store client started_at verbatim (may be 'Z' or offset) – store normalised UTC everywhere.",
+    "PhoneCRM poll: when a new live call arrives while staff is mid-way through a manual log, pick(top) replaces the form silently (draft lost) – consider confirming or keeping draft.",
+    "Frontend notes max 500 vs backend 1000 – align.",
+    "callback_action update_one lacks tenant_id filter."
+  ],
+  "updated_files": ["/app/backend/tests/test_phone_crm_v2.py", "/app/backend/tests/_pc_ui_helper.py"],
+  "success_rate": {"backend": "92% (11/12; failing test is the UTC-normalisation robustness check)", "frontend": "~93% (all listed testids/flows work; 1 HIGH data-integrity bug)"},
+  "seed_data_creation": "Created TEST_PC_* / TEST_PCUI_Customer customers (direct Mongo insert), test phone_calls/callbacks/commands — all deleted by id at the end. phone_call_events audit rows from tests (random call_keys) were not deleted. Auto-ticket setting was NOT toggled (tenant setting; not tested to avoid changing live config).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && export MONGO_URL/DB_NAME from .env + REACT_APP_BACKEND_URL; pytest tests/test_phone_crm_v2.py -p no:xdist -o addopts=''. customers has unique index on (tenant_id, phone_normalized) – use alternate_phone for multi-match fixtures. UI: inject rescigo_token/rescigo_user into localStorage (token via _pc_ui_helper.py setup, patched OTP 12345678); post live events from the page with fetch('/api/crm/phone/events'). Companion SERVER_URL is production – only render-check it. Native Kotlin untested.",
+  "rca of the issue": "Stale customer bug: CustomerFinder's identify effect only calls onSelect when exactly one match AND nothing selected; it never clears the parent's `customer` state when the number changes to an unknown/different number, so PhoneCRM keeps the previous id and CallLogForm sends it as customer_id. Repro: Log a Call → type a known customer's number (auto-selects) → replace with an unknown number → Customer field still 'Selected customer', Quick Profile still old customer. Mitigation: in the identify effect, call onSelect(matches.length===1 ? id : null) whenever number changes (unless the user explicitly picked via search)."
+}

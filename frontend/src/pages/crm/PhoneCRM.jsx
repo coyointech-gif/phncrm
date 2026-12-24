@@ -32,6 +32,7 @@ export default function PhoneCRM() {
   const [current, setCurrent] = useState(null);
   const [number, setNumber] = useState("");
   const [customer, setCustomer] = useState(null);
+  const [custName, setCustName] = useState("");
   const [unmatched, setUnmatched] = useState(false);
   const [newCust, setNewCust] = useState(false);
   const [rk, setRk] = useState(0);
@@ -39,7 +40,7 @@ export default function PhoneCRM() {
   cur.current = current;
 
   const pick = useCallback((call) => {
-    setCurrent(call); setNumber(call?.phone_raw || ""); setCustomer(call?.customer_id || null); setUnmatched(false);
+    setCurrent(call); setNumber(call?.phone_raw || ""); setCustomer(call?.customer_id || null); setCustName(call?.customer_name || ""); setUnmatched(false);
   }, []);
   const loadDash = () => api.get("/crm/phone/dashboard").then((r) => setDash(r.data)).catch(() => {});
   useEffect(() => {
@@ -74,24 +75,25 @@ export default function PhoneCRM() {
     catch (e) { toast.error(formatApiError(e)); }
   };
   const manual = () => { pick(null); toast("Log a call: enter the number on the right"); };
-  const btn = "h-10 px-3 rounded-lg border bg-white text-sm font-semibold inline-flex items-center gap-1.5 hover:bg-[#F6FAF7]";
+  const btn = "h-10 px-3 rounded-lg border bg-white text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:bg-[#F6FAF7]";
   return (
-    <AppShell title="Phone CRM" subtitle="Incoming calls, customer identification and callback management"
-      actions={<div className="flex flex-wrap gap-2">
+    <AppShell title="Phone CRM" subtitle="Incoming calls, customer identification and callback management">
+      <div className="flex flex-wrap justify-end gap-2 mb-4" data-testid="pc-toolbar">
         <button onClick={toggleAuto} className={`${btn} ${auto ? "text-white border-transparent" : ""}`} style={auto ? { background: G.green } : undefined} data-testid="phone-autoticket-toggle"><Robot size={15} />Auto-ticket: {auto ? "ON" : "OFF"}</button>
         <Link to="/crm/phone/report" className={btn} data-testid="phone-report-link"><ChartLineUp size={15} />Analytics</Link>
         <Link to="/crm/phone/passcodes" className={btn} data-testid="phone-passcodes-link"><Key size={15} />Passcodes</Link>
         <button onClick={() => { loadDash(); setRk((k) => k + 1); }} className={btn} data-testid="phone-refresh"><ArrowClockwise size={15} />Refresh</button>
         <button onClick={manual} className={`${btn} text-white border-transparent`} style={{ background: G.green }} data-testid="phone-log-open"><Plus size={15} />Log a Call</button>
-      </div>}>
+      </div>
       <div className="mb-5"><Kpis d={dash} /></div>
       <LiveCallBar call={live} />
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.25fr)_minmax(0,1.1fr)] gap-5 items-start">
-        <CustomerFinder number={number} selected={customer} onSelect={(id) => { setCustomer(id); setUnmatched(false); }}
+        <CustomerFinder number={number} selected={customer} onSelect={(c) => { setCustomer(c?.id || null); setCustName(c?.name || ""); setUnmatched(false); }}
           onCreate={() => setNewCust(true)} onUnmatched={() => { setUnmatched(true); setCustomer(null); toast("Will be saved as an unmatched call"); }} />
         <QuickProfile customerId={customer} />
-        <CallLogForm call={current} number={number} setNumber={setNumber} customer={customer} unmatched={unmatched}
-          onSaved={(c) => { setCurrent(c.live ? c : null); if (!c.live) { setCustomer(null); setNumber(""); } setRk((k) => k + 1); loadDash(); }} />
+        <CallLogForm call={current} number={number} setNumber={(n) => { setNumber(n); setCustomer(null); setCustName(""); setUnmatched(false); }}
+          customer={customer} customerName={custName} unmatched={unmatched}
+          onSaved={(c) => { setCurrent(c.live ? c : null); if (!c.live) { setCustomer(null); setCustName(""); setNumber(""); setUnmatched(false); } setRk((k) => k + 1); loadDash(); }} />
       </div>
       <CallTable refreshKey={rk} onLog={pick} />
       {newCust && <CustomerForm initial={{ phone: (number || "").replace(/\D/g, "").slice(-10) }} onClose={() => setNewCust(false)}

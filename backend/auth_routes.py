@@ -42,7 +42,7 @@ class RegisterIn(BaseModel):
 
 
 def _sanitize_user(user: dict) -> dict:
-    user = {k: v for k, v in user.items() if k not in ("_id", "password_hash")}
+    user = {k: v for k, v in user.items() if k not in ("_id", "password_hash", "phone_crm_passcode_hash", "phone_crm_passcode_failed_attempts", "last_location")}
     return user
 
 

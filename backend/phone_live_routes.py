@@ -40,7 +40,7 @@ def _parse(iso: Optional[str]) -> Optional[datetime]:
         return None
     try:
         d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
     except ValueError:
         return None
 
@@ -289,9 +289,12 @@ async def save_call_log(body: CallLogIn, user: dict = Depends(STAFF)):
         await db.phone_calls.update_one({"tenant_id": tid, "id": row["id"]}, {"$set": {"callback_id": cb["id"], "callback_due_at": due}})
         row.update({"callback_id": cb["id"], "callback_due_at": due})
     if row.get("is_callback") or body.direction == "callback":
-        await db.phone_callbacks.update_many({"tenant_id": tid, "phone": {"$regex": re.escape(_normalize_phone(row.get("phone_raw") or "") or "x") + "$"},
-                                              "status": "open", "id": {"$ne": (cb or {}).get("id")}},
-                                             {"$set": {"status": "done", "completed_at": now, "completed_by": uid, "completed_call_id": row["id"]}})
+        cbq = {"tenant_id": tid, "phone": {"$regex": re.escape(_normalize_phone(row.get("phone_raw") or "") or "x") + "$"},
+               "status": "open", "id": {"$ne": (cb or {}).get("id")}}
+        done_calls = [x["call_id"] async for x in db.phone_callbacks.find(cbq, {"_id": 0, "call_id": 1})]
+        await db.phone_callbacks.update_many(cbq, {"$set": {"status": "done", "completed_at": now, "completed_by": uid, "completed_call_id": row["id"]}})
+        if done_calls:
+            await db.phone_calls.update_many({"tenant_id": tid, "id": {"$in": done_calls}}, {"$set": {"callback_done_at": now}})
     await audit(tid, uid, "crm.phone.call_log", row["id"], meta={"outcome": body.outcome, "type": body.call_type})
     return {"call": _pub(row), "callback": cb}
 
@@ -409,7 +412,7 @@ async def callback_action(cbid: str, body: CallbackActIn, user: dict = Depends(S
         if not body.assign_to:
             raise HTTPException(400, "Pick a staff member")
         patch.update({"assigned_to": body.assign_to, "assigned_to_name": await _staff_name(tid, body.assign_to)})
-    await db.phone_callbacks.update_one({"id": cbid}, {"$set": patch, "$push": {"history": {"at": now, "by": user["id"], "action": body.action, "note": body.note}}})
+    await db.phone_callbacks.update_one({"tenant_id": tid, "id": cbid}, {"$set": patch, "$push": {"history": {"at": now, "by": user["id"], "action": body.action, "note": body.note}}})
     if body.action == "reschedule":
         await db.phone_calls.update_one({"tenant_id": tid, "id": cb["call_id"]}, {"$set": {"callback_due_at": patch["due_at"]}})
     if body.action == "complete":

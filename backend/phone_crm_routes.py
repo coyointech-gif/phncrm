@@ -228,9 +228,6 @@ async def phone_sync(body: PhoneCallSyncIn,
             "started_at": c.started_at,
             "duration_sec": int(c.duration_sec or 0),
             "display_name": c.display_name,
-            "customer_id": (cust or {}).get("id"),
-            "customer_name": (cust or {}).get("name"),
-            "customer_code": (cust or {}).get("customer_code"),
             "source": "companion",
             "updated_at": now_iso(),
         }
@@ -254,7 +251,9 @@ async def phone_sync(body: PhoneCallSyncIn,
             continue
         result = await db.phone_calls.update_one(
             {"tenant_id": tid, "dedup_key": dedup},
-            {"$set": doc, "$setOnInsert": {"created_at": now_iso(), "outcome": None, "id": __import__("uuid").uuid4().hex}},
+            {"$set": doc, "$setOnInsert": {"created_at": now_iso(), "outcome": None, "id": __import__("uuid").uuid4().hex,
+                              "customer_id": (cust or {}).get("id"), "customer_name": (cust or {}).get("name"),
+                              "customer_code": (cust or {}).get("customer_code")}},
             upsert=True,
         )
         if result.upserted_id:

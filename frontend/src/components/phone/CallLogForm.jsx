@@ -10,7 +10,7 @@ const tomorrow = () => { const d = new Date(Date.now() + 86400000); return d.toI
 const blank = () => ({ call_type: "", outcome: "", purpose: "", notes: "", fu: false, date: tomorrow(), time: "10:00", assign_to: "", priority: "medium" });
 
 /** Log This Call — one form for live calls, synced calls and manual entries. */
-export default function CallLogForm({ call, number, setNumber, customer, unmatched, onSaved }) {
+export default function CallLogForm({ call, number, setNumber, customer, customerName, unmatched, onSaved }) {
   const nav = useNavigate();
   const [f, setF] = useState(blank());
   const [dir, setDir] = useState("incoming");
@@ -35,7 +35,7 @@ export default function CallLogForm({ call, number, setNumber, customer, unmatch
         outcome: f.outcome, notes: f.notes, follow_up: fu ? { date: f.date, time: f.time, assign_to: f.assign_to || undefined, priority: f.priority, reason: f.notes.slice(0, 300) } : undefined,
       });
       toast.success(`Call ${r.data.call.call_no || ""} saved${r.data.callback ? " · follow-up created" : ""}`);
-      setF(blank());
+      setF(blank()); setDir("incoming");
       onSaved(r.data.call);
       if (then === "ticket") nav(`/crm/tickets?new_phone=${encodeURIComponent(r.data.call.phone_raw || number || "")}`);
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
@@ -45,7 +45,7 @@ export default function CallLogForm({ call, number, setNumber, customer, unmatch
     <Card title="Log This Call" testid="pc-log" right={call?.call_no && <button onClick={() => navigator.clipboard?.writeText(call.call_no)} className="text-xs text-[#5C5A55] inline-flex items-center gap-1" data-testid="pc-log-callid">Call ID: {call.call_no}<Copy size={13} /></button>}>
       <div className="px-4 pb-4 space-y-3 text-sm">
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-xs font-semibold text-[#3A3936]">Customer<input readOnly className={`${inp} mt-1 bg-[#F6F7F6]`} value={call?.customer_name ? `${call.customer_name} (${call.customer_code || ""})` : customer ? "Selected customer" : unmatched ? "Unmatched caller" : "—"} data-testid="pc-log-customer" /></label>
+          <label className="text-xs font-semibold text-[#3A3936]">Customer<input readOnly className={`${inp} mt-1 bg-[#F6F7F6]`} value={call?.customer_name ? `${call.customer_name} (${call.customer_code || ""})` : customer ? customerName || "Selected customer" : unmatched ? "Unmatched caller" : "—"} data-testid="pc-log-customer" /></label>
           <label className="text-xs font-semibold text-[#3A3936]">Phone Number<input className={`${inp} mt-1 ${call ? "bg-[#F6F7F6]" : ""}`} readOnly={!!call} value={call ? call.phone_raw : number}
             onChange={(e) => setNumber(e.target.value)} placeholder="Caller's number" data-testid="pc-log-number" /></label>
         </div>
@@ -75,7 +75,7 @@ export default function CallLogForm({ call, number, setNumber, customer, unmatch
         <div className="grid grid-cols-3 gap-2 pt-1">
           <button onClick={() => save()} disabled={busy} className="h-11 rounded-lg text-white font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50" style={{ background: G.green }} data-testid="pc-save"><FloppyDisk size={16} />Save Call Log</button>
           <button onClick={() => save("ticket")} disabled={busy} className="h-11 rounded-lg border font-semibold inline-flex items-center justify-center gap-1.5" style={{ borderColor: G.green, color: G.deep }} data-testid="pc-save-ticket"><Ticket size={16} />Save & Create Ticket</button>
-          <button onClick={() => save("followup")} disabled={busy} className="h-11 rounded-lg border font-semibold inline-flex items-center justify-center gap-1.5" style={{ borderColor: G.green, color: G.deep }} data-testid="pc-save-followup"><CalendarPlus size={16} />Save & Create Follow-up</button>
+          <button onClick={() => save("followup")} disabled={busy} className="h-11 rounded-lg border font-semibold inline-flex items-center justify-center gap-1.5" style={{ borderColor: G.green, color: G.deep }} data-testid="pc-save-followup"><CalendarPlus size={16} />Save & Follow-up</button>
         </div>
       </div>
     </Card>
