@@ -1,4 +1,10 @@
 import React, { useEffect, useState } from "react";
+import PendingFilterBar, { applyPendingFilters, EMPTY_PF } from "./PendingFilterBar";
+
+const getPending = (r) => ({ name: r.customer_name, phone: r.customer_phone, code: r.customer_code, no: r.request_no,
+  staff: r.assigned_staff_name || r.field_completed_by_staff_name, date: r.completed_at || r.scheduled_date || r.preferred_date });
+const getDraft = (d) => ({ name: d.customer?.name || d.customer_name, phone: d.customer?.phone, code: d.service_request_no, no: d.invoice_no,
+  staff: d.field_staff_name || d.created_by_name, date: d.field_completed_at || d.created_at });
 import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
@@ -29,6 +35,8 @@ export default function InvoicesPending() {
   const [drafts, setDrafts] = useState([]);
   const [busy, setBusy] = useState({});
   const [filter, setFilter] = useState("all");
+  const [pf, setPf] = useState(EMPTY_PF);
+  const [df, setDf] = useState(EMPTY_PF);
   const [trailFor, setTrailFor] = useState(null); // invoice id
   const [trail, setTrail] = useState(null);
   const [editFor, setEditFor] = useState(null); // draft invoice id opened in editor
@@ -51,13 +59,15 @@ export default function InvoicesPending() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
-  useEffect(() => { setSel(s => ({ ...s, sr_pending: [] })); }, [filter]);
+  useEffect(() => { setSel(s => ({ ...s, sr_pending: [] })); }, [filter, pf]);
+  useEffect(() => { setSel(s => ({ ...s, drafts: [] })); }, [df]);
 
-  const filtered = rows.filter(r => {
+  const filtered = applyPendingFilters(rows.filter(r => {
     if (filter === "URGENT" || filter === "HIGH" || filter === "NORMAL") return r.priority === filter;
     if (filter === "drop" || filter === "home_service") return r.service_category_type === filter;
     return true;
-  });
+  }), pf, getPending);
+  const shownDrafts = applyPendingFilters(drafts, df, getDraft);
 
   // Iter 136 fix — SR-pending "edit" was navigating to
   // /finance/invoices?new=1&sr=<id>, but the Invoices page never read
@@ -171,9 +181,14 @@ export default function InvoicesPending() {
       {tab === "drafts" && (
         <>
           {canDelete && <BulkBar kind="drafts" count={sel.drafts.length} onDelete={() => setDelKind("drafts")} onClear={() => setSel(s => ({ ...s, drafts: [] }))}/>}
-          <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject}
+          {drafts.length > 0 && <PendingFilterBar list={drafts} get={getDraft} value={df} onChange={setDf} testid="ip-draft-filters"/>}
+          {drafts.length > 0 && shownDrafts.length === 0 ? (
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-10 text-center text-sm text-[#8A8780]" data-testid="ip-drafts-no-match">No drafts match these filters.</div>
+          ) : (
+          <DraftsTable drafts={shownDrafts} busy={busy} onFinalize={finalize} onReject={reject}
                        onTrail={openTrail} onEdit={(id) => setEditFor(id)}
-                       sel={canDelete ? sel.drafts : null} onToggle={id => toggle("drafts", id)} onToggleAll={() => toggleAll("drafts", drafts)} />
+                       sel={canDelete ? sel.drafts : null} onToggle={id => toggle("drafts", id)} onToggleAll={() => toggleAll("drafts", shownDrafts)} />
+          )}
         </>
       )}
 
@@ -197,6 +212,7 @@ export default function InvoicesPending() {
             ))}
           </div>
 
+          <PendingFilterBar list={rows} get={getPending} value={pf} onChange={setPf} testid="ip-sr-filters"/>
           {canDelete && <BulkBar kind="sr_pending" count={sel.sr_pending.length} onDelete={() => setDelKind("sr_pending")} onClear={() => setSel(s => ({ ...s, sr_pending: [] }))}/>}
           <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
             <div className="px-5 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
@@ -208,9 +224,9 @@ export default function InvoicesPending() {
               </div>
             </div>
             {filtered.length === 0 ? (
-              <div className="p-12 text-center text-sm text-[#8A8780]">
+              <div className="p-12 text-center text-sm text-[#8A8780]" data-testid="ip-sr-empty">
                 <CheckCircle size={28} className="inline-block mb-2 opacity-40"/><br/>
-                All clear. No completed services awaiting an invoice.
+                {rows.length ? "No requests match these filters." : "All clear. No completed services awaiting an invoice."}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -392,7 +408,7 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
       <div className="px-5 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
         <Truck size={14}/>
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Field drafts</div>
-        <div className="ml-auto text-[11px] text-[#8A8780]">{drafts.length} awaiting</div>
+        <div className="ml-auto text-[11px] text-[#8A8780]" data-testid="ip-drafts-count">{drafts.length} shown</div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-testid="ip-drafts-table">
