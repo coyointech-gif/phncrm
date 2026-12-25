@@ -83,6 +83,23 @@ jobs:
             yarn install
           fi
 
+      - name: Check signing secrets
+        env:
+          A: ${{ secrets.RESCIGO_ANDROID_KEYSTORE_B64 }}
+          B: ${{ secrets.RESCIGO_KEYSTORE_PASSWORD }}
+          C: ${{ secrets.RESCIGO_KEY_ALIAS }}
+          D: ${{ secrets.RESCIGO_KEY_PASSWORD }}
+        run: |
+          miss=0
+          for n in A:RESCIGO_ANDROID_KEYSTORE_B64 B:RESCIGO_KEYSTORE_PASSWORD C:RESCIGO_KEY_ALIAS D:RESCIGO_KEY_PASSWORD; do
+            v="${n%%:*}"; name="${n#*:}"
+            if [ -n "${!v}" ]; then echo "OK      $name"; else echo "MISSING $name"; miss=1; fi
+          done
+          if [ $miss = 1 ]; then
+            echo "::error::Add the missing values in GitHub > Settings > Secrets and variables > Actions > Repository secrets (not Variables, not Environments)."
+            exit 1
+          fi
+
       - name: Firebase config for phone alerts
         env:
           GS_JSON: ${{ secrets.RESCIGO_CUSTOMER_GOOGLE_SERVICES_JSON }}
