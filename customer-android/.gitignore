@@ -1,0 +1,14 @@
+# Node
+node_modules/
+
+# Vite build output
+dist/
+
+# Capacitor generated Android project (created by CI via `npx cap add android`)
+android/
+
+# Capacitor generated iOS project (created on macOS via `npx cap add ios`)
+ios/
+
+# OS
+.DS_Store

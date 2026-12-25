@@ -14152,3 +14152,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - email_service.send_email now falls back to Emergent managed email (mgmt_email) when Resend fails (provider='emergent_managed' on emails row).
 - Superadmin login OTP also sent by SMS via existing sms_gateway (2Factor, enabled in prod) to user.phone or env SUPERADMIN_OTP_PHONE=9019069059.
 - GitHub APK workflows: replaced setup-android@v3 with preinstalled SDK + sudo sdkmanager; versionCode = minutes since 2020 (old YYMMDDHHMM overflowed int).
+
+## 2026-12-25 — Rescigo Customer APK
+- New /app/customer-android (Capacitor 6 shell, appId in.rescigo.customer, name "Rescigo") loading https://rescigo.in/me/login (logged-in → /me).
+- Workflow .github/workflows/customer-apk-release.yml → release tag customer-v<ver>, asset rescigo-customer-v<ver>.apk; reuses the 4 RESCIGO_* signing secrets.
+- Local signed release build verified (EXIT 0, ~3.4 MB APK). Not yet run on GitHub.

@@ -1,0 +1,197 @@
+name: Release Rescigo Customer APK (signed)
+
+# Signs and publishes a release APK so customers can install the Rescigo app.
+# receive silent auto-updates via the same GitHub Releases flow you
+# already use for Rescigo Phone. Triggered by:
+#
+#   • pushing a tag `customer-v<versionName>` (e.g. `customer-v1.0.0`)
+#   • manual `workflow_dispatch` with a `version_name` input
+#
+# Required repo SECRETS — REUSE the same 4 secrets you already set for
+# Rescigo Phone (each APK is signed with the same brand keystore; the
+# apps have different package IDs so Android treats them independently):
+#
+#   • RESCIGO_ANDROID_KEYSTORE_B64  — base64 of rescigo.jks
+#   • RESCIGO_KEYSTORE_PASSWORD     — keystore password
+#   • RESCIGO_KEY_ALIAS             — alias inside the keystore
+#   • RESCIGO_KEY_PASSWORD          — password for the alias key
+
+on:
+  push:
+    tags:
+      - "customer-v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Semver version name (e.g. 1.0.0). Determines the release tag."
+        required: true
+        default: "1.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to create a GitHub Release
+    defaults:
+      run:
+        working-directory: customer-android
+    steps:
+      - uses: actions/checkout@v5
+
+      # Derive versionName + versionCode from tag or manual input.
+      # versionCode = YYMMDD * 10000 + HHMM → guaranteed monotonically
+      # increasing, up to 1 build per minute.
+      - name: Compute version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION_NAME="${{ inputs.version_name }}"
+          else
+            VERSION_NAME="${GITHUB_REF_NAME#customer-v}"
+          fi
+          NOW=$(date -u +%y%m%d)
+          MIN=$(date -u +%H%M)
+          VERSION_CODE=$(( ($(date -u +%s) - 1577836800) / 60 ))  # minutes since 2020, below Android max
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Building customer-v$VERSION_NAME  (code=$VERSION_CODE)"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: ${{ hashFiles('customer-android/yarn.lock') != '' && 'yarn' || '' }}
+          cache-dependency-path: ${{ hashFiles('customer-android/yarn.lock') != '' && 'customer-android/yarn.lock' || '' }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Use preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+          SDKM=/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager
+          yes | sudo -E "$SDKM" --licenses > /dev/null
+          sudo -E "$SDKM" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          sudo chmod -R a+rwX /usr/local/lib/android/sdk/licenses
+
+      - name: Install JS deps
+        run: |
+          if [ -f yarn.lock ]; then
+            yarn install --frozen-lockfile
+          else
+            echo "yarn.lock missing — installing without frozen lockfile"
+            yarn install
+          fi
+
+      - name: Build web assets
+        run: yarn build
+
+      - name: Add Android platform (idempotent)
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      - name: Decode signing keystore
+        env:
+          KS_B64: ${{ secrets.RESCIGO_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::RESCIGO_ANDROID_KEYSTORE_B64 is not set — add it in repo Secrets (reuse the same one from phone-crm)."
+            exit 1
+          fi
+          mkdir -p android/app
+          echo "$KS_B64" | base64 -d > android/app/rescigo.jks
+          echo "  · keystore written to android/app/rescigo.jks ($(wc -c < android/app/rescigo.jks) bytes)"
+
+      - name: Apply Rescigo native patches (icons + manifest + strings)
+        run: bash scripts/apply-native.sh
+
+      # Inline patch: set versionCode/versionName + signing config in
+      # the generated android/app/build.gradle. We keep this in the
+      # workflow (not the scaffold) so the scaffold stays completely
+      # unopinionated about CI.
+      - name: Inject version + signing config into build.gradle
+        env:
+          RESCIGO_VERSION_NAME:      ${{ steps.v.outputs.name }}
+          RESCIGO_VERSION_CODE:      ${{ steps.v.outputs.code }}
+          RESCIGO_KEYSTORE_PASSWORD: ${{ secrets.RESCIGO_KEYSTORE_PASSWORD }}
+          RESCIGO_KEY_ALIAS:         ${{ secrets.RESCIGO_KEY_ALIAS }}
+          RESCIGO_KEY_PASSWORD:      ${{ secrets.RESCIGO_KEY_PASSWORD }}
+        run: |
+          python3 <<'PY'
+          import os, re
+          p = "android/app/build.gradle"
+          src = open(p).read()
+
+          vname = os.environ["RESCIGO_VERSION_NAME"]
+          vcode = os.environ["RESCIGO_VERSION_CODE"]
+          ks_pw = os.environ["RESCIGO_KEYSTORE_PASSWORD"]
+          k_al  = os.environ["RESCIGO_KEY_ALIAS"]
+          k_pw  = os.environ["RESCIGO_KEY_PASSWORD"]
+
+          src = re.sub(r'versionCode\s+\d+',        f'versionCode {vcode}', src, count=1)
+          src = re.sub(r'versionName\s+"[^"]*"',    f'versionName "{vname}"', src, count=1)
+
+          if "signingConfigs" not in src:
+              signing = f'''
+              signingConfigs {{
+                  release {{
+                      storeFile file("rescigo.jks")
+                      storePassword "{ks_pw}"
+                      keyAlias "{k_al}"
+                      keyPassword "{k_pw}"
+                  }}
+              }}
+              '''
+              src = re.sub(r'android\s*\{{', 'android {' + signing, src, count=1)
+              # Attach the signingConfig to buildTypes.release
+              src = re.sub(
+                  r'(buildTypes\s*\{\s*release\s*\{)',
+                  r'\1\n            signingConfig signingConfigs.release',
+                  src, count=1,
+              )
+          open(p, "w").write(src)
+          print("✔ patched android/app/build.gradle")
+          PY
+
+      - name: Capacitor sync
+        run: npx cap sync android
+
+      - name: Assemble release APK
+        run: cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK for release
+        run: |
+          SRC=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -1)
+          if [ -z "$SRC" ]; then
+            echo "::error::No signed APK found — build.gradle signing patch likely didn't apply."
+            find android/app/build/outputs/apk/release -type f
+            exit 1
+          fi
+          OUT="android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.apk"
+          cp "$SRC" "$OUT"
+          echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
+          echo "  · signed APK: $OUT ($(wc -c < "$OUT") bytes)"
+
+      - name: Create/Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: customer-v${{ steps.v.outputs.name }}
+          name: Rescigo Customer v${{ steps.v.outputs.name }}
+          body: |
+            ## Rescigo · Customer Android app
+
+            **Version**: ${{ steps.v.outputs.name }}  (versionCode `${{ steps.v.outputs.code }}`)
+
+            ### Install
+            Download `rescigo-customer-v${{ steps.v.outputs.name }}.apk`
+            below and side-load it on a test device, or share the
+            download link (or a QR code) with your customers.
+
+            First-time installs need Android → *Settings → Apps →
+            Special access → Install unknown apps → allow for the
+            browser* (one-time toggle per phone).
+          files: |
+            customer-android/android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
