@@ -36,6 +36,7 @@ import MeComingSoon from "./MeComingSoon";
 import { soonMenuFor } from "../../lib/menuIcons";
 import { PushPromptSheet } from "./AlertsPushPrompt";
 import { ALERTS_REFRESH } from "../../lib/alertsPush";
+import { startNativePush } from "../../lib/nativePush";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -165,6 +166,8 @@ export default function MeLayout() {
     try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }
     catch { window.scrollTo(0, 0); }
   }, [location.pathname]);
+
+  useEffect(() => { if (customer) startNativePush(nav).catch(() => {}); }, [customer, nav]);
 
   // Unread notification count for the bell.
   useEffect(() => {

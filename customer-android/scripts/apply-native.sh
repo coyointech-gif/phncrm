@@ -102,4 +102,32 @@ io.open(p, "w", encoding="utf-8").write(s)
 PY
 fi
 
+# 5. Play Store: target Android 15 (API 35), keep the classic status bar --
+VARS="$ANDROID/variables.gradle"
+if [ -f "$VARS" ]; then
+  log "Targeting Android 15 (API 35)"
+  sed -i -E 's/compileSdkVersion = [0-9]+/compileSdkVersion = 35/; s/targetSdkVersion = [0-9]+/targetSdkVersion = 35/' "$VARS"
+  # API 35 needs Android Gradle Plugin 8.7+ (older aapt2 can't read android-35)
+  sed -i "s#com.android.tools.build:gradle:[0-9.]*#com.android.tools.build:gradle:8.7.3#" "$ANDROID/build.gradle"
+  sed -i "s#gradle-[0-9.]*-all.zip#gradle-8.9-all.zip#" "$ANDROID/gradle/wrapper/gradle-wrapper.properties"
+  grep -q suppressUnsupportedCompileSdk "$ANDROID/gradle.properties" || echo "android.suppressUnsupportedCompileSdk=35" >> "$ANDROID/gradle.properties"
+fi
+if [ -f "$STYLES" ] && ! grep -q windowOptOutEdgeToEdgeEnforcement "$STYLES"; then
+  python3 - <<PY
+import io
+p = "$STYLES"
+s = io.open(p, encoding="utf-8").read()
+s = s.replace('</style>', '  <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>\\n  </style>')
+if 'xmlns:tools' not in s:
+    s = s.replace('<resources>', '<resources xmlns:tools="http://schemas.android.com/tools">', 1)
+io.open(p, "w", encoding="utf-8").write(s)
+PY
+fi
+
+# 6. Firebase config for phone alerts ------------------------------
+if [ -f "$NATIVE/google-services.json" ]; then
+  log "Adding Firebase google-services.json (phone alerts on)"
+  cp -f "$NATIVE/google-services.json" "$ANDROID/app/google-services.json"
+fi
+
 echo "✔ Rescigo native patch applied."

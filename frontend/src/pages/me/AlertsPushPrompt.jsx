@@ -2,12 +2,13 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import { BellRinging, X } from "@phosphor-icons/react";
 import { enableAlertsPush, alertsPushSupported, alertsPermission, refreshAlerts } from "../../lib/alertsPush";
+import { isNativeApp } from "../../lib/nativePush";
 
 /** Soft-ask card that turns on lock-screen alerts. Hidden once allowed. */
 export const PushPromptCard = ({ compact = false, onDone }) => {
   const [busy, setBusy] = useState(false);
   const [perm, setPerm] = useState(alertsPermission());
-  if (perm === "granted" && localStorage.getItem("rescigo:alerts-push") === "on") return null;
+  if (isNativeApp() || (perm === "granted" && localStorage.getItem("rescigo:alerts-push") === "on")) return null;
   const blocked = perm === "denied";
   const turnOn = async () => {
     setBusy(true);

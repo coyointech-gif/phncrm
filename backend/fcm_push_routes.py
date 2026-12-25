@@ -85,13 +85,13 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
             link = f"{base}{link if link.startswith('/') else '/' + link}"
         msg = messaging.Message(
             token=token,
-            notification=messaging.Notification(title=title, body=body),
+            notification=messaging.Notification(title=title, body=body, image=(data or {}).get("image")),
             data={k: str(v) for k, v in (data or {}).items()},
             android=messaging.AndroidConfig(
                 priority="high",
                 notification=messaging.AndroidNotification(
                     sound="default",
-                    channel_id="rescigo_chat" if is_chat else "rescigo_alarms",
+                    channel_id=(data or {}).get("channel") or ("rescigo_chat" if is_chat else "rescigo_alarms"),
                     priority="high" if is_chat else "max",
                 ),
             ),

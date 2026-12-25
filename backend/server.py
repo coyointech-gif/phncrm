@@ -349,6 +349,10 @@ api_router.include_router(ad_banner_router)
 api_router.include_router(alarm_sound_router)
 api_router.include_router(fcm_push_router)
 api_router.include_router(customer_alerts_router)
+from push_broadcast_routes import router as push_broadcast_router, start as start_push_broadcasts  # noqa: E402
+from account_deletion_routes import router as account_deletion_router  # noqa: E402
+api_router.include_router(push_broadcast_router)
+api_router.include_router(account_deletion_router)
 api_router.include_router(whatsapp_gateway_router)
 api_router.include_router(staff_app_router)
 api_router.include_router(workforce_router)
@@ -587,6 +591,7 @@ async def startup_event():
     # missing).
     try:
         start_customer_alerts()
+        start_push_broadcasts()
         import wc_notify
         wc_notify.start()
         import membership_core

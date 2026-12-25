@@ -59,6 +59,7 @@ EVENTS = {
     "receipt_generated":   ("invoice", "Receipt generated", "Invoice {ref} for {amt} is now paid. Your receipt is ready.", False, "View receipt", "No further action needed."),
     "additional_charges":  ("invoice", "Additional charges added", "Additional charges of {amt} were added to invoice {ref}.", True, "Make payment", "Please review and pay the updated amount."),
     "payment_due_reminder":("invoice", "Payment due", "Payment of {amt} for invoice {ref} is due.", True, "Make payment", "Please pay now to keep your service active."),
+    "broadcast":           ("promo", "Rescigo", "{n}", False, "Open", ""),
     "outstanding_reminder":("invoice", "Outstanding payment", "You have {amt} outstanding across {n} invoice(s).", True, "Make payment", "Please clear your dues to avoid service interruption."),
 }
 
@@ -184,14 +185,22 @@ def _webpush_send(sub: dict, payload: dict, private_pem: str) -> str:
 
 
 async def deliver_push(alert: dict) -> None:
-    payload = {"title": alert["title"], "body": alert["body"], "url": alert["link"], "alert_id": alert["id"], "kind": "alert"}
+    payload = {"title": alert["title"], "body": alert["body"], "url": alert["link"], "alert_id": alert["id"], "kind": "alert",
+               **({"image": alert["image_url"]} if alert.get("image_url") else {})}
     sent, errors = 0, []
+    from push_broadcast_routes import phone_push_allowed
+    if not await phone_push_allowed(alert):
+        await db.customer_alerts.update_one({"id": alert["id"]}, {"$set": {"push.status": "skipped", "push.last_try_at": now_iso()},
+                                                                  "$inc": {"push.attempts": 1}})
+        return
     try:
         from fcm_push_routes import _fcm_send_async
         if firebase_ready():
             async for t in db.fcm_tokens.find({"customer_id": alert["customer_id"]}, {"_id": 0, "token": 1}):
                 ok = await _fcm_send_async(t["token"], alert["title"], alert["body"],
-                                           {"open_url": alert["link"], "kind": "alert", "alert_id": alert["id"]})
+                                           {"open_url": alert["link"], "kind": "alert", "alert_id": alert["id"],
+                                            **({"image": alert["image_url"]} if alert.get("image_url") else {}),
+                                            **({"channel": "rescigo_promo"} if alert.get("event") == "broadcast" else {})})
                 sent += int(ok)
                 if not ok:
                     errors.append("firebase send failed")
@@ -208,7 +217,7 @@ async def deliver_push(alert: dict) -> None:
         errors.append(str(e)[:120])
     try:
         from whatsapp_gateway import send_alert_whatsapp
-        if alert.get("push", {}).get("attempts", 0) == 0:  # only on the first delivery, never on push retries
+        if alert.get("push", {}).get("attempts", 0) == 0 and not alert.get("no_whatsapp"):  # only on the first delivery, never on push retries
             await send_alert_whatsapp(alert)
     except Exception as e:  # noqa: BLE001
         log.warning("whatsapp alert skipped: %s", e)

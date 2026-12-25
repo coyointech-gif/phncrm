@@ -21,6 +21,8 @@ import GovernmentPortal from "./pages/marketing/GovernmentPortal";
 import Terms from "./pages/marketing/Terms";
 import Refund from "./pages/marketing/Refund";
 import Privacy from "./pages/marketing/Privacy";
+import DeleteAccount from "./pages/DeleteAccount";
+import PushBroadcasts from "./pages/admin/PushBroadcasts";
 import AdminEntry from "./pages/AdminEntry";
 import WorkLogin from "./pages/WorkLogin";
 import Dashboard from "./pages/Dashboard";
@@ -413,6 +415,7 @@ function App() {
               <Route path="/terms" element={<G path="/terms" label="Terms of Service"><Terms /></G>} />
               <Route path="/refund" element={<G path="/refund" label="Refund Policy"><Refund /></G>} />
               <Route path="/privacy" element={<G path="/privacy" label="Privacy Policy"><Privacy /></G>} />
+              <Route path="/delete-account" element={<DeleteAccount />} />
               <Route path="/404" element={<NotFound />} />
               <Route path="/game" element={<G path="/game" label="Segregation Challenge"><SegregationGame /></G>} />
               <Route path="/sdg2030" element={<G path="/sdg2030" label="SDG 2030"><SDG2030 /></G>} />
@@ -636,6 +639,7 @@ function App() {
             <Route path="/admin/content/services-page" element={<P roles={["superadmin","admin"]}><ServicesPageCms/></P>}/>
             <Route path="/admin/content/page-images" element={<P roles={["superadmin","admin"]}><PageImagesCms/></P>}/>
             <Route path="/admin/customer-app-cms" element={<P roles={["superadmin","admin"]}><CustomerAppCms/></P>}/>
+            <Route path="/admin/push-broadcasts" element={<P roles={["superadmin","admin"]}><PushBroadcasts/></P>}/>
             <Route path="/admin/eagleeye" element={<P roles={["superadmin","admin"]}><EagleEye/></P>}/>
             <Route path="/admin/ad-banners" element={<P roles={["superadmin","admin"]}><AdBannerManager/></P>}/>
             <Route path="/admin/alarm-sounds" element={<P roles={["superadmin","admin"]}><AlarmSoundManager/></P>}/>

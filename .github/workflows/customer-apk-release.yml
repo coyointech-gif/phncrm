@@ -71,7 +71,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
           SDKM=/usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager
           yes | sudo -E "$SDKM" --licenses > /dev/null
-          sudo -E "$SDKM" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          sudo -E "$SDKM" --install "platform-tools" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" > /dev/null
           sudo chmod -R a+rwX /usr/local/lib/android/sdk/licenses
 
       - name: Install JS deps
@@ -81,6 +81,20 @@ jobs:
           else
             echo "yarn.lock missing — installing without frozen lockfile"
             yarn install
+          fi
+
+      - name: Firebase config for phone alerts
+        env:
+          GS_JSON: ${{ secrets.RESCIGO_CUSTOMER_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f native/google-services.json ] && [ -n "$GS_JSON" ]; then
+            printf '%s' "$GS_JSON" > native/google-services.json
+          fi
+          if [ -f native/google-services.json ]; then
+            echo "Phone alerts: ON (google-services.json found)"
+          else
+            echo "::warning::No google-services.json - building WITHOUT phone alerts. Add customer-android/native/google-services.json to enable them."
+            yarn remove @capacitor/push-notifications
           fi
 
       - name: Build web assets
@@ -156,8 +170,8 @@ jobs:
       - name: Capacitor sync
         run: npx cap sync android
 
-      - name: Assemble release APK
-        run: cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Assemble release APK + Play Store bundle
+        run: cd android && ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
 
       - name: Rename APK for release
         run: |
@@ -169,6 +183,8 @@ jobs:
           fi
           OUT="android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.apk"
           cp "$SRC" "$OUT"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          cp "$AAB" "android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.aab"
           echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
           echo "  · signed APK: $OUT ($(wc -c < "$OUT") bytes)"
 
@@ -182,7 +198,10 @@ jobs:
 
             **Version**: ${{ steps.v.outputs.name }}  (versionCode `${{ steps.v.outputs.code }}`)
 
-            ### Install
+            ### Google Play
+            Upload `rescigo-customer-v${{ steps.v.outputs.name }}.aab` in Play Console → Production (or Testing) → Create new release.
+
+            ### Install directly
             Download `rescigo-customer-v${{ steps.v.outputs.name }}.apk`
             below and side-load it on a test device, or share the
             download link (or a QR code) with your customers.
@@ -192,6 +211,7 @@ jobs:
             browser* (one-time toggle per phone).
           files: |
             customer-android/android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.apk
+            customer-android/android/app/build/outputs/apk/release/rescigo-customer-v${{ steps.v.outputs.name }}.aab
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

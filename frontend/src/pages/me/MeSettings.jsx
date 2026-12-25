@@ -8,6 +8,7 @@ import {
   Palette, Globe, CaretRight, SignOut, MapPin,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
+import { PromoPushToggle, DeleteAccountCard } from "../../components/me/AccountPrivacy";
 import { enablePush, disablePush, getPushStatus, sendTestPush, isPushSupported } from "../../lib/pushClient";
 
 /**
@@ -144,6 +145,7 @@ export default function MeSettings() {
                     checked={prefs.email_digest === true}
                     onChange={(v) => patch("email_digest", v)}
                     icon={EnvelopeSimple} testid="pref-email"/>
+            <PromoPushToggle/>
             <Toggle label="SMS reminders" desc="Only for critical health/pickup alerts"
                     checked={prefs.sms !== false}
                     onChange={(v) => patch("sms", v)}
@@ -178,6 +180,8 @@ export default function MeSettings() {
               <SignOut size={16} weight="fill"/> Sign out
             </button>
           </div>
+
+          <DeleteAccountCard/>
 
           <div className="mt-6 text-center text-[10px] uppercase tracking-[0.2em] text-gray-400">
             Rescigo Health · v2026.02

@@ -8,7 +8,9 @@ const urlB64 = (s) => {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 };
 
-export const alertsPushSupported = isPushSupported;
+import { isNativeApp } from "./nativePush";
+
+export const alertsPushSupported = () => !isNativeApp() && isPushSupported();
 export const alertsPermission = () => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
 
 /** Turn on phone alerts: Firebase when the office set it up, else standard browser push. */
