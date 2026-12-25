@@ -14,9 +14,30 @@ import com.getcapacitor.BridgeActivity
  *  and hand it to the JS layer as a query string on the entry URL so
  *  main.jsx can render a "call this customer" prompt.
  */
+/** Saves the last crash so the app can send it to the office on the next launch. */
+fun installCrashRecorder(ctx: android.content.Context) {
+    val prev = Thread.getDefaultUncaughtExceptionHandler()
+    if (prev is RescigoCrashHandler) return
+    Thread.setDefaultUncaughtExceptionHandler(RescigoCrashHandler(ctx, prev))
+}
+
+class RescigoCrashHandler(private val ctx: android.content.Context, private val prev: Thread.UncaughtExceptionHandler?) :
+    Thread.UncaughtExceptionHandler {
+    override fun uncaughtException(t: Thread, e: Throwable) {
+        runCatching {
+            val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+            val info = "android=${android.os.Build.VERSION.SDK_INT} device=${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} thread=${t.name}\n"
+            ctx.getSharedPreferences("RescigoCrash", android.content.Context.MODE_PRIVATE).edit()
+                .putString("last", (info + sw.toString()).take(12000)).putLong("at", System.currentTimeMillis()).commit()
+        }
+        prev?.uncaughtException(t, e)
+    }
+}
+
 class MainActivity : BridgeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashRecorder(applicationContext)
         registerPlugin(RescigoPhonePlugin::class.java)
         super.onCreate(savedInstanceState)
         handleTelIntent(intent)

@@ -61,12 +61,25 @@ class RescigoPhonePlugin : Plugin() {
     }
 
     override fun load() {
+        installCrashRecorder(context.applicationContext)
         RescigoInCallService.listeners.add(callListener)
     }
 
     override fun handleOnDestroy() {
         RescigoInCallService.listeners.remove(callListener)
         super.handleOnDestroy()
+    }
+
+    /** Last native crash (stack trace) saved by RescigoCrashHandler; cleared once read. */
+    @PluginMethod
+    fun lastCrash(call: PluginCall) {
+        val p = context.getSharedPreferences("RescigoCrash", Context.MODE_PRIVATE)
+        val txt = p.getString("last", null)
+        val at = p.getLong("at", 0L)
+        if (txt != null) p.edit().clear().apply()
+        val pi = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        call.resolve(JSObject().put("crash", txt).put("at", at).put("version", pi?.versionName ?: "")
+            .put("android", Build.VERSION.SDK_INT).put("device", "${Build.MANUFACTURER} ${Build.MODEL}"))
     }
 
     @PluginMethod
@@ -329,8 +342,8 @@ class RescigoPhonePlugin : Plugin() {
             )
             return
         }
-        IncomingCallOverlayService.start(context)
-        call.resolve(JSObject().put("started", true))
+        val ok = IncomingCallOverlayService.start(context)
+        call.resolve(JSObject().put("started", ok))
     }
 
     // ── requestOverlay() ──────────────────────────────────────────

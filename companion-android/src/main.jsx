@@ -257,6 +257,11 @@ function App() {
     bootRef.current = true;
     (async () => {
       const deviceId = await getDeviceId();
+      const lc = await nativeTry("lastCrash");
+      if (lc.ok && lc.data?.crash) {
+        fetch(`${SERVER_URL}/api/public/companion/crash-report`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device_id: deviceId, crash: lc.data.crash, at: lc.data.at, version: lc.data.version, android: lc.data.android, device: lc.data.device }) }).catch(() => {});
+      }
       const c = { deviceId, token: await P.get("token"), identifier: await P.get("identifier"), name: await P.get("name"), role: await P.get("role") };
       setCtx(c);
       if (c.token) await saveAuthNative(c.token);

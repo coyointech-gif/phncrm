@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
  */
 class RescigoInCallService : InCallService() {
 
-    override fun onCreate() { super.onCreate(); instance = this }
+    override fun onCreate() { super.onCreate(); installCrashRecorder(applicationContext); instance = this }
     override fun onDestroy() { instance = null; super.onDestroy() }
 
     override fun onCallAdded(call: Call) {
@@ -42,7 +42,7 @@ class RescigoInCallService : InCallService() {
             override fun onStateChanged(c: Call, state: Int) { report(c) }
         })
         report(call)
-        if (direction(call) == "incoming") showIncoming(call) else launchUi(call)
+        runCatching { if (direction(call) == "incoming") showIncoming(call) else launchUi(call) }
     }
 
     override fun onCallRemoved(call: Call) {
@@ -106,7 +106,7 @@ class RescigoInCallService : InCallService() {
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
             .build()
-        nm.notify(NOTIF_ID, n)
+        runCatching { nm.notify(NOTIF_ID, n) }
         launchUi(call)
     }
 

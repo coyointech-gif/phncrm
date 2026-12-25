@@ -467,3 +467,28 @@ async def ack_command(cmd_id: str, body: AckIn, user: dict = Depends(STAFF)):
     await db.phone_call_commands.update_one({"tenant_id": user["tenant_id"], "id": cmd_id, "staff_id": user["id"]},
                                             {"$set": {"status": "done" if body.ok else "failed", "error": body.error, "acked_at": now_iso()}})
     return {"ok": True}
+
+
+# ─── Android app crash reports (sent by the app on its next launch) ───
+class CrashBody(BaseModel):
+    device_id: Optional[str] = Field(None, max_length=80)
+    crash: str = Field(max_length=12000)
+    at: Optional[int] = None
+    version: Optional[str] = Field(None, max_length=40)
+    android: Optional[int] = None
+    device: Optional[str] = Field(None, max_length=120)
+
+
+@router.post("/public/companion/crash-report")
+async def crash_report(body: CrashBody):
+    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    if body.device_id and await db.companion_crash_reports.count_documents({"device_id": body.device_id, "created_at": {"$gte": since}}) >= 10:
+        return {"ok": True}
+    await db.companion_crash_reports.insert_one({"id": new_id(), **body.model_dump(), "created_at": now_iso()})
+    return {"ok": True}
+
+
+@router.get("/crm/phone/crash-reports")
+async def crash_reports(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    rows = await db.companion_crash_reports.find({}, {"_id": 0}).sort("created_at", -1).limit(30).to_list(30)
+    return {"items": rows}

@@ -46,10 +46,21 @@ class IncomingCallOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        installCrashRecorder(applicationContext)
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        startForeground(NOTIF_ID, buildNotification())
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, buildNotification())
+            }
+        } catch (t: Throwable) {
+            stopSelf(); return
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.READ_PHONE_STATE)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) { stopSelf(); return }
         val tm = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        tm.listen(object : PhoneStateListener() {
+        try { tm.listen(object : PhoneStateListener() {
             override fun onCallStateChanged(state: Int, phoneNumber: String?) {
                 when (state) {
                     TelephonyManager.CALL_STATE_RINGING ->
@@ -57,7 +68,7 @@ class IncomingCallOverlayService : Service() {
                     TelephonyManager.CALL_STATE_IDLE -> removeOverlay()
                 }
             }
-        }, PhoneStateListener.LISTEN_CALL_STATE)
+        }, PhoneStateListener.LISTEN_CALL_STATE) } catch (t: Throwable) { stopSelf() }
     }
 
     private fun onRinging(number: String) {
@@ -120,7 +131,7 @@ class IncomingCallOverlayService : Service() {
         overlay = null
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
@@ -150,11 +161,11 @@ class IncomingCallOverlayService : Service() {
     companion object {
         private const val NOTIF_ID = 1717
         private const val CHANNEL_ID = "rescigo_phone_overlay"
-        fun start(ctx: Context) {
+        fun start(ctx: Context): Boolean = runCatching {
             val i = Intent(ctx, IncomingCallOverlayService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
             else ctx.startService(i)
-        }
+        }.isSuccess
         fun requestOverlayPermission(ctx: Context) {
             if (!Settings.canDrawOverlays(ctx)) {
                 val i = Intent(
