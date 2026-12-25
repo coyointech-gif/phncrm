@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "297671174933",
+    "project_id": "rescigoincustapp",
+    "storage_bucket": "rescigoincustapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:297671174933:android:9f09b4a0ba4a65e313171c",
+        "android_client_info": {
+          "package_name": "in.rescigo.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBOrMNt3mLbmu-F9YIF_tex1bXr7U2iasY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

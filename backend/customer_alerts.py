@@ -158,10 +158,31 @@ async def push_settings() -> dict:
     return s
 
 
-def firebase_ready() -> bool:
+def sa_project_id() -> str:
+    """project_id of the Firebase service account in use ('' when none)."""
     import os
-    return bool((os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON") or os.environ.get("FIREBASE_SERVICE_ACCOUNT"))
-                and os.environ.get("FIREBASE_WEB_API_KEY") and os.environ.get("FIREBASE_WEB_APP_ID"))
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+    try:
+        if raw:
+            return json.loads(raw).get("project_id", "")
+        path = os.environ.get("FIREBASE_SERVICE_ACCOUNT")
+        if path and os.path.exists(path):
+            return json.load(open(path)).get("project_id", "")
+    except (ValueError, OSError):
+        return ""
+    return ""
+
+
+def android_push_ready() -> bool:
+    return bool(sa_project_id())
+
+
+def firebase_ready() -> bool:
+    """Web (browser) Firebase push: web keys must belong to the same project as the service account."""
+    import os
+    pid = sa_project_id()
+    return bool(pid and os.environ.get("FIREBASE_WEB_API_KEY") and os.environ.get("FIREBASE_WEB_APP_ID")
+                and os.environ.get("FIREBASE_PROJECT_ID", pid) == pid)
 
 
 async def push_mode() -> str:
@@ -198,8 +219,9 @@ async def deliver_push(alert: dict) -> None:
         if not allowed:
             raise _SkipPhone
         from fcm_push_routes import _fcm_send_async
-        if firebase_ready():
-            async for t in db.fcm_tokens.find({"customer_id": alert["customer_id"]}, {"_id": 0, "token": 1}):
+        if android_push_ready():
+            tq = {"customer_id": alert["customer_id"]} if firebase_ready() else {"customer_id": alert["customer_id"], "platform": "android"}
+            async for t in db.fcm_tokens.find(tq, {"_id": 0, "token": 1}):
                 ok = await _fcm_send_async(t["token"], alert["title"], alert["body"],
                                            {"open_url": alert["link"], "kind": "alert", "alert_id": alert["id"],
                                             **({"image": alert["image_url"]} if alert.get("image_url") else {}),

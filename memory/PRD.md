@@ -14166,3 +14166,4 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - account_deletion_routes.py: /me/account/deletion, /public/account-deletion, /crm/account-deletions (approve = soft delete). Public page /delete-account.
 - Admin UI /admin/push-broadcasts (sidebar "Push Broadcasts"). Tested iteration_370.
 - BLOCKER for real delivery: Firebase service account key in preview is revoked (Invalid JWT Signature); need new FIREBASE_SERVICE_ACCOUNT_JSON + google-services.json for Android app in.rescigo.customer.
+- 2026-12-26: Firebase moved to project rescigoincustapp. FIREBASE_SERVICE_ACCOUNT_JSON secret set (auth + FCM verified). Android app in.rescigo.customer registered via Firebase Management API; customer-android/native/google-services.json committed. Web browser alerts use VAPID push (web Firebase only when FIREBASE_PROJECT_ID matches the service account project); Android tokens always go via Firebase.
