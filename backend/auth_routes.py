@@ -1,5 +1,6 @@
 """Auth endpoints: login, logout, me, refresh, register."""
 import logging
+import os
 import secrets
 from datetime import datetime, timezone, timedelta
 
@@ -114,8 +115,39 @@ def _gen_otp(length: int = OTP_LENGTH) -> str:
     return "".join(secrets.choice("0123456789") for _ in range(length))
 
 
-async def _issue_login_otp(user: dict, ip: str, ua: str) -> str:
-    """Generate, persist, and email a fresh OTP for 2FA. Returns challenge_id."""
+def _otp_phone(user: dict) -> str:
+    if user.get("role") != "superadmin":
+        return ""
+    return user.get("phone") or os.environ.get("SUPERADMIN_OTP_PHONE", "")
+
+
+async def _sms_login_otp(user: dict, otp: str) -> str:
+    """Best-effort SMS copy of the login code for the superadmin. Returns masked phone when sent."""
+    phone = _otp_phone(user)
+    if not phone:
+        return ""
+    from sms_gateway import _cfg, _send, PROVIDERS, mask_phone
+    cfg = await _cfg(user["tenant_id"])
+    prov = cfg.get("provider")
+    err = None
+    if cfg.get("enabled") and prov in PROVIDERS:
+        try:
+            await _send(prov, cfg.get(prov) or {}, phone, otp)
+        except Exception as e:  # noqa: BLE001
+            err = str(e)[:200]
+    else:
+        err = "SMS gateway not enabled"
+    await db.sms_logs.insert_one({"tenant_id": user["tenant_id"], "provider": prov, "phone": mask_phone(phone),
+                                  "purpose": "admin_login", "sent_via": [] if err else ["sms"], "error": err,
+                                  "created_at": now_iso()})
+    if err:
+        logger.warning("Superadmin login SMS failed: %s", err)
+        return ""
+    return mask_phone(phone)
+
+
+async def _issue_login_otp(user: dict, ip: str, ua: str) -> tuple[str, str]:
+    """Generate, persist, email (and SMS for superadmin) a fresh OTP. Returns (challenge_id, sent_to_phone)."""
     challenge_id = new_id()
     otp = _gen_otp()
     expires_at = (datetime.now(timezone.utc)
@@ -152,7 +184,7 @@ async def _issue_login_otp(user: dict, ip: str, ua: str) -> str:
         )
     except Exception:  # noqa: BLE001
         logger.exception("OTP email send failed")
-    return challenge_id
+    return challenge_id, await _sms_login_otp(user, otp)
 
 
 @router.post("/login")
@@ -172,7 +204,7 @@ async def login(body: LoginIn, request: Request, response: Response):
 
     # 2-step verification gate
     if _user_requires_2fa(user):
-        challenge_id = await _issue_login_otp(user, ip, ua)
+        challenge_id, sms_to = await _issue_login_otp(user, ip, ua)
         await audit(user["tenant_id"], user["id"], "auth.login.otp_issued",
                     user["email"], ip=ip)
         return {
@@ -182,7 +214,8 @@ async def login(body: LoginIn, request: Request, response: Response):
             "ttl_seconds": OTP_TTL_MINUTES * 60,
             "message": (
                 f"A {OTP_LENGTH}-digit verification code has been emailed to "
-                f"{user['email']}. Enter it within {OTP_TTL_MINUTES} minutes."
+                f"{user['email']}" + (f" and sent by SMS to {sms_to}" if sms_to else "")
+                + f". Enter it within {OTP_TTL_MINUTES} minutes."
             ),
         }
 
@@ -256,14 +289,15 @@ async def resend_login_otp(body: VerifyOtpIn, request: Request):
     user = await db.users.find_one({"id": challenge["user_id"]})
     if not user:
         raise HTTPException(404, "User not found")
-    new_challenge_id = await _issue_login_otp(
+    new_challenge_id, sms_to = await _issue_login_otp(
         user, _client_ip(request), request.headers.get("user-agent", ""),
     )
     await db.login_otps.update_one(
         {"id": body.challenge_id},
         {"$set": {"consumed": True}, "$inc": {"resend_count": 1}},
     )
-    return {"challenge_id": new_challenge_id, "ttl_seconds": OTP_TTL_MINUTES * 60}
+    msg = "A new code has been emailed to you" + (f" and sent by SMS to {sms_to}" if sms_to else "") + "."
+    return {"challenge_id": new_challenge_id, "ttl_seconds": OTP_TTL_MINUTES * 60, "message": msg}
 
 
 @router.post("/logout")

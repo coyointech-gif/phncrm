@@ -141,7 +141,7 @@ export default function AdminEntry() {
       setChallengeId(r.data.challenge_id);
       setTtl(r.data.ttl_seconds || 600);
       setOtp("");
-      setOtpMessage("A new code has been emailed to you.");
+      setOtpMessage(r.data.message || "A new code has been emailed to you.");
     } catch (ex) {
       setErr(formatApiError(ex));
     }

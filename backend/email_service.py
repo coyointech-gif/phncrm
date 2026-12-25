@@ -206,6 +206,10 @@ async def send_email(
         err = str(e)
         logger.exception("send_email failed (kind=%s, to=%s): %s",
                          template_kind, to_list, err)
+        if await _managed_fallback(record_id, to_list, subject, html, attachments):
+            record["status"] = "sent"
+            record.pop("_id", None)
+            return record
         await db.emails.update_one(
             {"id": record_id},
             {"$set": {
@@ -218,6 +222,25 @@ async def send_email(
         record["error"] = err
     record.pop("_id", None)
     return record
+
+
+async def _managed_fallback(record_id: str, to_list: list[str], subject: str, html: str,
+                            attachments: Optional[list[dict]]) -> bool:
+    """Backup route via Emergent managed email when the own Resend key fails."""
+    if not os.environ.get("EMERGENT_EMAIL_KEY"):
+        return False
+    try:
+        from mgmt_email import send_email as managed_send
+        files = [(a["filename"], a["content_bytes"]) for a in (attachments or []) if a.get("content_bytes")]
+        ids = [(await managed_send(to=t, subject=subject, html=html, attachments=files or None)).get("id")
+               for t in to_list]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("managed email fallback failed: %s", str(e)[:300])
+        return False
+    await db.emails.update_one({"id": record_id}, {"$set": {
+        "status": "sent", "provider": "emergent_managed", "message_id": ids[0], "error": None,
+        "updated_at": now_iso()}, "$push": {"events": {"event": "sent.fallback", "at": now_iso()}}})
+    return True
 
 
 # --------------------------- HTML templates ---------------------------

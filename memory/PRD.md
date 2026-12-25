@@ -14146,3 +14146,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Tests: backend/tests/test_phone_crm_v2.py (16).
 - Dec 2026: Companion app now detects old APK (missing native methods) and shows an "Update Rescigo Phone" banner; every Allow button gives feedback + falls back to Settings (openAppSettings/openDefaultAppsSettings); dial chain placeCall→openDialer→tel:; perms re-checked on resume. Native: requestDialerRole now uses startActivityForResult (+ ActivityCallback), new openAppSettings/openDefaultAppsSettings/callLogPermission. Dates: lib/dates.js forces DD-MM-YYYY for any Date display that includes the day and rewrites raw ISO dates in rendered text (MutationObserver; skip with data-raw-date). Companion dt/day → DD-MM-YYYY.
 - Dec 2026 (iter 369): Super Admin → System Settings → "Android app" tab: create Rescigo Phone release signing key once (android_signing_routes.py; PKCS12 RSA-2048, 27y, alias rescigo, 3DES/SHA1 PBE for JDK/AGP compat), 4 GitHub secret values with Copy, backup .jks download, audit on view/backup, 9-step guide. Verified full CI-equivalent `assembleRelease` locally (aarch64 via qemu aapt2): signed APK v2.0.0, minSdk 26, InCallService present. Fixed apply-native.sh (template MainActivity.java now always deleted — would have broken CI) and patch-gradle.py (minSdk 26, release lint relaxed).
+
+## 2026-12-25 — Login OTP outage fix
+- Root cause (prod): user's own RESEND_API_KEY revoked (~25-12 04:58 UTC) → all login OTP emails failed.
+- email_service.send_email now falls back to Emergent managed email (mgmt_email) when Resend fails (provider='emergent_managed' on emails row).
+- Superadmin login OTP also sent by SMS via existing sms_gateway (2Factor, enabled in prod) to user.phone or env SUPERADMIN_OTP_PHONE=9019069059.
+- GitHub APK workflows: replaced setup-android@v3 with preinstalled SDK + sudo sdkmanager; versionCode = minutes since 2020 (old YYMMDDHHMM overflowed int).
