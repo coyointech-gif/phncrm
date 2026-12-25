@@ -173,13 +173,15 @@ jobs:
                   }}
               }}
               '''
-              src = re.sub(r'android\s*\{{', 'android {' + signing, src, count=1)
+              src = re.sub(r'android\s*\{', 'android {' + signing, src, count=1)
               # Attach the signingConfig to buildTypes.release
               src = re.sub(
                   r'(buildTypes\s*\{\s*release\s*\{)',
                   r'\1\n            signingConfig signingConfigs.release',
                   src, count=1,
               )
+          if "signingConfigs" not in src or "signingConfig signingConfigs.release" not in src:
+              raise SystemExit("Signing config could not be added to android/app/build.gradle")
           open(p, "w").write(src)
           print("✔ patched android/app/build.gradle")
           PY
