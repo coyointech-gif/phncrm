@@ -63,7 +63,8 @@ export default function InvoicesPending() {
   useEffect(() => { setSel(s => ({ ...s, drafts: [] })); }, [df]);
 
   const filtered = applyPendingFilters(rows.filter(r => {
-    if (filter === "URGENT" || filter === "HIGH" || filter === "NORMAL") return r.priority === filter;
+    if (filter === "URGENT") return r.priority === "URGENT" || r.priority === "EMERGENCY";
+    if (filter === "HIGH" || filter === "NORMAL") return r.priority === filter;
     if (filter === "drop" || filter === "home_service") return r.service_category_type === filter;
     return true;
   }), pf, getPending);

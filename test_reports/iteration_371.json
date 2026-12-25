@@ -1,0 +1,36 @@
+{
+  "summary": "Frontend-only test of the new search/filter/sort bar on /finance/invoices-pending (superadmin JWT). Field-staff drafts tab: everything works (name suggestions with phone, picking a suggestion fills the box and filters to 1 row, phone search with 3+ digits, staff select, date range, sort by name/staff/date, Clear, no-match message, count updates, select-all only picks visible rows). SR-pending tab: the filter bar works for date range, sort, request-no search, empty state, Clear, count and KPI combination, BUT customer-name search, suggestions, phone search and the staff dropdown do nothing in preview. All 110 pending rows come back from GET /api/finance/pending-invoices with customer_name, customer_phone, customer_code, assigned_staff_name and field_completed_by_staff_name set to null. The Customer and Staff columns are blank too. Row action buttons (open, edit, Create Invoice, Reject/Approve) render; none were clicked.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/finance/pending-invoices", "issue": "Returns customer_name, customer_phone, customer_code and assigned_staff_name copied straight off the service_requests document with no lookup. In preview, all 110 pending SRs lack these copied fields, though customer_id and assigned_staff_id are filled in (e.g. customer 005cac44 → 'manju nath s a' / 9019069059 in db.customers). Result: on the SR-pending tab the requested name search, suggestions, phone search and staff filter do not work, and the Customer and Staff columns are blank. Fix: batch-load customers (name, phone, customer_code) and staff/users (name) by id and fill them in when the SR fields are empty.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SR-pending Urgent KPI card", "issue": "The card counts URGENT + EMERGENCY (shows 1, an EMERGENCY row), but clicking it filters only priority === 'URGENT', so it shows 0 rows / the empty state. This existed before this feature.", "selector": "[data-testid='ip-kpi-URGENT']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "SR-pending search by customer name/phone + staff filter", "issue": "Nothing to match against because the API sends null names, phones and staff (see backend issue). The staff select only lists 'All field staff'. Typing 'ma' gives 0 suggestions and 0 rows.", "affected_selectors": ["ip-sr-filters-search", "ip-sr-filters-suggestions", "ip-sr-filters-staff"]}
+    ],
+    "design_issues": [
+      {"screen": "Invoice Pending filter bar", "issues": ["From/To use the browser's own date input (mm/dd/yyyy) instead of the shadcn calendar, while the app shows dates as dd-mm-yyyy.", "Drafts tab puts the bulk-delete bar above the filter bar; the SR tab puts it below. Small inconsistency."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Backend: in /finance/pending-invoices, fill in customer_name/customer_phone/customer_code from db.customers and assigned_staff_name from staff/users by id when the SR fields are empty. This unblocks name/phone search, suggestions and the staff filter on the SR-pending tab.",
+    "Optional: make the Urgent KPI filter include EMERGENCY so it matches its count."
+  ],
+  "critical_code_review_comments": [
+    "PendingFilterBar: the code is clean. Search also matches customer code and request/invoice no (useful). Suggestions are limited to 8 and de-duplicated.",
+    "Date filtering takes the first 10 characters of an ISO UTC timestamp, so a draft created after 18:30 UTC can land on the wrong local (IST) day at the From/To edges.",
+    "getPending staff falls back to field_completed_by_staff_name, which is also null in preview."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "80% - drafts tab 100%; SR tab name/phone/staff blocked by missing data"},
+  "seed_data_creation": "None. No invoices were created and no data was changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint superadmin token with core.create_access_token for hello.reactdm@gmail.com; set localStorage rescigo_token + rescigo_user. Drafts: 6 (TEST187 Customer 9111100187 x5, PRIME MOTORSHOW 8078153860; staff 'Super Administrator', 'TEST187 Staff'). SR-pending: 110 rows, all with null customer_name/phone/staff. Retest name search on the SR tab after the backend enrichment fix."
+}

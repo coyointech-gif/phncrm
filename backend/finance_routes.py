@@ -2437,6 +2437,16 @@ async def list_pending_invoices(
         },
         {"_id": 0},
     ).sort("completed_at", -1).to_list(100000)
+    cids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    sids = list({r.get("assigned_staff_id") for r in rows if r.get("assigned_staff_id")})
+    custs = {c["id"]: c async for c in db.customers.find({"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1})}
+    staff = {s["id"]: s.get("name") async for s in db.field_staff.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1})}
+    for r in rows:
+        c = custs.get(r.get("customer_id")) or {}
+        r["customer_name"] = r.get("customer_name") or c.get("name")
+        r["customer_phone"] = r.get("customer_phone") or c.get("phone")
+        r["customer_code"] = r.get("customer_code") or c.get("customer_code")
+        r["assigned_staff_name"] = r.get("assigned_staff_name") or staff.get(r.get("assigned_staff_id"))
     out = []
     for r in rows:
         out.append({
