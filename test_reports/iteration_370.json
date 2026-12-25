@@ -1,0 +1,47 @@
+{
+  "summary": "Tested Push Broadcasts + Account Deletion (backend pytest 18 tests: 17 pass, 1 fail; frontend: admin /admin/push-broadcasts all 4 tabs, customer /me/settings promo toggle + delete card, public /delete-account). Everything works except the 'Happiness Club members only' targeting filter, which always returns 0 because it reads the wrong collection. Immediate send (with quiet hours set to 0/0), stats (targeted/no_device/skipped), the promo group-off gate, the customer opt-out gate, quiet-hours rescheduling with its note, scheduling in the future, rejecting past times, https-only image, link validation, and cancel (plus 400 on a second cancel) all work. Broadcast alerts are stored with event=broadcast, no_whatsapp=true and no whatsapp field. The app request, duplicate 400, withdraw, admin list (ip hidden), reject, second decide 404 and invalid action 422 work. The public form returns 422 for a bad phone and a generic ok message otherwise.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/crm/push-broadcasts/preview and POST /api/crm/push-broadcasts (targeting.members_only)", "issue": "_audience() uses db.memberships.distinct('customer_id', {status:'active'}). That collection has 0 docs. Memberships live in db.customer_memberships (LIVE statuses pending_payment/active/grace/suspended). So 'Happiness Club members only' always targets 0 customers. Repro: only_selected + include=[8769131f...] (this customer has an active customer_memberships record) + members_only=true gives count 0 (expected 1).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "customer_alerts.deliver_push", "issue": "When an office group switch is off (e.g. bookings=false), deliver_push returns before the WhatsApp block. That also silently stops WhatsApp alerts for that category. The UI text says only the phone push is switched off. Move the phone_push_allowed gate so that it skips only FCM/webpush."},
+      {"endpoint": "POST /api/public/account-deletion", "issue": "The rate limit uses request.client.host. Behind the k8s ingress this is the proxy IP, not the user's, so it becomes a global 5-per-day cap on web requests that match a customer. Use X-Forwarded-For. The customer lookup by phone is also not scoped to a tenant (find_one across tenants)."},
+      {"endpoint": "_audience (mode='all')", "issue": "members_only and audience are applied even when mode='all'. If an admin turns on 'members only' in Targeted and then switches back to 'All customers', the hidden members_only=true still filters the audience. Reset or ignore rules fields when mode='all'."},
+      {"endpoint": "push broadcast runner", "issue": "A broadcast left in status 'sending' (e.g. after a backend restart during the asyncio.create_task) is never resumed. The scheduler only picks up 'scheduled'. There is also no delete/archive endpoint, so TEST_ broadcasts stay in History."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Composer customer-kind select", "issue": "React warning 'In HTML, <span> cannot be a child of <option>' (hydration error) for `New customers (last {t.new_within_days} days)`. It comes from the visual-edit wrapper on the dynamic expression inside <option>. Use a template string: {`New customers (last ${t.new_within_days} days)`}.", "selector": "[data-testid='bc-kind-filter']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/push-broadcasts", "issues": ["Page renders without the admin sidebar/topbar. The same pattern is used by other /admin/* pages, so the only way back is the browser back button.", "'Send later' uses the native browser datetime-local picker instead of the shadcn calendar.", "History 'When' column uses browser-local time, while the composer treats input as IST (+05:30). Admins whose browser is not on IST see mismatched times (verified in a UTC browser: 10:30 IST shown as 05:00)."]},
+      {"screen": "/me/settings delete card (mobile 390px)", "issues": ["The floating chat FAB overlaps the reason textarea and the confirm buttons sit right above the bottom nav. It works after scrolling, but the layout is tight."]},
+      {"screen": "/delete-account", "issues": ["No logo or header branding on a page linked from the Play Store listing. Consider adding the Rescigo logo."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_push_broadcasts_iter370.py", "/app/test_reports/pytest/iter370.xml"],
+  "action_items": [
+    "Fix members_only in push_broadcast_routes._audience: use db.customer_memberships with status in membership_core.LIVE (or 'active'), not db.memberships",
+    "Make the deliver_push group gate skip only phone push (FCM/webpush), not WhatsApp, or confirm that this is intended and update the UI copy",
+    "Public deletion rate limit: use the X-Forwarded-For client IP",
+    "Ignore rules-only targeting fields (members_only) when mode='all'",
+    "Fix the <option> text expression to avoid the span-in-option React warning"
+  ],
+  "critical_code_review_comments": [
+    "push_broadcast_routes._audience: members_only reads the wrong collection (db.memberships is empty)",
+    "deliver_push early return also suppresses WhatsApp for switched-off groups",
+    "No recovery for broadcasts stuck in 'sending' after a restart",
+    "account_deletion public endpoint: IP behind proxy, cross-tenant phone lookup"
+  ],
+  "updated_files": ["/app/backend/tests/test_push_broadcasts_iter370.py"],
+  "success_rate": {"backend": "94% (17/18)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "6 TEST_ push_broadcasts (all sent/cancelled; there is no delete API, so they remain in History). The 3 customer_alerts these broadcasts created for customer 8769131f were deleted by ref_id. Deletion requests for 8769131f were all rejected or withdrawn (0 pending). Public request for 0000000002 matched no customer, so nothing was stored.",
+  "cleanup_state": "Settings restored to groups {bookings,payments,health,promo:true, club:false}, quiet hours 21/8. Customer promo_push_opt_out=false. 0 pending deletions, 0 scheduled broadcasts.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens are minted via /tmp/mint.py (core.create_access_token / create_customer_token) into /tmp/tokens.json, which the test file reads. Admin UI stores rescigo_token/rescigo_user and customer UI stores rescigo_cust_token/rescigo_cust_user. Run the pytest file serially (xdist is not installed). It sets quiet hours to 0/0 temporarily and restores 21/8 in its fixture. Never approve a deletion for 8769131f.",
+  "rca of the issue": "members_only: the code queries db.memberships, but the Happiness Club data model (membership_core) stores memberships in db.customer_memberships, so the $in list is always empty. Mitigation: replace it with db.customer_memberships.distinct('customer_id', {tenant_id, status: {$in: list(LIVE)}})."
+}

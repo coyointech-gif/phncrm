@@ -47,7 +47,7 @@ export const DeleteAccountCard = () => {
   };
   if (req === undefined) return null;
   return (
-    <div className="mt-6 rounded-2xl bg-white border border-gray-100 p-4" data-testid="delete-account-card">
+    <div className="mt-6 mb-24 rounded-2xl bg-white border border-gray-100 p-4" data-testid="delete-account-card">
       <div className="flex items-center gap-2 text-[13px] font-bold text-[#111827]"><Trash size={16} className="text-[#DC2626]"/>Delete my account</div>
       {req ? (
         <div className="mt-2 text-[12px] text-gray-600" data-testid="delete-account-pending">

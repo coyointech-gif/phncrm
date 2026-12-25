@@ -14157,3 +14157,12 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - New /app/customer-android (Capacitor 6 shell, appId in.rescigo.customer, name "Rescigo") loading https://rescigo.in/me/login (logged-in → /me).
 - Workflow .github/workflows/customer-apk-release.yml → release tag customer-v<ver>, asset rescigo-customer-v<ver>.apk; reuses the 4 RESCIGO_* signing secrets.
 - Local signed release build verified (EXIT 0, ~3.4 MB APK). Not yet run on GitHub.
+
+## 2026-12-25 — Play Store build + phone push + broadcasts
+- customer-android: @capacitor/push-notifications, targetSdk/compileSdk 35, AGP 8.7.3 + Gradle 8.9 (patched in apply-native.sh), edge-to-edge opt-out, google-services.json from customer-android/native/ or secret RESCIGO_CUSTOMER_GOOGLE_SERVICES_JSON (else plugin removed). Workflow builds APK + AAB (Play). Local build verified.
+- customer-android/play-store/: icon-512, feature graphic, 6 phone screenshots, listing-en.md, listing-ml.md, data-safety.md.
+- frontend lib/nativePush.js registers FCM token (platform android) from MeLayout; channels rescigo_alarms/chat/promo; tap opens link.
+- backend push_broadcast_routes.py: /crm/push-broadcasts (settings groups bookings/payments/health/club/promo, quiet hours 21–8 IST for promos, preview, create/schedule, cancel, archive), /me/alerts/prefs promo opt-out. deliver_push gate skips phone push only (WhatsApp unaffected); broadcasts never WhatsApp.
+- account_deletion_routes.py: /me/account/deletion, /public/account-deletion, /crm/account-deletions (approve = soft delete). Public page /delete-account.
+- Admin UI /admin/push-broadcasts (sidebar "Push Broadcasts"). Tested iteration_370.
+- BLOCKER for real delivery: Firebase service account key in preview is revoked (Invalid JWT Signature); need new FIREBASE_SERVICE_ACCOUNT_JSON + google-services.json for Android app in.rescigo.customer.

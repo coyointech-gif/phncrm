@@ -146,13 +146,17 @@ async def _audience(tid: str, t: dict) -> list[str]:
     plan = {"tenant_id": tid, "targeting": rules}
     q = await eligibility_query(plan)
     q["status"] = {"$in": ["approved", "active", "health_only"]}
-    if t.get("members_only"):
-        q["id"] = {**(q.get("id") or {}), "$in": await db.memberships.distinct("customer_id", {"tenant_id": tid, "status": "active"})}
+    if t.get("mode") == "rules" and t.get("members_only"):
+        from membership_core import LIVE
+        q["id"] = {**(q.get("id") or {}), "$in": await db.customer_memberships.distinct(
+            "customer_id", {"tenant_id": tid, "status": {"$in": [x for x in LIVE if x != "pending_payment"]}})}
     if t.get("audience", "phone") == "phone":
         has = set(await db.fcm_tokens.distinct("customer_id", {"tenant_id": tid}))
         has |= set(await db.webpush_subscriptions.distinct("customer_id", {"tenant_id": tid}))
         cur = q.get("id") or {}
         q["id"] = {**cur, "$in": list(has & set(cur["$in"])) if "$in" in cur else list(has)}
+    if t.get("mode") == "rules" and t.get("include_customer_ids") and not t.get("only_selected"):
+        q = {"$or": [q, {"tenant_id": tid, "id": {"$in": t["include_customer_ids"]}, "deleted_at": None}]}
     out = []
     async for c in db.customers.find(q, {"_id": 0}):
         if (await eligible(plan, c))[0]:
@@ -198,12 +202,21 @@ async def create_broadcast(body: BroadcastBody, user: dict = Depends(_admin)):
            "scheduled_at": when.astimezone(timezone.utc).isoformat() if when else None,
            "stats": {"targeted": 0, "delivered": 0, "no_device": 0, "failed": 0, "skipped": 0},
            "created_by": user.get("id"), "created_by_name": user.get("name") or user.get("email"),
-           "created_at": now_iso(), "deleted_at": None}
+           "created_at": now_iso(), "started_at": None, "deleted_at": None}
     await db.push_broadcasts.insert_one(doc)
     doc.pop("_id", None)
     if not when:
         asyncio.create_task(_run(doc["id"]))
     return doc
+
+
+@router.delete("/crm/push-broadcasts/{bid}")
+async def archive_broadcast(bid: str, user: dict = Depends(_admin)):
+    r = await db.push_broadcasts.update_one({"id": bid, "tenant_id": user["tenant_id"], "status": {"$ne": "sending"}, "deleted_at": None},
+                                            {"$set": {"deleted_at": now_iso(), "deleted_by": user.get("id")}})
+    if not r.modified_count:
+        raise HTTPException(400, "This broadcast can't be removed right now")
+    return {"ok": True}
 
 
 @router.post("/crm/push-broadcasts/{bid}/cancel")
@@ -261,7 +274,9 @@ async def _loop():
     while True:
         try:
             now = now_iso()
-            async for b in db.push_broadcasts.find({"status": "scheduled", "scheduled_at": {"$lte": now}}, {"_id": 0, "id": 1}):
+            stale = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+            async for b in db.push_broadcasts.find({"$or": [{"status": "scheduled", "scheduled_at": {"$lte": now}},
+                                                            {"status": "sending", "started_at": None, "created_at": {"$lte": stale}}]}, {"_id": 0, "id": 1}):
                 await _run(b["id"])
         except Exception:  # noqa: BLE001
             log.exception("broadcast loop")

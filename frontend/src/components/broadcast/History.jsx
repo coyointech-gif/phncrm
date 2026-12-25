@@ -7,6 +7,7 @@ const TONE = { sent: "bg-[#ECFDF3] text-[#065F46]", sending: "bg-[#EFF6FF] text-
   cancelled: "bg-[#F3F4F6] text-[#6B7280]", failed: "bg-[#FEE2E2] text-[#B91C1C]" };
 
 export default function History({ items, reload }) {
+  const remove = (id) => api.delete(`/crm/push-broadcasts/${id}`).then(() => { toast.success("Removed from history"); reload(); }).catch((e) => toast.error(formatApiError(e)));
   const cancel = (id) => api.post(`/crm/push-broadcasts/${id}/cancel`).then(() => { toast.success("Cancelled"); reload(); }).catch((e) => toast.error(formatApiError(e)));
   if (!items.length) return <div className="text-sm text-[#8A8780] py-10 text-center" data-testid="bc-history-empty">No broadcasts yet.</div>;
   return (
@@ -27,8 +28,10 @@ export default function History({ items, reload }) {
               <td className="px-3 py-2 font-semibold text-[#065F46]">{b.stats?.delivered ?? 0}</td>
               <td className="px-3 py-2">{b.stats?.no_device ?? 0}</td>
               <td className="px-3 py-2">{b.stats?.skipped ?? 0}</td>
-              <td className="px-3 py-2">{b.status === "scheduled" && (
-                <button type="button" onClick={() => cancel(b.id)} className="text-xs font-bold text-[#DC2626]" data-testid={`bc-cancel-${b.id}`}>Cancel</button>)}</td>
+              <td className="px-3 py-2 whitespace-nowrap space-x-3">{b.status === "scheduled" && (
+                <button type="button" onClick={() => cancel(b.id)} className="text-xs font-bold text-[#DC2626]" data-testid={`bc-cancel-${b.id}`}>Cancel</button>)}
+                {b.status !== "sending" && b.status !== "scheduled" && (
+                  <button type="button" onClick={() => remove(b.id)} className="text-xs font-bold text-[#5C5A55] hover:text-[#DC2626]" data-testid={`bc-remove-${b.id}`}>Remove</button>)}</td>
             </tr>
           ))}
         </tbody>

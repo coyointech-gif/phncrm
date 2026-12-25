@@ -54,7 +54,7 @@ async def public_request(body: PublicBody, request: Request):
     phone = re.sub(r"\D", "", body.phone)[-10:]
     if len(phone) != 10:
         raise HTTPException(422, "Enter your 10-digit mobile number")
-    ip = request.client.host if request.client else ""
+    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
     if await db.account_deletion_requests.count_documents({"ip": ip, "source": "web", "created_at": {"$gte": now_iso()[:10]}}) >= 5:
         raise HTTPException(429, "Too many requests today. Please contact support.")
     cust = await db.customers.find_one({"phone": {"$regex": f"{phone}$"}, "deleted_at": None}, {"_id": 0, "id": 1, "tenant_id": 1, "name": 1})

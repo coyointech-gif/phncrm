@@ -15,7 +15,8 @@ export default function DeleteAccount() {
   };
   const inp = "w-full h-11 rounded-lg border border-[#E5E2D9] px-3 text-sm focus:outline-none focus:border-[#DC2626]";
   return (
-    <main className="max-w-xl mx-auto px-5 py-16 font-body" data-testid="delete-account-page">
+    <main className="max-w-xl mx-auto px-5 py-12 font-body" data-testid="delete-account-page">
+      <a href="/" data-testid="delete-account-logo"><img src="/brand/rescigo-logo.png" alt="Rescigo Health" className="h-10 mb-10"/></a>
       <h1 className="font-heading text-4xl sm:text-5xl text-[#0B1340]">Delete your Rescigo account</h1>
       <p className="mt-4 text-sm text-[#5C5A55]">This page is for customers of the Rescigo app (Rescigo Health). You can delete your account in two ways:</p>
       <ol className="mt-3 text-sm text-[#5C5A55] list-decimal pl-5 space-y-1">

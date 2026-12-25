@@ -78,7 +78,7 @@ export default function Composer({ onSent }) {
               <div>Customer type<Chips items={["residential", "commercial", "institution", "clinic"].map((x) => ({ id: x, name: x }))} value={t.customer_types} onChange={(v) => setT("customer_types", v)} testid="bc-types"/></div>
               <div className="space-y-2">
                 <select value={t.customer_kind} onChange={(e) => setT("customer_kind", e.target.value)} className={inp} data-testid="bc-kind-filter">
-                  <option value="all">New + existing</option><option value="new">New customers (last {t.new_within_days} days)</option><option value="existing">Existing customers</option></select>
+                  <option value="all">New + existing</option><option value="new">{`New customers (last ${t.new_within_days} days)`}</option><option value="existing">Existing customers</option></select>
                 <label className="inline-flex items-center gap-2"><Switch checked={t.members_only} onCheckedChange={(v) => setT("members_only", v)} data-testid="bc-members-only"/>Happiness Club members only</label>
               </div>
             </div>

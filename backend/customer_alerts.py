@@ -184,16 +184,19 @@ def _webpush_send(sub: dict, payload: dict, private_pem: str) -> str:
         return f"error {e}"
 
 
+class _SkipPhone(Exception):
+    pass
+
+
 async def deliver_push(alert: dict) -> None:
     payload = {"title": alert["title"], "body": alert["body"], "url": alert["link"], "alert_id": alert["id"], "kind": "alert",
                **({"image": alert["image_url"]} if alert.get("image_url") else {})}
     sent, errors = 0, []
     from push_broadcast_routes import phone_push_allowed
-    if not await phone_push_allowed(alert):
-        await db.customer_alerts.update_one({"id": alert["id"]}, {"$set": {"push.status": "skipped", "push.last_try_at": now_iso()},
-                                                                  "$inc": {"push.attempts": 1}})
-        return
+    allowed = await phone_push_allowed(alert)
     try:
+        if not allowed:
+            raise _SkipPhone
         from fcm_push_routes import _fcm_send_async
         if firebase_ready():
             async for t in db.fcm_tokens.find({"customer_id": alert["customer_id"]}, {"_id": 0, "token": 1}):
@@ -213,6 +216,8 @@ async def deliver_push(alert: dict) -> None:
                 await db.webpush_subscriptions.delete_one({"endpoint": sub["endpoint"]})
             else:
                 errors.append(r[:120])
+    except _SkipPhone:
+        pass
     except Exception as e:  # noqa: BLE001
         errors.append(str(e)[:120])
     try:
@@ -221,7 +226,7 @@ async def deliver_push(alert: dict) -> None:
             await send_alert_whatsapp(alert)
     except Exception as e:  # noqa: BLE001
         log.warning("whatsapp alert skipped: %s", e)
-    status = "sent" if sent else ("failed" if errors else "no_device")
+    status = "skipped" if not allowed else "sent" if sent else ("failed" if errors else "no_device")
     await db.customer_alerts.update_one({"id": alert["id"]}, {
         "$set": {"push.status": status, "push.sent_count": sent, "push.last_error": errors[0] if errors else None,
                  "push.last_try_at": now_iso(), **({"push.sent_at": now_iso()} if sent else {})},

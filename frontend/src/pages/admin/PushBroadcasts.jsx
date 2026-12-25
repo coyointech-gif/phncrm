@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Megaphone } from "@phosphor-icons/react";
 import { api } from "../../lib/api";
+import AppShell from "../../components/layout/AppShell";
 import Composer from "../../components/broadcast/Composer";
 import History from "../../components/broadcast/History";
 import PushSettings from "../../components/broadcast/PushSettings";
@@ -19,14 +20,9 @@ export default function PushBroadcasts() {
     return () => clearInterval(iv);
   }, [tab, items, load]);
   return (
-    <div className="p-6 lg:p-8 space-y-6" data-testid="push-broadcasts-page">
-      <div className="flex items-start gap-3">
-        <span className="w-11 h-11 rounded-xl bg-[#DC2626] text-white grid place-items-center"><Megaphone size={22} weight="fill"/></span>
-        <div>
-          <h1 className="font-heading text-3xl text-[#0B1340]">Push Broadcasts</h1>
-          <p className="text-sm text-[#5C5A55]">Send offers, ads and announcements to customers' phones, and choose which service alerts ring on their phone.</p>
-        </div>
-      </div>
+    <AppShell title="Push Broadcasts" subtitle="Send offers, ads and announcements to customers' phones, and choose which service alerts ring on their phone.">
+    <div className="space-y-6" data-testid="push-broadcasts-page">
+      <div className="flex items-center gap-2 text-xs text-[#5C5A55]"><Megaphone size={16} className="text-[#DC2626]" weight="fill"/>Times are India time (IST).</div>
       <div className="flex flex-wrap gap-1 border-b border-[#E5E2D9]">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" onClick={() => { setTab(k); if (k === "history") load(); }} data-testid={`bc-tab-${k}`}
@@ -37,5 +33,6 @@ export default function PushBroadcasts() {
       {tab === "settings" && <PushSettings/>}
       {tab === "deletion" && <DeletionRequests/>}
     </div>
+    </AppShell>
   );
 }
